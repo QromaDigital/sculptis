@@ -8,6 +8,8 @@ plate = box(60, 40, 5, z0=0) | bevel(vertical, 4, segs=6) | cut(cyl(2.5, 20), at
 assert section_loops(plate, 2.5) == 5, "four holes"
 ```
 
+Download `sculptis.exe` from the [latest release](https://github.com/GamerDubz/sculptis/releases/latest), or build it as shown below.
+
 ## Use
 
 ```
