@@ -1,0 +1,536 @@
+namespace sculptis.num
+
+pub struct Big {
+    pub f0: Vec<u32>
+}
+
+@overflow(wrap)
+pub fn sign(a: sculptis.num.Big, b: sculptis.num.Big, twice: bool) -> i64 {
+let i: u64 = sculptis.rt.max(a.f0.len(), b.f0.len());
+let d: i64 = 0i64;
+while (i > 0u64) {
+i -= 1u64;
+let x: i64 = sculptis.num.Big.limb(a, i);
+d = d.wrapping_mul((1i64 << 32i64)).wrapping_add(x).wrapping_add(if twice {
+x
+} else {
+0i64
+}).wrapping_sub(sculptis.num.Big.limb(b, i));
+if (d > 0i64) {
+return 1i64;
+};
+if (d < (-1i64)) {
+return (-1i64);
+}
+};
+d
+}
+
+@overflow(wrap)
+pub fn parts(x: f64) -> (u64, i32) {
+let b: u64 = x.to_bits();
+let m: u64 = (b & 4503599627370495u64);
+let e: i32 = (((b >> 52u64) & 2047u64)).to_i32();
+if (e == 0i32) {
+(m, (-1074i32))
+} else {
+((m | 4503599627370496u64), (e - 1075i32))
+}
+}
+
+@overflow(wrap)
+pub fn shortest(x: f64) -> (u64, i32) {
+let t_1 = sculptis.num.parts(x);
+let m: u64 = t_1.0;
+let e: i32 = t_1.1;
+let even: bool = ((m & 1u64) == 0u64);
+let below: u64 = if (m == 4503599627370496u64) {
+1u64
+} else {
+2u64
+};
+let p: i32 = 0i32;
+let d: u64 = 0u64;
+if (e <= 0i32) && (e > (-122i32)) {
+let s: u32 = (((2i32 - e) & 127i32)).to_u32();
+let one: sculptis.w2.W2 = sculptis.w2.W2.shl(sculptis.w2.one(1u64), s);
+let r: sculptis.w2.W2 = sculptis.w2.W2.shl(sculptis.w2.one(m), 2u32);
+let t: sculptis.w2.W2 = sculptis.w2.one(1u64);
+loop {
+d = d.wrapping_mul(10u64).wrapping_add(sculptis.w2.W2.shr(r, s).lo);
+r = sculptis.w2.W2.and_(r, sculptis.w2.W2.sub(one, sculptis.w2.one(1u64)));
+let hi: sculptis.w2.W2 = sculptis.w2.W2.shl(t, 1u32);
+let lo: sculptis.w2.W2 = if (below == 1u64) {
+t
+} else {
+hi
+};
+let up: sculptis.w2.W2 = sculptis.w2.W2.add(r, hi);
+let low: bool = (sculptis.w2.W2.less(r, lo) || (even && sculptis.w2.W2.same(r, lo)));
+let high: bool = (sculptis.w2.W2.less(one, up) || (even && sculptis.w2.W2.same(up, one)));
+if (low || high) {
+let near: bool = (!sculptis.w2.W2.less(sculptis.w2.W2.add(r, r), one));
+return (if high && (near || (!low)) {
+d.wrapping_add(1u64)
+} else {
+d
+}, p);
+};
+r = sculptis.w2.W2.ten(r);
+t = sculptis.w2.W2.ten(t);
+p = p.wrapping_sub(1i32);
+}
+};
+let r_2: sculptis.num.Big = sculptis.num.Big.new((m << 2u64), 2u64, e);
+let one_2: sculptis.num.Big = sculptis.num.Big.new(4u64, 2u64, sculptis.rt.num_wrapping_neg_i32(e));
+let lo_2: sculptis.num.Big = sculptis.num.Big.new(below, 2u64, e);
+let hi_2: sculptis.num.Big = sculptis.num.Big.new(2u64, 2u64, e);
+while (sculptis.num.sign(r_2, one_2, false) >= 0i64) {
+sculptis.num.Big.scale(mut one_2, 10u64, 0u64);
+p = p.wrapping_add(1i32);
+};
+loop {
+let l: i64 = sculptis.num.sign(r_2, lo_2, false);
+let rest: sculptis.num.Big = sculptis.num.Big { f0: sculptis.rt.copy_of(one_2.f0) };
+let _ = sculptis.num.Big.take(mut rest, r_2);
+let h: i64 = sculptis.num.sign(hi_2, rest, false);
+let low_2: bool = ((l < 0i64) || (even && (l == 0i64)));
+let high_2: bool = ((h > 0i64) || (even && (h == 0i64)));
+if (low_2 || high_2) {
+let near_2: bool = (sculptis.num.sign(r_2, one_2, true) >= 0i64);
+return (if high_2 && (near_2 || (!low_2)) {
+d.wrapping_add(1u64)
+} else {
+d
+}, p);
+};
+sculptis.num.Big.scale(mut r_2, 10u64, 0u64);
+sculptis.num.Big.scale(mut lo_2, 10u64, 0u64);
+sculptis.num.Big.scale(mut hi_2, 10u64, 0u64);
+d = d.wrapping_mul(10u64);
+while sculptis.num.Big.take(mut r_2, one_2) {
+d = d.wrapping_add(1u64);
+};
+p = p.wrapping_sub(1i32);
+}
+}
+
+@overflow(wrap)
+pub fn put_digits(n: u64, width: u64, mut out: str) {
+let buf_: [u8; 20] = [48u8; 20];
+let v: u64 = n;
+let i: u64 = 20u64;
+while ((v > 0u64) || (((20u64 - i) < width) && (i > 0u64))) {
+i = (i - 1u64);
+buf_[i] = (48u8 + ((v % 10u64)).to_u8());
+v /= 10u64;
+};
+if sculptis.rt.get_span(buf_, i, buf_.len()) is .Some(b) {
+out.push((match sculptis.rt.str_from_utf8(b) {
+.Ok(o_1) => o_1
+.Err(_) => ""
+}));
+}
+}
+
+@overflow(wrap)
+pub fn put_f64(x: f64, mut out: str) {
+let bits: u64 = x.to_bits();
+let a: u64 = (bits & 9223372036854775807u64);
+if (a > 9218868437227405312u64) {
+{
+sculptis.text.piece_put_to_view_str("NaN", mut out);
+};
+return;
+};
+if (bits != a) {
+{
+sculptis.text.piece_put_to_char(45u32, mut out);
+};
+};
+if (a == 9218868437227405312u64) {
+{
+sculptis.text.piece_put_to_view_str("inf", mut out);
+};
+return;
+};
+if (a == 0u64) {
+{
+sculptis.text.piece_put_to_char(48u32, mut out);
+};
+return;
+};
+let t_1 = sculptis.num.shortest(sculptis.rt.f64_from_bits(a));
+let d: u64 = t_1.0;
+let p: i32 = t_1.1;
+if (p >= 0i32) {
+sculptis.num.put_digits(d, 1u64, mut out);
+let i: i32 = 0i32;
+while (i < p) {
+{
+sculptis.text.piece_put_to_char(48u32, mut out);
+};
+i = (i + 1i32);
+};
+return;
+};
+let n: u64 = (sculptis.rt.num_unsigned_abs_i32(p)).to_u64();
+let cut: u64 = 1u64;
+let i_2: u64 = 0u64;
+while (i_2 < n) && (i_2 < 19u64) {
+cut = cut.wrapping_mul(10u64);
+i_2 = (i_2 + 1u64);
+};
+sculptis.num.put_digits((d / cut), 1u64, mut out);
+{
+sculptis.text.piece_put_to_char(46u32, mut out);
+};
+while (i_2 < n) {
+{
+sculptis.text.piece_put_to_char(48u32, mut out);
+};
+i_2 = (i_2 + 1u64);
+};
+sculptis.num.put_digits((d % cut), sculptis.rt.min(n, 19u64), mut out);
+}
+
+@overflow(wrap)
+pub fn put_fixed(x: f64, prec: u64, mut out: str) {
+if (!x.is_finite()) {
+return sculptis.num.put_f64(x, mut out);
+};
+if sculptis.rt.f64_is_sign_negative(x) {
+{
+sculptis.text.piece_put_to_char(45u32, mut out);
+};
+};
+let t_1 = sculptis.num.parts(x.abs());
+let m: u64 = t_1.0;
+let e: i32 = t_1.1;
+if (e > 0i32) {
+let n: sculptis.num.Big = sculptis.num.Big.new(m, 2u64, e);
+let digits: Vec<u8> = Vec.new<u8>();
+while (!n.f0.is_empty()) {
+let left: u64 = 0u64;
+for i_2 in 0u64..n.f0.len() {
+let v: u64 = ((left << 32u64) | (n.f0[n.f0.len() - 1 - i_2]).to_u64());
+n.f0[n.f0.len() - 1 - i_2] = (((v / 10u64) & 4294967295u64)).to_u32();
+left = (v % 10u64);
+};
+while (sculptis.rt.slice_last_c(n.f0[..]) == Option<u32>.Some(0u32)) {
+let _ = sculptis.rt.vec_pop(mut n.f0);
+};
+digits.push((48u8 + ((left & 15u64)).to_u8()));
+};
+for i_3 in 0u64..digits.len() {
+let c: u8 = digits[digits.len() - 1 - i_3];
+{
+sculptis.text.piece_put_to_char((c).to_u32(), mut out);
+};
+}
+};
+let whole: u64 = 0u64;
+let part: u64 = 0u64;
+if (e <= 0i32) && (e > (-128i32)) {
+let s: u32 = sculptis.rt.num_unsigned_abs_i32(e);
+let one: sculptis.w2.W2 = sculptis.w2.W2.shl(sculptis.w2.one(1u64), s);
+whole = sculptis.w2.W2.shr(sculptis.w2.one(m), s).lo;
+let r: sculptis.w2.W2 = sculptis.w2.W2.and_(sculptis.w2.one(m), sculptis.w2.W2.sub(one, sculptis.w2.one(1u64)));
+let top: u64 = 1u64;
+let i: u64 = 0u64;
+while (i < prec) {
+r = sculptis.w2.W2.ten(r);
+part = part.wrapping_mul(10u64).wrapping_add((sculptis.w2.W2.shr(r, s).lo & 15u64));
+r = sculptis.w2.W2.and_(r, sculptis.w2.W2.sub(one, sculptis.w2.one(1u64)));
+top = top.wrapping_mul(10u64);
+i = (i + 1u64);
+};
+let twice: sculptis.w2.W2 = sculptis.w2.W2.add(r, r);
+let last: u64 = if (prec == 0u64) {
+whole
+} else {
+part
+};
+if (sculptis.w2.W2.less(one, twice) || (sculptis.w2.W2.same(twice, one) && ((last & 1u64) == 1u64))) {
+part = part.wrapping_add(1u64);
+if (part == top) {
+part = 0u64;
+whole = whole.wrapping_add(1u64);
+}
+}
+};
+if (e <= 0i32) {
+sculptis.num.put_digits(whole, 1u64, mut out);
+};
+if (prec > 0u64) {
+{
+sculptis.text.piece_put_to_char(46u32, mut out);
+};
+sculptis.num.put_digits(part, prec, mut out);
+}
+}
+
+@overflow(wrap)
+pub fn nearest(q: sculptis.w2.W2, more: bool, e: i32) -> f64 {
+let q_2: sculptis.w2.W2 = q;
+let e_2: i32 = e;
+let more_2: bool = more;
+while sculptis.w2.W2.zero(sculptis.w2.W2.shr(q_2, 54u32)) && (!sculptis.w2.W2.zero(q_2)) {
+q_2 = sculptis.w2.W2.shl(q_2, 1u32);
+e_2 = e_2.wrapping_sub(1i32);
+};
+while ((!sculptis.w2.W2.zero(sculptis.w2.W2.shr(q_2, 55u32))) || ((e_2 < (-1076i32)) && (!sculptis.w2.W2.zero(q_2)))) {
+more_2 = (more_2 || ((q_2.lo & 1u64) == 1u64));
+q_2 = sculptis.w2.W2.shr(q_2, 1u32);
+e_2 = e_2.wrapping_add(1i32);
+};
+let m: u64 = sculptis.w2.W2.shr(q_2, 2u32).lo;
+let tail: u64 = (q_2.lo & 3u64);
+if ((tail > 2u64) || ((tail == 2u64) && (more_2 || ((m & 1u64) == 1u64)))) {
+m = m.wrapping_add(1u64);
+};
+if ((m >> 53u64) == 1u64) {
+m >>= 1u64;
+e_2 = e_2.wrapping_add(1i32);
+};
+if ((m >> 52u64) == 0u64) {
+return sculptis.rt.f64_from_bits(m);
+};
+let up: i32 = e_2.wrapping_add(1076i32);
+if (up >= 2046i32) {
+return sculptis.rt.INF;
+};
+sculptis.rt.f64_from_bits((((up & 2047i32)).to_u64() << 52u64).wrapping_add(m))
+}
+
+@overflow(wrap)
+pub fn scaled(d: u64, e: i32) -> f64 {
+let n: u32 = sculptis.rt.num_unsigned_abs_i32(e);
+let i: u32 = 0u32;
+if (d <= 9007199254740992u64) && (n <= 22u32) {
+let p: f64 = 1.0f64;
+while (i < n) {
+p = (p * 10.0f64);
+i += 1u32;
+};
+return if (e < 0i32) {
+((d).to_f64() / p)
+} else {
+((d).to_f64() * p)
+};
+};
+let p_2: u64 = 1u64;
+while (i < n) {
+p_2 = p_2.wrapping_mul(5u64);
+i += 1u32;
+};
+if (e >= 0i32) {
+return sculptis.num.nearest(sculptis.w2.mul(d, p_2), false, e);
+};
+let s: u32 = ((d).leading_zeros().to_u32() + 63u32);
+let t_1 = sculptis.w2.div(sculptis.w2.W2.shl(sculptis.w2.one(d), s), p_2);
+let q: sculptis.w2.W2 = t_1.0;
+let left: bool = t_1.1;
+sculptis.num.nearest(q, left, e.wrapping_sub((s).to_i32()))
+}
+
+@overflow(wrap)
+pub fn parse_f64(s: str) -> Option<f64> {
+let b: [u8] = sculptis.rt.bytes_of(s);
+let c: u8 = sculptis.num.byte(b, 0u64);
+let i: u64 = if ((c == 45u8) || (c == 43u8)) {
+1u64
+} else {
+0u64
+};
+let digits: Vec<u64> = Vec.new<u64>();
+let d: u64 = 0u64;
+let e: i32 = 0i32;
+let any: bool = false;
+let dot: bool = false;
+loop {
+let c_2: u8 = sculptis.num.byte(b, i);
+if (c_2 == 46u8) && (!dot) {
+dot = true;
+} else if (c_2 >= 48u8) && (c_2 <= 57u8) {
+any = true;
+let v: u64 = ((c_2 - 48u8)).to_u64();
+if (digits.len() < 800u64) {
+if ((v > 0u64) || (!digits.is_empty())) {
+digits.push(v);
+d = d.wrapping_mul(10u64).wrapping_add(v);
+};
+e = e.wrapping_sub((if dot { 1i32 } else { 0i32 }));
+} else {
+if (v > 0u64) {
+digits[799u64] = 1u64;
+};
+e = e.wrapping_add((if (!dot) { 1i32 } else { 0i32 }));
+}
+} else {
+break;
+};
+i = i.wrapping_add(1u64);
+};
+let x: f64 = 0.0f64;
+if any {
+if ((sculptis.num.byte(b, i) | 32u8) == 101u8) {
+i = i.wrapping_add(1u64);
+let c_3: u8 = sculptis.num.byte(b, i);
+if ((c_3 == 45u8) || (c_3 == 43u8)) {
+i = i.wrapping_add(1u64);
+};
+let from_: u64 = i;
+let n: i32 = 0i32;
+while (sculptis.num.byte(b, i) >= 48u8) && (sculptis.num.byte(b, i) <= 57u8) {
+if (n < 100000000i32) {
+n = n.wrapping_mul(10i32).wrapping_add(((sculptis.num.byte(b, i) & 15u8)).to_i32());
+};
+i = i.wrapping_add(1u64);
+};
+if (i == from_) {
+return Option<f64>.None;
+};
+e = if (c_3 == 45u8) {
+e.wrapping_sub(n)
+} else {
+e.wrapping_add(n)
+};
+};
+if (i != b.len()) {
+return Option<f64>.None;
+};
+let n_2: u64 = digits.len();
+let size: i32 = e.wrapping_add(((n_2 & 1023u64)).to_i32());
+if (n_2 > 0u64) && (size > 310i32) {
+x = sculptis.rt.INF;
+} else if (n_2 > 0u64) && (size > (-330i32)) {
+x = if (n_2 <= 19u64) && (e >= (-27i32)) && (e <= 27i32) {
+sculptis.num.scaled(d, e)
+} else {
+sculptis.num.exact(digits, e)
+};
+}
+} else {
+let w: str = sculptis.text.lower((match sculptis.rt.get_str(s, i, s.len()) {
+.Some(o_1) => o_1
+.None => sculptis.rt.vw("")
+}));
+x = if sculptis.text.is_(w, "nan") {
+sculptis.rt.NAN
+} else if (sculptis.text.is_(w, "inf") || sculptis.text.is_(w, "infinity")) {
+sculptis.rt.INF
+} else {
+return Option<f64>.None;
+};
+};
+Option<f64>.Some(if (c == 45u8) {
+(-x)
+} else {
+x
+})
+}
+
+@overflow(wrap)
+pub fn exact(digits: Vec<u64>, e: i32) -> f64 {
+let a: sculptis.num.Big = sculptis.num.Big { f0: Vec.new<u32>() };
+for i_1 in 0u64..digits.len() {
+let v: u64 = digits[i_1];
+sculptis.num.Big.scale(mut a, 10u64, v);
+};
+let i: i32 = 0i32;
+while (i < e) {
+sculptis.num.Big.scale(mut a, 10u64, 0u64);
+i = (i + 1i32);
+};
+let b: sculptis.num.Big = sculptis.num.Big.new(1u64, 10u64, sculptis.rt.num_wrapping_neg_i32(e));
+let k: i32 = sculptis.num.Big.bits(b).wrapping_sub(sculptis.num.Big.bits(a));
+let i_2: i32 = 0i32;
+while (i_2 < k) {
+sculptis.num.Big.scale(mut a, 2u64, 0u64);
+i_2 = (i_2 + 1i32);
+};
+let i_3: i32 = 0i32;
+while (i_3 > k) {
+sculptis.num.Big.scale(mut b, 2u64, 0u64);
+i_3 -= 1i32;
+};
+let q: u64 = 0u64;
+let i_4: i32 = 0i32;
+while (i_4 < 64i32) {
+q = ((q << 1u64) | (if sculptis.num.Big.take(mut a, b) { 1u64 } else { 0u64 }));
+sculptis.num.Big.scale(mut a, 2u64, 0u64);
+i_4 = (i_4 + 1i32);
+};
+sculptis.num.nearest(sculptis.w2.one(q), (!a.f0.is_empty()), (-63i32).wrapping_sub(k))
+}
+
+@overflow(wrap)
+pub fn byte(b: [u8], i: u64) -> u8 {
+match sculptis.rt.slice_get_c(b, i) {
+.Some(c) => c
+.None => 0u8
+}
+}
+
+@overflow(wrap)
+pub fn Big.new(n: u64, k: u64, times: i32) -> sculptis.num.Big {
+let b: sculptis.num.Big = sculptis.num.Big { f0: Vec.new<u32>() };
+sculptis.num.Big.scale(mut b, 1u64, (n >> 32u64));
+sculptis.num.Big.scale(mut b, (1u64 << 32u64), (n & 4294967295u64));
+let i: i32 = 0i32;
+while (i < times) {
+sculptis.num.Big.scale(mut b, k, 0u64);
+i = (i + 1i32);
+};
+b
+}
+
+@overflow(wrap)
+pub fn Big.scale(mut this: sculptis.num.Big, k: u64, c: u64) {
+let c_2: u64 = c;
+for i_1 in 0u64..this.f0.len() {
+let v: u64 = (this.f0[i_1]).to_u64().wrapping_mul(k).wrapping_add(c_2);
+this.f0[i_1] = ((v & 4294967295u64)).to_u32();
+c_2 = (v >> 32u64);
+};
+if (c_2 > 0u64) {
+this.f0.push(((c_2 & 4294967295u64)).to_u32());
+}
+}
+
+@overflow(wrap)
+pub fn Big.bits(this: sculptis.num.Big) -> i32 {
+match sculptis.rt.slice_last_c(this.f0[..]) {
+.Some(x) => (((this.f0.len() & 65535u64)).to_i32() * 32i32).wrapping_sub(((x).leading_zeros()).to_i32())
+.None => 0i32
+}
+}
+
+@overflow(wrap)
+pub fn Big.limb(this: sculptis.num.Big, i: u64) -> i64 {
+match sculptis.rt.slice_get_c(this.f0[..], i) {
+.Some(x) => (x).to_i64()
+.None => 0i64
+}
+}
+
+@overflow(wrap)
+pub fn Big.take(mut this: sculptis.num.Big, b: sculptis.num.Big) -> bool {
+if (sculptis.num.sign(this, b, false) < 0i64) {
+return false;
+};
+let low: i64 = 0i64;
+let i: u64 = 0u64;
+while (i < this.f0.len()) {
+let v: i64 = sculptis.num.Big.limb(this, i).wrapping_sub(sculptis.num.Big.limb(b, i)).wrapping_add(low);
+this.f0[i] = ((v & 4294967295i64)).to_u32();
+low = (v >> 63i64);
+i += 1u64;
+};
+while (sculptis.rt.slice_last_c(this.f0[..]) == Option<u32>.Some(0u32)) {
+let _ = sculptis.rt.vec_pop(mut this.f0);
+};
+true
+}
+

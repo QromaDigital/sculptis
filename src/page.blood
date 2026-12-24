@@ -1,0 +1,5 @@
+namespace sculptis.page
+
+/// The web build's way in: answers the request that the page has put in place, as the HTTP server would.
+@export("sculptis_answer")
+pub fn answer() { provide { sculptis.host.Sys, std.tasks.PoolTasks } { sculptis.web.handle(sculptis.host.next()) } }

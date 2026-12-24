@@ -1,0 +1,529 @@
+namespace sculptis.uv
+
+@overflow(wrap)
+pub fn get(x: [sculptis.math.V3], i: u64) -> sculptis.math.V3 {
+(match sculptis.rt.slice_get_c(x, i) {
+.Some(o_2) => o_2
+.None => sculptis.math.V3.zero()
+})
+}
+
+@overflow(wrap)
+pub fn three(x: [sculptis.math.V3], i: u64) -> [sculptis.math.V3; 3] {
+[sculptis.uv.get(x, i), sculptis.uv.get(x, (i + 1u64)), sculptis.uv.get(x, (i + 2u64))]
+}
+
+@overflow(wrap)
+pub fn corners(vs: [sculptis.math.V3], c: [u32; 3]) -> [sculptis.math.V3; 3] {
+[sculptis.uv.get(vs, (c[0u64]).to_u64()), sculptis.uv.get(vs, (c[1u64]).to_u64()), sculptis.uv.get(vs, (c[2u64]).to_u64())]
+}
+
+@overflow(wrap)
+pub fn three_more(mut out: Vec<sculptis.math.V3>, p: [sculptis.math.V3; 3]) {
+out.push(p[0u64]);
+out.push(p[1u64]);
+out.push(p[2u64]);
+}
+
+@overflow(wrap)
+pub fn mix(x: [sculptis.math.V3; 3], w: sculptis.math.V3) -> sculptis.math.V3 {
+sculptis.math.V3.add(sculptis.math.V3.add(sculptis.math.V3.mul(x[0u64], w.x), sculptis.math.V3.mul(x[1u64], w.y)), sculptis.math.V3.mul(x[2u64], w.z))
+}
+
+@overflow(wrap)
+pub fn same(s: [sculptis.math.V3], j: u64, out: [sculptis.math.V3], at: u64) -> bool {
+{
+let r_1: bool = true;
+for i_2 in at..out.len() {
+if !({
+let i: u64 = i_2;
+(sculptis.rt.slice_get_c(s, (j + (i - at))) == sculptis.rt.slice_get_c(out, i))
+}) { r_1 = false
+break }
+}
+r_1
+}
+}
+
+pub struct Near {
+    pub s: [sculptis.math.V3]
+    pub g: sculptis.csg.Grid
+    pub eps: f64
+}
+
+@overflow(wrap)
+pub fn face(f: Vec<u32>, g: Vec<u32>, vs: Vec<sculptis.math.V3>, vt: Vec<sculptis.math.V3>, mut out: Vec<sculptis.math.V3>) {
+let ok: bool = ((f.len() == g.len()) && {
+let r_1: bool = true;
+for i_2 in 0u64..g.len() {
+if !({
+let i: u32 = g[i_2];
+((i).to_u64() < vt.len())
+}) { r_1 = false
+break }
+}
+r_1
+});
+for i_3 in 0u64..(sculptis.rt.num_saturating_sub_u64(f.len(), 2u64) * 6u64) {
+let i_2: u64 = i_3;
+let c: u64 = if ((i_2 % 3u64) == 0u64) {
+0u64
+} else {
+((i_2 / 6u64) + (i_2 % 3u64))
+};
+out.push(if ((i_2 % 6u64) < 3u64) {
+sculptis.uv.get(vs[..], (f[c]).to_u64())
+} else if ok {
+sculptis.uv.get(vt[..], (g[c]).to_u64())
+} else {
+sculptis.math.V3.zero()
+});
+}
+}
+
+@overflow(wrap)
+pub fn byte(b: [u8], i: u64) -> u64 {
+match sculptis.rt.slice_get_c(b, i) {
+.Some(c) => (c).to_u64()
+.None => 0u64
+}
+}
+
+@overflow(wrap)
+pub fn be(b: [u8], i: u64) -> u64 {
+{
+let r_1: u64 = 0u64;
+for i_2 in 0u64..4u64 {
+r_1 = {
+let n: u64 = r_1;
+let k: u64 = i_2;
+((n * 256u64) + sculptis.uv.byte(b, (i + k)))
+}
+}
+r_1
+}
+}
+
+@overflow(wrap)
+pub fn bits(b: [u8], mut i: u64, n: u64) -> u64 {
+let v: u64 = 0u64;
+let k: u64 = n;
+while (k > 0u64) {
+k -= 1u64;
+let at: u64 = (i + k);
+v = ((v * 2u64) + ((sculptis.uv.byte(b, (at / 8u64)) >> (at % 8u64)) & 1u64));
+};
+i = (i + n);
+v
+}
+
+@overflow(wrap)
+pub fn code(lens: [u8], mut out: Vec<u32>) {
+for i_1 in 0u8..16u8 {
+let l: u8 = i_1;
+out.push(sculptis.rt.u32_of(({
+let r_2: u64 = 0;
+for i_3 in 0u64..lens.len() {
+if !({
+let x: u8 = lens[i_3];
+((x == l) && (l > 0u8))
+}) { continue }
+r_2 += 1
+}
+r_2
+}).to_i64()));
+};
+for i_4 in 1u8..16u8 {
+let l_2: u8 = i_4;
+for i_5 in 0u64..lens.len() {
+let i: u64 = i_5;
+let x_2: u8 = lens[i_5];
+if (x_2 == l_2) {
+out.push(sculptis.rt.u32_of((i).to_i64()));
+}
+}
+}
+}
+
+@overflow(wrap)
+pub fn pick(x: [u32], i: u64) -> u64 {
+(match sculptis.rt.slice_get_c(x, i) {
+.Some(o_1) => {
+let x_2: u32 = o_1;
+(x_2).to_u64()
+}
+.None => 999u64
+})
+}
+
+@overflow(wrap)
+pub fn symbol(c: [u32], at: u64, b: [u8], mut i: u64) -> u64 {
+let code: u64 = 0u64;
+let first: u64 = 0u64;
+let from_: u64 = (at + 16u64);
+for i_1 in at..(at + 16u64) {
+let l: u64 = i_1;
+let n: u64 = sculptis.uv.pick(c, l);
+if (code < (first + n)) {
+return sculptis.uv.pick(c, sculptis.rt.num_saturating_sub_u64((from_ + code), first));
+};
+from_ = (from_ + n);
+first = ((first + n) * 2u64);
+code = ((code * 2u64) + sculptis.uv.bits(b, mut i, 1u64));
+};
+999u64
+}
+
+@overflow(wrap)
+pub fn inflate(b: [u8], size: u64) -> Vec<u8> {
+let out: Vec<u8> = Vec.new<u8>();
+let lens: Vec<u8> = Vec.new<u8>();
+let c: Vec<u32> = Vec.new<u32>();
+let i: u64 = 16u64;
+while ({
+let i_2: u64 = i;
+let out_2: view Vec<u8> = out;
+((out_2.len() < size) && ((i_2 / 8u64) <= b.len()))
+}) {
+let kind: u64 = (sculptis.uv.bits(b, mut i, 3u64) / 2u64);
+if (kind == 0u64) {
+i = (((i + 7u64) / 8u64) * 8u64);
+for i_1 in 0u64..(sculptis.uv.bits(b, mut i, 32u64) & 65535u64) {
+let _ = i_1;
+out.push(((sculptis.uv.bits(b, mut i, 8u64) & 255u64)).to_u8());
+};
+continue;
+};
+let nl: u64 = 288u64;
+let all_: u64 = 320u64;
+lens.clear();
+if (kind == 1u64) {
+while (lens.len() < all_) {
+let k: u64 = lens.len();
+lens.push(if (k < 144u64) {
+8u8
+} else if (k < 256u64) {
+9u8
+} else if (k < 280u64) {
+7u8
+} else if (k < 288u64) {
+8u8
+} else {
+5u8
+});
+}
+} else {
+nl = (sculptis.uv.bits(b, mut i, 5u64) + 257u64);
+all_ = ((sculptis.uv.bits(b, mut i, 5u64) + 1u64) + nl);
+let n: u64 = (sculptis.uv.bits(b, mut i, 4u64) + 4u64);
+{
+let a_3 = [3u8, 17u8, 15u8, 13u8, 11u8, 9u8, 7u8, 5u8, 4u8, 6u8, 8u8, 10u8, 12u8, 14u8, 16u8, 18u8, 0u8, 1u8, 2u8];
+for i_2 in 0u64..a_3.len() {
+let k_2: u8 = a_3[i_2];
+let k_3: u64 = (k_2).to_u64();
+lens.push(if (k_3 < n) {
+((sculptis.uv.bits(b, mut (i + (k_3 * 3u64)), 3u64) & 7u64)).to_u8()
+} else {
+0u8
+});
+}
+};
+i = (i + (n * 3u64));
+c.clear();
+sculptis.uv.code(lens[..], mut c);
+lens.clear();
+while (lens.len() < all_) {
+let s: u64 = sculptis.uv.symbol(c[..], 0u64, b, mut i);
+let n_2: u64 = if (s < 16u64) {
+1u64
+} else if (s == 16u64) {
+(sculptis.uv.bits(b, mut i, 2u64) + 3u64)
+} else if (s == 17u64) {
+(sculptis.uv.bits(b, mut i, 3u64) + 3u64)
+} else {
+(sculptis.uv.bits(b, mut i, 7u64) + 11u64)
+};
+let v: u8 = if (s < 16u64) {
+((s & 15u64)).to_u8()
+} else if (s == 16u64) {
+(match sculptis.rt.slice_last_c(lens[..]) {
+.Some(o_5) => o_5
+.None => 0u8
+})
+} else {
+0u8
+};
+for i_6 in 0u64..n_2 {
+let _ = i_6;
+lens.push(v);
+}
+}
+};
+c.clear();
+sculptis.uv.code(lens[0u64..nl], mut c);
+let far: u64 = c.len();
+sculptis.uv.code(lens[nl..all_], mut c);
+while ({
+let i_2: u64 = i;
+let out_2: view Vec<u8> = out;
+((out_2.len() < size) && ((i_2 / 8u64) <= b.len()))
+}) {
+let s_2: u64 = sculptis.uv.symbol(c[..], 0u64, b, mut i);
+if (s_2 < 256u64) {
+out.push(((s_2 & 255u64)).to_u8());
+} else if ((s_2 == 256u64) || (s_2 > 285u64)) {
+break;
+} else {
+let n_3: u64 = (sculptis.uv.pick(sculptis.export.LBASE, (s_2 - 257u64)) + sculptis.uv.bits(b, mut i, sculptis.uv.pick(sculptis.export.LEXT, (s_2 - 257u64))));
+let s_3: u64 = sculptis.uv.symbol(c[..], far, b, mut i);
+let back: u64 = (sculptis.uv.pick(sculptis.export.DBASE, s_3) + sculptis.uv.bits(b, mut i, (sculptis.uv.pick(sculptis.export.DEXT, s_3) & 15u64)));
+for i_7 in 0u64..n_3 {
+let _ = i_7;
+out.push(((sculptis.uv.byte(out[..], out.len().wrapping_sub(back)) & 255u64)).to_u8());
+}
+}
+}
+};
+out
+}
+
+@overflow(wrap)
+pub fn decode_png(b: [u8], srgb: bool) -> Option<(u64, u64, Vec<sculptis.math.V3>)> {
+let w: u64 = sculptis.uv.be(b, 16u64);
+let h: u64 = sculptis.uv.be(b, 20u64);
+let kind: u64 = sculptis.uv.byte(b, 25u64);
+let size: u64 = (sculptis.uv.byte(b, 24u64) / 8u64);
+let ch: u64 = sculptis.uv.byte([1u8, 0u8, 3u8, 1u8, 2u8, 0u8, 4u8], kind);
+let bpp: u64 = (ch * size);
+let row: u64 = ((w * bpp) + 1u64);
+let z: Vec<u8> = Vec.new<u8>();
+let pal: u64 = 0u64;
+let i: u64 = 8u64;
+while (i < b.len()) {
+let n: u64 = sculptis.uv.be(b, i);
+let tag: u64 = sculptis.uv.be(b, (i + 4u64));
+i = (i + 8u64);
+if (tag == 1229209940u64) {
+for i_1 in 0u64..sculptis.rt.min(n, b.len()) {
+let k: u64 = i_1;
+z.push(((sculptis.uv.byte(b, (i + k)) & 255u64)).to_u8());
+}
+} else if (tag == 1347179589u64) {
+pal = i;
+};
+i = ((i + n) + 4u64);
+};
+let d: Vec<u8> = sculptis.uv.inflate(z[..], sculptis.rt.num_saturating_mul_u64(row, h));
+let px: Vec<sculptis.math.V3> = Vec.new<sculptis.math.V3>();
+if (bpp > 0u64) && (sculptis.uv.byte(b, 24u64) == (size * 8u64)) && (size < 3u64) && (sculptis.uv.byte(b, 28u64) == 0u64) && (w > 0u64) && (h > 0u64) && (d.len() == sculptis.rt.num_saturating_mul_u64(row, h)) && ((sculptis.export.adler(d[..])).to_u64() == sculptis.uv.be(z[..], sculptis.rt.num_saturating_sub_u64(z.len(), 4u64))) {
+sculptis.uv.unfilter(mut d, row, bpp);
+let k_2: u64 = if (ch < 3u64) {
+0u64
+} else {
+size
+};
+for i_2 in 0u64..(w * h) {
+let i_2: u64 = i_2;
+let at: u64 = (((row * (i_2 / w)) + 1u64) + ((i_2 % w) * bpp));
+let c: sculptis.math.V3 = if (kind == 3u64) {
+sculptis.uv.rgb(b, (pal + (sculptis.uv.byte(d[..], at) * 3u64)), 1u64)
+} else {
+sculptis.uv.rgb(d[..], at, k_2)
+};
+px.push(if srgb {
+sculptis.lang.lin(c)
+} else {
+c
+});
+}
+};
+if px.is_empty() {
+Option<(u64, u64, Vec<sculptis.math.V3>)>.None
+} else {
+Option<(u64, u64, Vec<sculptis.math.V3>)>.Some((w, h, px))
+}
+}
+
+@overflow(wrap)
+pub fn rgb(x: [u8], at: u64, k: u64) -> sculptis.math.V3 {
+sculptis.math.v3({
+let i: u64 = 0u64;
+((sculptis.uv.byte(x, (at + (k * i)))).to_f64() / 255.0f64)
+}, {
+let i: u64 = 1u64;
+((sculptis.uv.byte(x, (at + (k * i)))).to_f64() / 255.0f64)
+}, {
+let i: u64 = 2u64;
+((sculptis.uv.byte(x, (at + (k * i)))).to_f64() / 255.0f64)
+})
+}
+
+@overflow(wrap)
+pub fn unfilter(mut d: Vec<u8>, row: u64, bpp: u64) {
+for i_1 in 0u64..d.len() {
+let i: u64 = i_1;
+let x: u64 = (i % row);
+if (x == 0u64) {
+continue;
+};
+let left: u64 = if (x > bpp) {
+bpp
+} else {
+(d.len() + row)
+};
+let f: u64 = sculptis.uv.byte(d[..], (i - x));
+let a: u64 = sculptis.uv.byte(d[..], i.wrapping_sub(left));
+let u: u64 = sculptis.uv.byte(d[..], i.wrapping_sub(row));
+let c: u64 = sculptis.uv.byte(d[..], i.wrapping_sub(row).wrapping_sub(left));
+let p: u64 = sculptis.rt.num_abs_diff(u, c);
+let q: u64 = sculptis.rt.num_abs_diff(a, c);
+let s: u64 = sculptis.rt.num_abs_diff((a + u), (c * 2u64));
+let v: u64 = if (f == 0u64) {
+0u64
+} else if (f == 1u64) {
+a
+} else if (f == 2u64) {
+u
+} else if (f == 3u64) {
+((a + u) / 2u64)
+} else if (p <= q) && (p <= s) {
+a
+} else if (q <= s) {
+u
+} else {
+c
+};
+d[i] = (((sculptis.uv.byte(d[..], i) + v) & 255u64)).to_u8();
+}
+}
+
+@overflow(wrap)
+pub fn smaller(p_1: (u64, u64, u64)) -> (u64, u64, u64) {
+let at: u64 = p_1.0;
+let w: u64 = p_1.1;
+let h: u64 = p_1.2;
+((at + (w * h)), sculptis.rt.max((w / 2u64), 1u64), sculptis.rt.max((h / 2u64), 1u64))
+}
+
+@overflow(wrap)
+pub fn shrink(mut im: sculptis.mesh.Img) {
+let from_: (u64, u64, u64) = (0u64, im.w, im.h);
+while (sculptis.rt.max(from_.1, from_.2) > 1u64) {
+let to: (u64, u64, u64) = sculptis.uv.smaller(from_);
+for i_1 in 0u64..(to.1 * to.2) {
+let i: u64 = i_1;
+let c: sculptis.math.V3 = sculptis.uv.around(im, from_, ((((i % to.1)).to_f64() + 0.5f64) / (to.1).to_f64()), (-((((i / to.1)).to_f64() + 0.5f64) / (to.2).to_f64())));
+im.px.push(c);
+};
+from_ = to;
+}
+}
+
+@overflow(wrap)
+pub fn sheet(im: sculptis.mesh.Img, uv: [sculptis.math.V3; 3], off: sculptis.math.V3) -> sculptis.math.V3 {
+let w: f64 = (im.w).to_f64();
+let h: f64 = (im.h).to_f64();
+let u: f64 = (uv[0u64].x + (sculptis.math.V3.dot(off, uv[1u64]) / w));
+let v: f64 = (uv[0u64].y + (sculptis.math.V3.dot(off, uv[2u64]) / h));
+let n: f64 = (uv[0u64].z * sculptis.math.fmax(w, h));
+let at: (u64, u64, u64) = (0u64, im.w, im.h);
+while (n >= 2.0f64) && (at.0 < im.px.len()) {
+at = sculptis.uv.smaller(at);
+n = (n * 0.5f64);
+};
+sculptis.math.V3.lerp(sculptis.uv.around(im, at, u, v), sculptis.uv.around(im, sculptis.uv.smaller(at), u, v), sculptis.math.fmax((n - 1.0f64), 0.0f64))
+}
+
+@overflow(wrap)
+pub fn around(im: sculptis.mesh.Img, at: (u64, u64, u64), u: f64, v: f64) -> sculptis.math.V3 {
+let w: f64 = (at.1).to_f64();
+let h: f64 = (at.2).to_f64();
+let x: f64 = ((((u - (u).floor()) * w) + w) - 0.5f64);
+let y: f64 = ((((((v).floor() + 1.0f64) - v) * h) + h) - 0.5f64);
+let s: f64 = (x - (x).floor());
+let x1: f64 = (x + 1.0f64);
+let y1: f64 = (y + 1.0f64);
+sculptis.math.V3.lerp(sculptis.math.V3.lerp(sculptis.uv.pixel(im, at, x, y), sculptis.uv.pixel(im, at, x1, y), s), sculptis.math.V3.lerp(sculptis.uv.pixel(im, at, x, y1), sculptis.uv.pixel(im, at, x1, y1), s), (y - (y).floor()))
+}
+
+@overflow(wrap)
+pub fn pixel(im: sculptis.mesh.Img, p_1: (u64, u64, u64), x: f64, y: f64) -> sculptis.math.V3 {
+let at: u64 = p_1.0;
+let w: u64 = p_1.1;
+let h: u64 = p_1.2;
+let i: u64 = ((at + (((y).to_u64() % h) * w)) + ((x).to_u64() % w));
+sculptis.uv.get(im.px[..], sculptis.rt.min(i, sculptis.rt.num_saturating_sub_u64(im.px.len(), 1u64)))
+}
+
+@overflow(wrap)
+pub fn Near.start(mut this: sculptis.uv.Near) {
+let boxes: Vec<(sculptis.math.V3, sculptis.math.V3)> = Vec.new<(sculptis.math.V3, sculptis.math.V3)>();
+let i: u64 = 0u64;
+while (i < this.s.len()) {
+let p: [sculptis.math.V3; 3] = sculptis.uv.three(this.s, i);
+boxes.push(sculptis.csg.tri_box(p[0u64], p[1u64], p[2u64]));
+i = (i + 6u64);
+};
+this.g = sculptis.csg.Grid.new(move boxes);
+this.eps = sculptis.math.fmax((sculptis.math.V3.len(this.g.size) * 2e-6f64), 1e-300f64);
+}
+
+@overflow(wrap)
+pub fn Near.on(this: sculptis.uv.Near, j: u64, q: sculptis.math.V3) -> sculptis.math.V3 {
+let p: [sculptis.math.V3; 3] = sculptis.uv.three(this.s, j);
+let e: sculptis.math.V3 = sculptis.math.V3.sub(p[1u64], p[0u64]);
+let f: sculptis.math.V3 = sculptis.math.V3.sub(p[2u64], p[0u64]);
+let d: sculptis.math.V3 = sculptis.math.V3.sub(q, p[0u64]);
+let m: sculptis.math.V3 = sculptis.math.V3.cross(e, f);
+let m_2: sculptis.math.V3 = sculptis.math.V3.mul(m, (1.0f64 / sculptis.math.fmax(sculptis.math.V3.len2(m), 1e-300f64)));
+let v: f64 = sculptis.math.V3.dot(sculptis.math.V3.cross(d, f), m_2);
+let w: f64 = sculptis.math.V3.dot(sculptis.math.V3.cross(e, d), m_2);
+sculptis.uv.mix(sculptis.uv.three(this.s, (j + 3u64)), sculptis.math.v3(((1.0f64 - v) - w), v, w))
+}
+
+@overflow(wrap)
+pub fn Near.at(mut this: sculptis.uv.Near, q: sculptis.math.V3) -> u64 {
+if (this.eps == 0.0f64) {
+sculptis.uv.Near.start(mut this);
+};
+let pad: f64 = this.eps;
+let got: Vec<u32> = Vec.new<u32>();
+let best: (f64, u64) = (1e300f64, 0u64);
+while (best.0 > pad) && (pad < 1e300f64) {
+sculptis.csg.Grid.query(mut this.g, q, q, pad, mut got);
+for i_1 in 0u64..got.len() {
+let j: u32 = got[i_1];
+let j_2: u64 = ((j).to_u64() * 6u64);
+let p: [sculptis.math.V3; 3] = sculptis.uv.three(this.s, j_2);
+let d: f64 = sculptis.lang.point_tri_dist(q, p[0u64], p[1u64], p[2u64]);
+if (d < best.0) {
+best = (d, j_2);
+}
+};
+pad = (pad * 4.0f64);
+};
+best.1
+}
+
+@overflow(wrap)
+pub fn Near.look(mut this: sculptis.uv.Near, at: u64, mut out: Vec<sculptis.math.V3>) -> u64 {
+let mid: sculptis.math.V3 = sculptis.uv.mix(sculptis.uv.three(out[..], at), sculptis.math.V3.splat((1.0f64 / 3.0f64)));
+let j: u64 = sculptis.uv.Near.at(mut this, mid);
+let t: sculptis.math.V3 = sculptis.uv.Near.on(this, j, mid);
+for i_1 in at..out.len() {
+let i: u64 = i_1;
+let q: sculptis.math.V3 = sculptis.uv.get(out[..], i);
+let i_2: u64 = sculptis.uv.Near.at(mut this, sculptis.math.V3.lerp(q, mid, 0.02f64));
+let o: sculptis.math.V3 = sculptis.uv.Near.on(this, i_2, q);
+let far: sculptis.math.V3 = sculptis.uv.Near.on(this, j, q);
+let o_2: sculptis.math.V3 = if (sculptis.math.V3.len2(sculptis.math.V3.sub(o, far)) > ((sculptis.math.V3.len2(sculptis.math.V3.sub(far, t)) * 4.0f64) + 1e-18f64)) {
+far
+} else {
+o
+};
+let k: f64 = 1e7f64;
+out.push(sculptis.math.v3((sculptis.rt.round((o_2.x * k)) / k), (sculptis.rt.round((o_2.y * k)) / k), o_2.z));
+};
+j
+}
+

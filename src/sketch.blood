@@ -1,0 +1,309 @@
+namespace sculptis.sketch
+
+/// A flat shape: outlines counterclockwise, holes clockwise.
+pub fn area(l: Vec<(f64, f64)>) -> f64 {
+    let s: f64 = 0.0
+    for i in 0..l.len() { let (x0, y0) = l[i]
+        let (x1, y1) = l[(i + 1) % l.len()]
+        s += x0 * y1 - x1 * y0 }
+    s * 0.5
+}
+
+/// Without doubled points and points on a straight line.
+pub fn clean(l: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
+    let size: f64 = 0.0
+    for p in l { size = size.max(p.0.abs()).max(p.1.abs()) }
+    let a: Vec<(f64, f64)> = []
+    for p in l { if a.is_empty() || far(a[a.len() - 1], p, size * 1e-9) { a.push(p) } }
+    while a.len() > 1 && !far(a[0], a[a.len() - 1], size * 1e-9) { let _ = a.try_pop() }
+    let out: Vec<(f64, f64)> = []
+    let n = a.len()
+    for i in 0..n {
+        let p = a[(i + n - 1) % n]
+        let q = a[i]
+        let r = a[(i + 1) % n]
+        let (ux, uy, vx, vy) = (q.0 - p.0, q.1 - p.1, r.0 - q.0, r.1 - q.1)
+        if (ux * vy - uy * vx).abs() > 1e-9 * ((ux * ux + uy * uy) * (vx * vx + vy * vy)).sqrt() { out.push(q) }
+    }
+    out
+}
+
+pub fn far(a: (f64, f64), b: (f64, f64), tol: f64) -> bool { (a.0 - b.0).abs() > tol || (a.1 - b.1).abs() > tol }
+
+/// How many outlines of the shape hold loop i.
+pub fn depth(r: Vec<Vec<(f64, f64)>>, i: u64) -> u64 {
+    let n: u64 = 0
+    for j in 0..r.len() { if j != i && holds(r[j], r[i]) { n += 1 } }
+    n
+}
+
+pub fn holds(outer: Vec<(f64, f64)>, l: Vec<(f64, f64)>) -> bool {
+    let a = l[0]
+    let b = l[1]
+    sculptis.csg.pt_in_loop(((a.0 + b.0) * 0.5, (a.1 + b.1) * 0.5), outer)
+}
+
+/// Turns each loop the way its nesting asks for.
+pub fn orient(r: Vec<Vec<(f64, f64)>>) -> Vec<Vec<(f64, f64)>> {
+    let out: Vec<Vec<(f64, f64)>> = []
+    for i in 0..r.len() {
+        let l = clean(r[i])
+        if l.len() < 3 { continue }
+        out.push(move l)
+    }
+    for i in 0..out.len() { let hole = depth(out, i) % 2 == 1
+        if (area(out[i]) < 0.0) != hole { out[i].reverse() } }
+    out
+}
+
+/// The shape between two heights.
+pub fn solid(shape: Vec<Vec<(f64, f64)>>, z0: f64, z1: f64) -> Option<sculptis.mesh.Mesh> {
+    let r = orient(shape)
+    if r.is_empty() { return .None }
+    if r.len() == 1 { return .Some(sculptis.mesh.extrude2d(r[0], z0, z1)) }
+    let (lo, hi) = (z0.min(z1), z0.max(z1))
+    let m = sculptis.mesh.Mesh.new()
+    let start: Vec<u64> = []
+    for l in r {
+        start.push(m.verts.len())
+        let b = m.verts.len().to_u32()
+        let n = l.len().to_u32()
+        for p in l { m.verts.push(sculptis.math.v3(p.0, p.1, lo))
+            m.verts.push(sculptis.math.v3(p.0, p.1, hi)) }
+        for i in 0..n { let j = (i + 1) % n
+            m.faces.push([b + i * 2, b + j * 2, b + j * 2 + 1, b + i * 2 + 1]) }
+    }
+    let up = sculptis.math.v3(0.0, 0.0, 1.0)
+    for i in 0..r.len() {
+        let d = depth(r, i)
+        if d % 2 == 1 { continue }
+        let cap: Vec<Vec<sculptis.math.V3>> = [flat(r[i], hi)]
+        for j in 0..r.len() { if j != i && depth(r, j) == d + 1 && holds(r[i], r[j]) { cap.push(flat(r[j], hi)) } }
+        let faces = match move sculptis.csg.triangulate_loops(move cap, up, 0.0) { .Some(f) => f
+            .None => return .None }
+        for f in faces {
+            let top: Vec<u32> = []
+            let low: Vec<u32> = []
+            for p in f { top.push(m.verts.len().to_u32())
+                m.verts.push(p) }
+            for k in 0..f.len() { let p = f[f.len() - 1 - k]
+                low.push(m.verts.len().to_u32())
+                m.verts.push(sculptis.math.v3(p.x, p.y, lo)) }
+            m.faces.push(move top)
+            m.faces.push(move low)
+        }
+    }
+    let (a, b) = m.bbox()
+    sculptis.mesh.weld(mut m, a.to(b) * 1e-10)
+    .Some(move m)
+}
+
+pub fn flat(l: Vec<(f64, f64)>, z: f64) -> Vec<sculptis.math.V3> {
+    let out: Vec<sculptis.math.V3> = []
+    for p in l { out.push(sculptis.math.v3(p.0, p.1, z)) }
+    out
+}
+
+/// Joins, cuts or intersects two shapes: their solids do it, and the bottom of the result is read back.
+pub fn mix(a: Vec<Vec<(f64, f64)>>, b: Vec<Vec<(f64, f64)>>, op: sculptis.csg.Op) -> Option<Vec<Vec<(f64, f64)>>> {
+    let h: f64 = 0.0
+    for l in a { for p in l { h = h.max(p.0.abs()).max(p.1.abs()) } }
+    let whole = op == sculptis.csg.Op.Union
+    let ma = solid(a, 0.0, h)?
+    let mb = solid(b, if whole { 0.0 } else { -h }, if whole { h } else { h * 2.0 })?
+    let m = sculptis.csg.boolean_in(move ma, mb, op)
+    let out = orient(outline(m, 0.0, h * 1e-7))
+    .Some(move out)
+}
+
+/// The outlines of the faces that lie at height z and look down.
+pub fn outline(m: sculptis.mesh.Mesh, z: f64, tol: f64) -> Vec<Vec<(f64, f64)>> {
+    let next: Vec<Vec<u32>> = sculptis.math.lists(m.verts.len())
+    for f in m.faces {
+        let on = true
+        for i in f { if (m.verts[i.to_u64()].z - z).abs() > tol { on = false } }
+        if !on || m.face_normal(f).z > -0.5 { continue }
+        for k in 0..f.len() {
+            // The bottom looks down, so its edges are walked backwards.
+            let a = f[(k + 1) % f.len()]
+            let b = f[k].to_u64()
+            let back = sculptis.rt.slot(next[b], a)
+            if back < next[b].len() { let _ = sculptis.rt.vec_swap_remove(mut next[b], back) } else { next[a.to_u64()].push(f[k]) }
+        }
+    }
+    let out: Vec<Vec<(f64, f64)>> = []
+    for s in 0..next.len() {
+        while !next[s].is_empty() {
+            let l: Vec<(f64, f64)> = []
+            let at = s
+            while next[at].try_pop() is .Some(n) { l.push((m.verts[at].x, m.verts[at].y))
+                at = n.to_u64() }
+            out.push(move l)
+        }
+    }
+    out
+}
+
+/// Rounds (segs > 0) or cuts off every corner, no further than half of the shorter side.
+pub fn corners(l: Vec<(f64, f64)>, r: f64, segs: u64) -> Vec<(f64, f64)> {
+    let out: Vec<(f64, f64)> = []
+    let n = l.len()
+    for i in 0..n {
+        let b = l[i]
+        let a = l[(i + n - 1) % n]
+        let c = l[(i + 1) % n]
+        let (ux, uy, vx, vy) = (a.0 - b.0, a.1 - b.1, c.0 - b.0, c.1 - b.1)
+        let lu = (ux * ux + uy * uy).sqrt()
+        let lv = (vx * vx + vy * vy).sqrt()
+        let (ux, uy, vx, vy) = (ux / lu, uy / lu, vx / lv, vy / lv)
+        let cos = (ux * vx + uy * vy).max(-1.0).min(1.0)
+        let half = ((1.0 - cos) / (1.0 + cos)).sqrt()
+        let most = lu.min(lv) * 0.5
+        let t = if segs == 0 { r.min(most) } else { (r / half).min(most) }
+        let p = (b.0 + ux * t, b.1 + uy * t)
+        let q = (b.0 + vx * t, b.1 + vy * t)
+        out.push(p)
+        if segs > 0 {
+            // The centre lies on the bisector; the arc turns from p to q around it.
+            let rr = t * half
+            let bx = ux + vx
+            let by = uy + vy
+            let bl = (bx * bx + by * by).sqrt()
+            let far = (rr * rr + t * t).sqrt()
+            let c = (b.0 + bx / bl * far, b.1 + by / bl * far)
+            arc(mut out, c, p, q, segs)
+        }
+        out.push(q)
+    }
+    clean(out)
+}
+
+/// The points strictly between p and q on the short arc around c.
+pub fn arc(mut out: Vec<(f64, f64)>, c: (f64, f64), p: (f64, f64), q: (f64, f64), segs: u64) {
+    let (ax, ay, bx, by) = (p.0 - c.0, p.1 - c.1, q.0 - c.0, q.1 - c.1)
+    let turn = sculptis.elementary.arc_of_atan2(ax * by - ay * bx, ax * bx + ay * by)
+    for k in 1..segs { let t = turn * k.to_f64() / segs.to_f64()
+        let s = sculptis.elementary.trig_of_sin(t)
+        let o = sculptis.elementary.trig_of_cos(t)
+        out.push((c.0 + ax * o - ay * s, c.1 + ax * s + ay * o)) }
+}
+
+/// Moves the outline by d away from the material.
+pub fn offset(l: Vec<(f64, f64)>, d: f64, segs: u64) -> Option<Vec<(f64, f64)>> {
+    let out: Vec<(f64, f64)> = []
+    let n = l.len()
+    for i in 0..n {
+        let b = l[i]
+        let a = l[(i + n - 1) % n]
+        let c = l[(i + 1) % n]
+        let (ux, uy, vx, vy) = (b.0 - a.0, b.1 - a.1, c.0 - b.0, c.1 - b.1)
+        let lu = (ux * ux + uy * uy).sqrt()
+        let lv = (vx * vx + vy * vy).sqrt()
+        let m = (uy / lu, 0.0 - ux / lu)
+        let o = (vy / lv, 0.0 - vx / lv)
+        let cos = m.0 * o.0 + m.1 * o.1
+        let p = (b.0 + m.0 * d, b.1 + m.1 * d)
+        let q = (b.0 + o.0 * d, b.1 + o.1 * d)
+        let convex = (ux * vy - uy * vx) * d > 0.0
+        if convex && segs > 0 { out.push(p)
+            arc(mut out, b, p, q, segs)
+            out.push(q) }
+        else if convex && cos < -0.75 { out.push(p)
+            out.push(q) }
+        else { let k = d / (1.0 + cos).max(1e-3)
+            out.push((b.0 + (m.0 + o.0) * k, b.1 + (m.1 + o.1) * k)) }
+    }
+    let r = clean(out)
+    // shortcut: an offset that folds over itself is refused; split it into its pieces if anyone needs that.
+    if r.len() < 3 || area(r) * area(l) <= 0.0 || sculptis.ops.crosses(r) || (area(r).abs() > area(l).abs()) != (d * area(l) > 0.0) { return .None }
+    .Some(move r)
+}
+
+pub fn round(n: u64, rx: f64, ry: f64, at: (f64, f64), from_: f64, sweep: f64, ends: bool) -> Vec<(f64, f64)> {
+    let out: Vec<(f64, f64)> = []
+    for i in 0..(if ends { n + 1 } else { n }) { let t = from_ + sweep * i.to_f64() / n.to_f64()
+        out.push((at.0 + rx * sculptis.elementary.trig_of_cos(t), at.1 + ry * sculptis.elementary.trig_of_sin(t))) }
+    out
+}
+
+/// The loops of a value: one outline, or a list of them.
+pub fn loops_of(v: sculptis.lang.Value) -> Option<Vec<Vec<(f64, f64)>>> {
+    if sculptis.lang.to_pts2(v) is .Some(l) { return if l.len() > 2 { .Some([l]) } else { .None } }
+    let .List(xs) = v else { return .None }
+    let out: Vec<Vec<(f64, f64)>> = []
+    for x in xs { let l = sculptis.lang.to_pts2(x)?
+        if l.len() < 3 { return .None }
+        out.push(move l) }
+    if out.is_empty() { .None } else { .Some(move out) }
+}
+
+pub fn value(r: Vec<Vec<(f64, f64)>>) -> sculptis.lang.Value {
+    let ls: Vec<sculptis.lang.Value> = []
+    for l in r { let ps: Vec<sculptis.lang.Value> = []
+        for p in l { ps.push(sculptis.lang.Value.List([sculptis.lang.Value.Num(p.0), sculptis.lang.Value.Num(p.1)])) }
+        ls.push(sculptis.lang.Value.List(move ps)) }
+    if ls.len() == 1 { sculptis.rt.vec_swap_remove(mut ls, 0) } else { sculptis.lang.Value.List(move ls) }
+}
+
+pub fn shape(a: sculptis.lang.Args, i: u64, name: str) -> Result<Vec<Vec<(f64, f64)>>, str> {
+    let r: Option<Vec<Vec<(f64, f64)>>> = match sculptis.lang.Args.get(a, i, name) { .Some(v) => loops_of(v)
+        .None => .None }
+    match move r { .Some(x) => .Ok(orient(x))
+        .None => .Err("${a.fname}: expected an outline [(x, y), ...] or what rect2d, circle2d, ... return") }
+}
+
+pub const NAMES: str = "rect2d circle2d ellipse2d slot2d regpoly2d fillet2d chamfer2d offset2d union2d cut2d intersect2d"
+
+pub fn call(k: u64, a: sculptis.lang.Args) -> Result<sculptis.lang.Value, str> {
+    let tau = sculptis.math.PI * 2.0
+    let at = sculptis.lang.Args.get(a, 99, "at")
+    let c: (f64, f64) = match at { .Some(.List(xs)) if xs.len() >= 2 => (sculptis.lang.number(xs[0]), sculptis.lang.number(xs[1]))
+        .None => (0.0, 0.0)
+        _ => return .Err("${a.fname}: at must be (x, y)") }
+    let size: (f64, f64) = match k {
+        0 => (sculptis.lang.Args.num(a, 0, "sx", 1.0), sculptis.lang.Args.num(a, 1, "h", 1.0))
+        1 => (sculptis.lang.Args.num(a, 0, "r", 1.0), 1.0)
+        2 => (sculptis.lang.Args.num(a, 0, "rx", 1.0), sculptis.lang.Args.num(a, 1, "ry", 0.5))
+        3 => (sculptis.lang.Args.num(a, 0, "length", 2.0), sculptis.lang.Args.num(a, 1, "width", 1.0))
+        4 => (sculptis.lang.Args.num(a, 1, "r", 1.0), 1.0)
+        _ => (1.0, 1.0)
+    }
+    if !(size.0 > 0.0 && size.1 > 0.0 && (size.0 + size.1).is_finite()) { return .Err("${a.fname}: sizes must be positive") }
+    let one: Vec<(f64, f64)> = match k {
+        0 => { let (x, y) = (size.0 * 0.5, size.1 * 0.5)
+            let l: Vec<(f64, f64)> = [(c.0 - x, c.1 - y), (c.0 + x, c.1 - y), (c.0 + x, c.1 + y), (c.0 - x, c.1 + y)]
+            let r = sculptis.lang.Args.num(a, 99, "r", 0.0)
+            let segs = sculptis.lang.count_of(a, 99, "segs", 8.0, 1.0, 256.0)?
+            if r > 0.0 { corners(l, r, segs) } else { l } }
+        1 | 2 => round(sculptis.lang.count_of(a, 99, "segs", 32.0, 3.0, 4096.0)?, size.0, if k == 1 { size.0 } else { size.1 }, c, 0.0, tau, false)
+        3 => { let r = size.1 * 0.5
+            let x = size.0 * 0.5 - r
+            if x < 0.0 { return .Err("slot2d: length must be at least width") }
+            let segs = sculptis.lang.count_of(a, 99, "segs", 16.0, 2.0, 1024.0)?
+            let l = round(segs, r, r, (c.0 + x, c.1), 0.0 - sculptis.math.PI * 0.5, sculptis.math.PI, true)
+            for p in round(segs, r, r, (c.0 - x, c.1), sculptis.math.PI * 0.5, sculptis.math.PI, true) { l.push(p) }
+            clean(l) }
+        4 => round(sculptis.lang.count_of(a, 0, "n", 6.0, 3.0, 4096.0)?, size.0, size.0, c, sculptis.math.deg(sculptis.lang.Args.num(a, 99, "rot", 0.0)), tau, false)
+        _ => []
+    }
+    if k < 5 { return .Ok(value([one])) }
+    let r = shape(a, 0, "profile")?
+    if k > 7 {
+        let o = shape(a, 1, "b")?
+        let op = if k == 8 { sculptis.csg.Op.Union } else if k == 9 { sculptis.csg.Op.Subtract } else { sculptis.csg.Op.Intersect }
+        return match move mix(r, o, op) { .Some(x) if !x.is_empty() => .Ok(value(x))
+            _ => .Err("${a.fname}: nothing is left") }
+    }
+    let d = sculptis.lang.Args.num(a, 1, if k == 5 { "r" } else { "d" }, 0.1)
+    let segs = if k == 6 { 0 } else { sculptis.lang.count_of(a, 99, "segs", 6.0, 1.0, 256.0)? }
+    let join = if k == 7 { sculptis.lang.Args.word(a, 2, "join", "miter") } else { "miter" }
+    if !d.is_finite() || (k < 7 && d < 0.0) || (join != "miter" && join != "round") { return .Err("${a.fname}: needs a finite size, and join miter or round") }
+    if d == 0.0 { return .Ok(value(r)) }
+    let out: Vec<Vec<(f64, f64)>> = []
+    for l in r {
+        if k < 7 { out.push(corners(l, d, segs)) }
+        else { match move offset(l, d, if join == "round" { segs } else { 0 }) { .Some(x) => out.push(move x)
+            .None => return .Err("offset2d: the outline would fold over itself; use a smaller d") } }
+    }
+    .Ok(value(out))
+}

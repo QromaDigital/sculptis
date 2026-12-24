@@ -1,0 +1,90 @@
+// What the program asks of Windows. A result below 0 is minus the system's error number.
+#pragma function(memcpy, memcmp)
+void *memcpy(void *, const void *, size_t); int memcmp(const void *, const void *, size_t);
+#include "box.c"
+static int64_t bad(void) { DWORD e = GetLastError(); return e ? -(int64_t)e : -1; }
+static wchar_t *wide(const char *s, size_t n) {
+    int k = MultiByteToWideChar(CP_UTF8, 0, s, (int)n, 0, 0); wchar_t *w = malloc((k + 1) * 2);
+    if (w) { MultiByteToWideChar(CP_UTF8, 0, s, (int)n, w, k); w[k] = 0; }
+    return w;
+}
+static int64_t hold_wide(const wchar_t *w, int n) {
+    int k = WideCharToMultiByte(CP_UTF8, 0, w, n, 0, 0, 0, 0); char *b = malloc(k + 1); if (!b) return -8;
+    WideCharToMultiByte(CP_UTF8, 0, w, n, b, k, 0, 0); return hold(b, k);
+}
+int64_t sc_read(const char *path, size_t n) {
+    if (boxed) { File *f = find(path, n); return f ? hold_copy(f->data, f->n) : -2; }
+    wchar_t *w = wide(path, n); if (!w) return -8;
+    HANDLE h = CreateFileW(w, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, 0);
+    if (h == INVALID_HANDLE_VALUE) { int64_t e = bad(); free(w); return e; }
+    free(w);
+    LARGE_INTEGER z; size_t cap = GetFileSizeEx(h, &z) && z.QuadPart > 0 ? (size_t)z.QuadPart + 1 : 65536, at_ = 0; char *b = malloc(cap); int64_t e = b ? 0 : -8;
+    while (!e) {  // a pipe has no size, so read until there is no more
+        if (at_ == cap) { char *c = malloc(cap * 2); if (!c) { e = -8; break; } memcpy(c, b, at_); free(b); b = c; cap *= 2; }
+        DWORD got = 0, want = cap - at_ > (1u << 30) ? 1u << 30 : (DWORD)(cap - at_);
+        if (!ReadFile(h, b + at_, want, &got, 0) && GetLastError() != ERROR_BROKEN_PIPE) e = bad();
+        if (!got) break;
+        at_ += got;
+    }
+    CloseHandle(h); if (e) { free(b); return e; }
+    return hold(b, at_);
+}
+static int64_t put(HANDLE h, const char *d, size_t n) {
+    while (n) { DWORD k = 0; if (!WriteFile(h, d, n > (1u << 30) ? 1u << 30 : (DWORD)n, &k, 0)) return bad(); d += k; n -= k; }
+    return 0;
+}
+int64_t sc_save(const char *path, size_t n, const char *d, size_t dn, int32_t add) {
+    if (boxed) return box_save(path, n, d, dn, add);
+    wchar_t *w = wide(path, n); if (!w) return -8;
+    HANDLE h = CreateFileW(w, add ? FILE_APPEND_DATA : GENERIC_WRITE, FILE_SHARE_READ, 0, add ? OPEN_ALWAYS : CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+    int64_t e = h == INVALID_HANDLE_VALUE ? bad() : put(h, d, dn);
+    free(w); if (h != INVALID_HANDLE_VALUE && !CloseHandle(h) && !e) e = bad();
+    return e;
+}
+void sc_drop(const char *path, size_t n) { wchar_t *w = wide(path, n); if (w && !boxed) DeleteFileW(w); free(w); }
+int64_t sc_say(int32_t err, const char *d, size_t n) { return put(GetStdHandle(err ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE), d, n); }
+/// The next piece of standard input; 0 at its end.
+int64_t sc_more(void) {
+    char *b = malloc(65536); DWORD got = 0; if (!b) return -8;
+    if (!ReadFile(GetStdHandle(STD_INPUT_HANDLE), b, 65536, &got, 0) && GetLastError() != ERROR_BROKEN_PIPE) { free(b); return bad(); }
+    return hold(b, got);
+}
+double sc_now(void) { LARGE_INTEGER t, f; QueryPerformanceCounter(&t); QueryPerformanceFrequency(&f); return (double)t.QuadPart / (double)f.QuadPart; }
+int64_t sc_env(const char *name, size_t n) {
+    wchar_t *w = wide(name, n), b[1024]; if (!w) return -8;
+    DWORD k = GetEnvironmentVariableW(w, b, 1024); free(w); return k && k < 1024 ? hold_wide(b, (int)k) : -1;
+}
+int32_t sc_cores(void) { return (int32_t)GetActiveProcessorCount(ALL_PROCESSOR_GROUPS); }
+/// The arguments after the program's name, split by Windows' own rules, a 0 after each.
+int64_t sc_args(void) {
+    const wchar_t *s = GetCommandLineW(); size_t n = 0; while (s[n]) n++;
+    wchar_t *out = malloc((n + 2) * 2), *o = out; if (!out) return -8;
+    int in = 0;
+    if (*s == '"') { s++; while (*s && *s != '"') s++; if (*s) s++; } else while (*s && *s != ' ' && *s != '\t') s++;
+    for (;;) {
+        while (*s == ' ' || *s == '\t') s++;
+        if (!*s) break;
+        for (in = 0; *s && (in || (*s != ' ' && *s != '\t'));) {
+            size_t k = 0; while (*s == '\\') { k++; s++; }
+            if (*s == '"') { for (size_t i = 0; i < k / 2; i++) *o++ = '\\';
+                if (k & 1) *o++ = '"'; else if (in && s[1] == '"') { *o++ = '"'; s++; } else in = !in;
+                s++; }
+            else { while (k--) *o++ = '\\'; if (*s && (in || (*s != ' ' && *s != '\t'))) *o++ = *s++; }
+        }
+        *o++ = 0;
+    }
+    int64_t r = o == out ? hold_copy("", 0) : hold_wide(out, (int)(o - out)); free(out); return r;
+}
+static HANDLE begin(wchar_t *line, int inherit) {
+    STARTUPINFOW si = { sizeof si }; PROCESS_INFORMATION pi;
+    if (!CreateProcessW(0, line, 0, 0, inherit, 0, 0, 0, &si, &pi)) return 0;
+    CloseHandle(pi.hThread); return pi.hProcess;
+}
+/// Runs a program to its end and gives its exit code. Never in the server.
+int64_t sc_run(const char *line, size_t n) {
+    if (boxed) return -5;
+    wchar_t *w = wide(line, n); if (!w) return -8;
+    HANDLE h = begin(w, 0); free(w); if (!h) return bad();
+    DWORD code = 1; WaitForSingleObject(h, INFINITE); GetExitCodeProcess(h, &code); CloseHandle(h); return code;
+}
+void sc_exit(int32_t code) { ExitProcess((UINT)code); }

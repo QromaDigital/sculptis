@@ -1,0 +1,975 @@
+namespace sculptis.formats
+
+// USD, Collada, AMF, X3D, VRML, FBX and MagicaVoxel. Each text or binary file is read into one kind of tree first.
+
+pub struct N {
+    pub kind: str
+    pub name: str
+    pub at: Vec<(str, str)>
+    pub text: str
+    pub nums: Vec<f64>
+    pub kids: Vec<sculptis.formats.N>
+}
+
+pub const DEEP: u64 = 200
+
+pub fn node(kind: str, name: str) -> N { N { kind: sculptis.text.st(kind), name: sculptis.text.st(name), at: [], text: "", nums: [], kids: [] } }
+
+pub fn N.get(this: N, key: str) -> view str { for i in 0..this.at.len() { if this.at[i].0 == key { return this.at[i].1 } }
+    sculptis.rt.vw("") }
+
+pub fn N.kid(this: N, kind: str) -> Option<view N> { for i in 0..this.kids.len() { if this.kids[i].kind == kind { return .Some(this.kids[i]) } }
+    .None }
+
+pub fn N.num(this: N, key: str, other: f64) -> f64 { let v = sculptis.forms.figures(this.get(key))
+    if v.is_empty() { other } else { v[0] } }
+
+/// The numbers written in the first part of that kind.
+pub fn N.figs(this: N, kind: str) -> Vec<f64> { match this.kid(kind) { .Some(k) => sculptis.forms.figures(k.text)
+    .None => [] } }
+
+/// The part anywhere below whose key says w.
+pub fn N.seek(this: N, key: str, w: str) -> Option<view N> {
+    if w.is_empty() { return .None }
+    for i in 0..this.kids.len() { if this.kids[i].get(key) == w { return .Some(this.kids[i]) }
+        if this.kids[i].seek(key, w) is .Some(k) { return .Some(k) } }
+    .None
+}
+
+/// Every part of a kind below, in order.
+pub fn N.all(this: N, kind: str, mut out: Vec<view N>) { for i in 0..this.kids.len() { let k: view N = this.kids[i]
+    if k.kind == kind { out.push(k) }
+    k.all(kind, mut out) } }
+
+pub fn shut(mut st: Vec<N>) { if st.len() > 1 && st.try_pop() is .Some(n) { let k = st.len() - 1
+        st[k].kids.push(move n) } }
+
+pub fn rooted(move st: Vec<N>) -> Option<N> { let st = move st
+    while st.len() > 1 { shut(mut st) }
+    st.try_pop() }
+
+pub fn blank(c: u8) -> bool { c <= 32 }
+
+pub fn letter(c: u8) -> bool { let d = c | 32
+    (d >= 97 && d <= 122) || c == 95 }
+
+pub fn xml(t: str) -> Option<N> {
+    let st: Vec<N> = [node("", "")]
+    let i: u64 = 0
+    while sculptis.text.find(t, "<", i) is .Some(a) {
+        let k = st.len() - 1
+        if a > i { st[k].text.push(t[i..a]) }
+        let rest = t[a + 1..t.len()]
+        if rest.starts_with("!--") { i = (sculptis.text.find(t, "-->", a) ?? return .None) + 3
+            continue }
+        if rest.starts_with("![CDATA[") { let e = sculptis.text.find(t, "]]>", a) ?? return .None
+            st[k].text.push(t[a + 9..e])
+            i = e + 3
+            continue }
+        let e = a + 1
+        let q: u8 = 0
+        while e < t.len() && (q != 0 || t.byte(e) != 62) { let c = t.byte(e)
+            if q == 0 && (c == 34 || c == 39) { q = c } else if c == q { q = 0 }
+            e += 1 }
+        if e >= t.len() { return .None }
+        i = e + 1
+        if rest.starts_with("?") || rest.starts_with("!") { continue }
+        if rest.starts_with("/") { shut(mut st)
+            continue }
+        if st.len() > DEEP { return .None }
+        let g = t[a + 1..e]
+        let j: u64 = 0
+        while j < g.len() && !blank(g.byte(j)) && g.byte(j) != 47 { j += 1 }
+        // A prefix before the name says which list of names it is from.
+        let from_ = match sculptis.text.find(g[0..j], ":", 0) { .Some(c) => c + 1
+            .None => 0 }
+        let n = node(g[from_..j], "")
+        while j < g.len() { if !letter(g.byte(j)) { j += 1
+                continue }
+            let b = j
+            while j < g.len() && g.byte(j) != 61 { j += 1 }
+            let w = sculptis.rt.str_trim(g[b..j])
+            j += 1
+            while j < g.len() && blank(g.byte(j)) { j += 1 }
+            if j >= g.len() { break }
+            let c = g.byte(j)
+            let v = j + 1
+            j = v
+            while j < g.len() && g.byte(j) != c { j += 1 }
+            n.at.push((sculptis.text.st(w), plain(g[v..j])))
+            j += 1 }
+        st.push(move n)
+        if g.ends_with("/") { shut(mut st) } }
+    rooted(move st)
+}
+
+/// XML's stand-ins for < > & and quotes.
+pub fn plain(s: str) -> str { let o = sculptis.text.st(s)
+    if !sculptis.text.has(s, "&") { return o }
+    for p in [("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&apos;", "'"), ("&amp;", "&")] { let n: str = ""
+        let i: u64 = 0
+        while sculptis.text.find(o, p.0, i) is .Some(k) { n.push(o[i..k])
+            n.push(p.1)
+            i = k + p.0.len() }
+        n.push(o[i..o.len()])
+        o = n }
+    o }
+
+/// Just past the bracket, quote or path that opens at i.
+pub fn past(t: str, i0: u64) -> u64 {
+    let i = i0
+    let open: u64 = 0
+    while i < t.len() { let c = t.byte(i)
+        if c == 34 || c == 39 { let long = i + 2 < t.len() && t.byte(i + 1) == c && t.byte(i + 2) == c
+            i += if long { 3 } else { 1 }
+            while i < t.len() { if t.byte(i) == 92 { i += 2
+                    continue }
+                if t.byte(i) == c && (!long || (i + 2 < t.len() && t.byte(i + 1) == c && t.byte(i + 2) == c)) { break }
+                i += 1 }
+            i += if long { 3 } else { 1 } }
+        else { if c == 40 || c == 91 || c == 123 || (c == 60 && open == 0) { open += 1 }
+            if c == 41 || c == 93 || c == 125 || (c == 62 && t.byte(i0) == 60) { open = sculptis.rt.num_saturating_sub_u64(open, 1) }
+            i += 1 }
+        if open == 0 { break } }
+    sculptis.rt.min(i, t.len())
+}
+
+/// USD's text form.
+// shortcut: references, variants and values that change over time are not followed.
+pub fn usda(t: str) -> Option<N> {
+    let st: Vec<N> = [node("", "")]
+    let i: u64 = 0
+    while i < t.len() { let c = t.byte(i)
+        if c == 35 { while i < t.len() && t.byte(i) != 10 { i += 1 }
+            continue }
+        if c == 125 { shut(mut st)
+            i += 1
+            continue }
+        // The brackets at the top hold the settings of the file, which go to the root.
+        if !letter(c) { i += 1
+            continue }
+        let j = i
+        while j < t.len() && t.byte(j) != 61 && t.byte(j) != 10 && t.byte(j) != 34 && t.byte(j) != 123 { j += 1 }
+        let head = sculptis.rt.str_trim(t[i..j])
+        let ws = sculptis.rt.words(head)
+        if !ws.is_empty() && sculptis.text.which(ws[0], "def over class") < 3 { if j >= t.len() || t.byte(j) != 34 || st.len() > DEEP { return .None }
+            let e = past(t, j)
+            let kind = if ws[0] == "class" { sculptis.rt.vw("class") } else if ws.len() > 1 { ws[1] } else { sculptis.rt.vw("") }
+            st.push(node(kind, t[j + 1..sculptis.rt.max(j + 1, e - 1)]))
+            i = e
+            while i < t.len() && blank(t.byte(i)) { i += 1 }
+            if i < t.len() && t.byte(i) == 40 { i = past(t, i) }
+            i = (sculptis.text.find(t, "{", i) ?? return .None) + 1
+            continue }
+        if j < t.len() && t.byte(j) == 34 { while j < t.len() && t.byte(j) != 61 && t.byte(j) != 10 { j += 1 } }
+        if j >= t.len() || t.byte(j) != 61 { i = sculptis.rt.max(j, i + 1)
+            continue }
+        let v = j + 1
+        while v < t.len() && (t.byte(v) == 32 || t.byte(v) == 9) { v += 1 }
+        let e = v
+        if v < t.len() && (t.byte(v) == 91 || t.byte(v) == 40 || t.byte(v) == 123 || t.byte(v) == 60 || t.byte(v) == 34) { e = past(t, v) } else { while e < t.len() && t.byte(e) > 13 { e += 1 } }
+        let k = st.len() - 1
+        st[k].at.push((if ws.is_empty() { "" } else { sculptis.text.st(ws[ws.len() - 1]) }, sculptis.text.st(t[v..e])))
+        i = e
+        while i < t.len() && t.byte(i) == 32 { i += 1 }
+        if i < t.len() && t.byte(i) == 40 { i = past(t, i) } }
+    rooted(move st)
+}
+
+/// VRML in the shape that X3D has.
+pub fn wrl(t: str) -> Option<N> {
+    let st: Vec<N> = [node("", "")]
+    let i: u64 = 0
+    while i < t.len() { let c = t.byte(i)
+        let k = st.len() - 1
+        if c == 35 { while i < t.len() && t.byte(i) != 10 { i += 1 }
+            continue }
+        if c == 125 { shut(mut st)
+            i += 1
+            continue }
+        if c == 123 { if st.len() > DEEP { return .None }
+            let n = node("", "")
+            // The words before the bracket: DEF name Type, or field Type.
+            if st[k].at.try_pop() is .Some(w) { n.kind = w.0 }
+            let m = st[k].at.len()
+            if m > 1 && st[k].at[m - 2].0 == "DEF" { n.at.push(("DEF", sculptis.text.st(st[k].at[m - 1].0))) }
+            st.push(move n)
+            i += 1
+            continue }
+        if c == 91 { let e = sculptis.text.find(t, "]", i) ?? return .None
+            if !sculptis.text.has(t[i..e], "{") { let m = st[k].at.len()
+                if m > 0 { st[k].at[m - 1].1.push(t[i + 1..e]) }
+                i = e }
+            i += 1
+            continue }
+        if blank(c) || c == 44 || c == 93 { i += 1
+            continue }
+        let e = if c == 34 { past(t, i) } else { i + 1 }
+        while c != 34 && e < t.len() && !blank(t.byte(e)) && t.byte(e) != 44 && t.byte(e) != 91 && t.byte(e) != 93 && t.byte(e) != 123 && t.byte(e) != 125 && t.byte(e) != 35 { e += 1 }
+        let w = t[i..e]
+        i = e
+        let m = st[k].at.len()
+        if m > 0 && st[k].at[m - 1].0 == "USE" { let n = node("", "")
+            n.at.push(("USE", sculptis.text.st(w)))
+            st[k].kids.push(move n)
+            let _ = st[k].at.try_pop()
+            continue }
+        if letter(c) && w != "TRUE" && w != "FALSE" { st[k].at.push((sculptis.text.st(w), "")) }
+        else if m > 0 { st[k].at[m - 1].1.push(w)
+            st[k].at[m - 1].1.push(" ") } }
+    rooted(move st)
+}
+
+// ---- from a tree to parts
+
+/// One body of one material from its corners and faces; numbers that point nowhere give nothing.
+pub fn body(xs: Vec<f64>, faces: Vec<Vec<f64>>, t: sculptis.math.Mat, flip: bool, name: str, look: sculptis.mesh.Material) -> Option<sculptis.forms.Piece> {
+    let m = sculptis.mesh.Mesh.new()
+    let n = xs.len() / 3
+    let to: Vec<u32> = sculptis.math.filled32(n, std.u32.MAX)
+    let turn = flip != (sculptis.math.Mat.det(t) < 0.0)
+    for f in faces { let g: Vec<u32> = []
+        for x in f { if !(x >= 0.0 && x < n.to_f64()) { return .None }
+            let k = x.to_u64()
+            if to[k] == std.u32.MAX { to[k] = m.verts.len().to_u32()
+                m.verts.push(sculptis.math.Mat.point(t, sculptis.math.v3(xs[k * 3], xs[k * 3 + 1], xs[k * 3 + 2]))) }
+            if g.is_empty() || (g[g.len() - 1] != to[k] && g[0] != to[k]) { g.push(to[k]) } }
+        if g.len() < 3 { continue }
+        if turn { g.reverse() }
+        m.faces.push(move g) }
+    m.mat[0] = look.clone_clone()
+    .Some(sculptis.forms.Piece { name: sculptis.text.st(name), path: "", home: sculptis.math.V3.zero(), m: move m })
+}
+
+/// Cuts a flat list into faces of these sizes, or of three.
+pub fn faces_of(idx: Vec<f64>, sizes: Option<Vec<f64>>) -> Option<Vec<Vec<f64>>> {
+    let out: Vec<Vec<f64>> = []
+    let at: u64 = 0
+    let n = match sizes { .Some(s) => s.len()
+        .None => idx.len() / 3 }
+    for i in 0..n { let k = match sizes { .Some(s) => s[i].max(0.0).to_u64()
+            .None => 3 }
+        if k > idx.len() || at + k > idx.len() { return .None }
+        let f: Vec<f64> = []
+        for j in at..at + k { f.push(idx[j]) }
+        at += k
+        out.push(move f) }
+    .Some(move out)
+}
+
+/// Cuts a list where it says -1.
+pub fn cut_at(idx: Vec<f64>) -> Vec<Vec<f64>> { let out: Vec<Vec<f64>> = []
+    let f: Vec<f64> = []
+    for x in idx { if x >= 0.0 { f.push(x) } else { out.push(std.mem.take(mut f)) } }
+    if !f.is_empty() { out.push(move f) }
+    out }
+
+/// A material from a colour in linear light.
+pub fn skin(name: str, c: Vec<f64>) -> sculptis.mesh.Material { let m = sculptis.mesh.Mesh.new()
+    m.mat[0].name = if name.is_empty() { "default" } else { sculptis.text.st(name) }
+    if c.len() > 2 { m.mat[0].color = sculptis.math.v3(c[0], c[1], c[2]).max(sculptis.math.V3.zero()).min(sculptis.math.V3.splat(1.0)) }
+    m.mat[0].clone_clone() }
+
+/// The same from a colour as screens show it.
+pub fn dyed(name: str, c: Vec<f64>) -> sculptis.mesh.Material { if c.len() < 3 { return skin(name, []) }
+    let v = sculptis.lang.lin(sculptis.math.v3(c[0], c[1], c[2]))
+    skin(name, [v.x, v.y, v.z]) }
+
+/// From a file whose y points up to ours, whose z does, and to millimetres.
+pub fn upright(y: bool, k: f64) -> sculptis.math.Mat { let s = sculptis.math.Mat.scale(sculptis.math.V3.splat(k))
+    if y { s.mul(sculptis.math.Mat { m: [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 1.0, 0.0, 0.0] }) } else { s } }
+
+pub fn vec_of(v: Vec<f64>, other: f64) -> sculptis.math.V3 { if v.len() < 3 { sculptis.math.V3.splat(other) } else { sculptis.math.v3(v[0], v[1], v[2]) } }
+
+/// A turn by so many radians about an axis.
+pub fn turned(v: Vec<f64>) -> sculptis.math.Mat { if v.len() < 4 { return sculptis.math.Mat.ident() }
+    let d = sculptis.math.v3(v[0], v[1], v[2]).norm()
+    let s = sculptis.elementary.trig_of_sin(v[3] * 0.5)
+    quat(sculptis.elementary.trig_of_cos(v[3] * 0.5), d.x * s, d.y * s, d.z * s) }
+
+pub fn quat(w: f64, x: f64, y: f64, z: f64) -> sculptis.math.Mat {
+    sculptis.math.Mat { m: [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - z * w), 2.0 * (x * z + y * w), 0.0, 2.0 * (x * y + z * w), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - x * w), 0.0, 2.0 * (x * z - y * w), 2.0 * (y * z + x * w), 1.0 - 2.0 * (x * x + y * y), 0.0] } }
+
+pub fn from_usd(r: N) -> Option<Vec<sculptis.forms.Piece>> {
+    let out: Vec<sculptis.forms.Piece> = []
+    let mpu = sculptis.forms.figures(r.get("metersPerUnit"))
+    let mats: Vec<view N> = []
+    r.all("Material", mut mats)
+    usd_walk(r, mats, upright(!sculptis.text.has(r.get("upAxis"), "Z"), if mpu.is_empty() { 10.0 } else { mpu[0] * 1000.0 }), mut out)?
+    .Some(move out)
+}
+
+pub fn usd_walk(n: N, mats: Vec<view N>, t: sculptis.math.Mat, mut out: Vec<sculptis.forms.Piece>) -> Option<()> {
+    for i in 0..n.kids.len() { let k: view N = n.kids[i]
+        if k.kind == "class" || sculptis.text.has(k.get("visibility"), "invisible") || sculptis.text.has(k.get("purpose"), "guide") { continue }
+        let own = t
+        let order = sculptis.text.st(k.get("xformOpOrder"))
+        for w in sculptis.rt.str_split(order, 34) { if sculptis.text.has(w, "resetXformStack") { own = t }
+            else if sculptis.text.has(w, "xformOp:") { own = own.mul(usd_op(k, w)) } }
+        if k.kind == "Mesh" { let faces = faces_of(sculptis.forms.figures(k.get("faceVertexIndices")), .Some(sculptis.forms.figures(k.get("faceVertexCounts"))))?
+            let look = skin("", sculptis.forms.figures(k.get("primvars:displayColor")))
+            let bound = k.get("material:binding")
+            for m in mats { if bound.ends_with("/${m.name}>") { let s = m.kid("Shader") ?? continue
+                    look = skin(m.name, sculptis.forms.figures(s.get("inputs:diffuseColor")))
+                    look.metallic = first(s, "inputs:metallic", 0.0)
+                    look.roughness = first(s, "inputs:roughness", 0.5)
+                    look.alpha = first(s, "inputs:opacity", 1.0) } }
+            out.push(body(sculptis.forms.figures(k.get("points")), faces, own, sculptis.text.has(k.get("orientation"), "leftHanded"), k.name, look)?) }
+        usd_walk(k, mats, own, mut out)? }
+    .Some(())
+}
+
+pub fn first(n: N, key: str, other: f64) -> f64 { n.num(key, other).max(0.0).min(1.0) }
+
+pub fn usd_op(n: N, w: str) -> sculptis.math.Mat {
+    let back = w.starts_with("!invert!")
+    let key = sculptis.text.st(w[if back { 8 } else { 0 }..w.len()])
+    let v = sculptis.forms.figures(n.get(key))
+    let ps = sculptis.rt.str_split(key, 58)
+    let op = if ps.len() > 1 { ps[1] } else { sculptis.rt.vw("") }
+    if op == "translate" { let d = vec_of(v, 0.0)
+        return sculptis.math.Mat.translate(if back { d.neg() } else { d }) }
+    if op == "scale" { return sculptis.math.Mat.scale(vec_of(v, 1.0)) }
+    if op == "orient" && v.len() == 4 { return quat(v[0], v[1], v[2], v[3]) }
+    if op == "transform" && v.len() == 16 { return sculptis.math.Mat { m: [v[0], v[4], v[8], v[12], v[1], v[5], v[9], v[13], v[2], v[6], v[10], v[14]] } }
+    let m = sculptis.math.Mat.ident()
+    if op.starts_with("rotate") && !v.is_empty() { for i in 6..op.len() { let axis = op.byte(i) - 88
+            let a = sculptis.math.deg(if op.len() == 7 { v[0] } else { v[sculptis.rt.min(axis.to_u64(), v.len() - 1)] })
+            m = (match axis { 0 => sculptis.math.Mat.rot_x(a)
+                1 => sculptis.math.Mat.rot_y(a)
+                _ => sculptis.math.Mat.rot_z(a) }).mul(m) } }
+    m
+}
+
+/// Collada: the part a "#name" points to.
+pub fn hash(r: N, w: str) -> Option<view N> { if w.starts_with("#") { r.seek("id", w[1..w.len()]) } else { .None } }
+
+pub fn from_dae(r: N) -> Option<Vec<sculptis.forms.Piece>> {
+    let c = r.kid("COLLADA")?
+    let out: Vec<sculptis.forms.Piece> = []
+    let k = 1000.0
+    let y = true
+    if c.kid("asset") is .Some(a) { if a.kid("unit") is .Some(u) { k = 1000.0 * u.num("meter", 1.0) }
+        if a.kid("up_axis") is .Some(u) { y = !sculptis.text.has(u.text, "Z") } }
+    let t = upright(y, k)
+    if c.kid("library_visual_scenes") is .Some(l) { for i in 0..l.kids.len() { dae_walk(c, l.kids[i], t, 0, mut out)? } }
+    if out.is_empty() && c.kid("library_geometries") is .Some(l) { for i in 0..l.kids.len() { dae_body(c, l.kids[i], l, t, mut out)? } }
+    .Some(move out)
+}
+
+pub fn dae_walk(c: N, n: N, up: sculptis.math.Mat, deep: u64, mut out: Vec<sculptis.forms.Piece>) -> Option<()> {
+    if deep > DEEP { return .None }
+    let t = up
+    for i in 0..n.kids.len() { let k: view N = n.kids[i]
+        let v = match k.kind { "matrix" | "translate" | "rotate" | "scale" => sculptis.forms.figures(k.text)
+            _ => [] }
+        match k.kind { "matrix" if v.len() == 16 => { t = t.mul(sculptis.math.Mat { m: [v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11]] }) }
+            "translate" => { t = t.mul(sculptis.math.Mat.translate(vec_of(v, 0.0))) }
+            "scale" => { t = t.mul(sculptis.math.Mat.scale(vec_of(v, 1.0))) }
+            "rotate" if v.len() == 4 => { t = t.mul(turned([v[0], v[1], v[2], sculptis.math.deg(v[3])])) }
+            "node" => dae_walk(c, k, t, deep + 1, mut out)?
+            "instance_node" => { if hash(c, k.get("url")) is .Some(o) { dae_walk(c, o, t, deep + 1, mut out)? } }
+            "instance_geometry" => { if hash(c, k.get("url")) is .Some(g) { dae_body(c, g, k, t, mut out)? } }
+            _ => {} } }
+    .Some(())
+}
+
+pub fn dae_body(c: N, g: N, bound: N, t: sculptis.math.Mat, mut out: Vec<sculptis.forms.Piece>) -> Option<()> {
+    let m = g.kid("mesh") ?? return .Some(())
+    let xs: Vec<f64> = []
+    if m.kid("vertices") is .Some(v) { for i in 0..v.kids.len() { if v.kids[i].get("semantic") == "POSITION" { xs = hash(m, v.kids[i].get("source"))?.figs("float_array") } } }
+    for i in 0..m.kids.len() { let p: view N = m.kids[i]
+        if sculptis.text.which(p.kind, "triangles polylist polygons") > 2 { continue }
+        let (step, at): (f64, u64) = (1.0, 0)
+        for j in 0..p.kids.len() { let q: view N = p.kids[j]
+            if q.kind != "input" { continue }
+            let o = q.num("offset", 0.0).max(0.0).min(64.0)
+            step = step.max(o + 1.0)
+            if q.get("semantic") == "VERTEX" { at = o.to_u64() } }
+        let faces: Vec<Vec<f64>> = []
+        for j in 0..p.kids.len() { if p.kids[j].kind != "p" { continue }
+            let all_ = sculptis.forms.figures(p.kids[j].text)
+            let idx: Vec<f64> = []
+            while at < all_.len() { idx.push(all_[at])
+                at += step.to_u64() }
+            at %= step.to_u64()
+            if p.kind == "polygons" { faces.push(move idx) } else { faces = faces_of(idx, if p.kind == "polylist" { .Some(p.figs("vcount")) } else { .None })? } }
+        // A face names a stand-in; the place that uses the body says which material it is.
+        let w = p.get("material")
+        let mat = match bound.seek("symbol", w) { .Some(b) => hash(c, b.get("target"))
+            .None => c.seek("id", w) }
+        let look = skin("", [])
+        if mat is .Some(q) { let cs: Vec<view N> = []
+            if q.kid("instance_effect") is .Some(e) && hash(c, e.get("url")) is .Some(e) { e.all("diffuse", mut cs) }
+            let said = q.get("name")
+            look = dyed(if said.is_empty() { q.get("id") } else { said }, if cs.is_empty() { [] } else { cs[0].figs("color") }) }
+        out.push(body(xs, faces, t, false, g.get("name"), look)?) }
+    .Some(())
+}
+
+pub fn from_amf(r: N) -> Option<Vec<sculptis.forms.Piece>> {
+    let a = r.kid("amf")?
+    let out: Vec<sculptis.forms.Piece> = []
+    let unit = a.get("unit")
+    let t = upright(false, if unit.is_empty() { 1.0 } else { sculptis.export.unit_mm(if unit == "micron" { sculptis.rt.vw("um") } else { unit }) })
+    if a.kid("constellation") is .Some(c) { for i in 0..c.kids.len() { let k: view N = c.kids[i]
+            if k.kind != "instance" || a.seek("id", k.get("objectid")) is .None { continue }
+            let v: Vec<f64> = []
+            for w in ["deltax", "deltay", "deltaz", "rx", "ry", "rz"] { let x = k.figs(w)
+                v.push(if x.is_empty() { 0.0 } else { x[0] }) }
+            let own = t.mul(sculptis.math.Mat.translate(sculptis.math.v3(v[0], v[1], v[2]))).mul(sculptis.math.Mat.euler_deg(sculptis.math.v3(v[3], v[4], v[5])))
+            for j in 0..a.kids.len() { if a.kids[j].kind == "object" && a.kids[j].get("id") == k.get("objectid") { amf_body(a, a.kids[j], own, mut out)? } } } }
+    else { for i in 0..a.kids.len() { if a.kids[i].kind == "object" { amf_body(a, a.kids[i], t, mut out)? } } }
+    .Some(move out)
+}
+
+pub fn amf_color(n: N) -> Vec<f64> { let o: Vec<f64> = []
+    if n.kid("color") is .Some(c) { for w in ["r", "g", "b"] { let x = c.figs(w)
+            o.push(if x.is_empty() { 0.0 } else { x[0] }) } }
+    o }
+
+pub fn amf_body(a: N, n: N, t: sculptis.math.Mat, mut out: Vec<sculptis.forms.Piece>) -> Option<()> {
+    let m = n.kid("mesh")?
+    let xs: Vec<f64> = []
+    let vs = m.kid("vertices")?
+    for i in 0..vs.kids.len() { if vs.kids[i].kid("coordinates") is .Some(c) { for w in ["x", "y", "z"] { let x = c.figs(w)
+                xs.push(if x.is_empty() { return .None } else { x[0] }) } } }
+    let name = "part"
+    for i in 0..n.kids.len() { if n.kids[i].get("type") == "name" { name = sculptis.text.st(n.kids[i].text) } }
+    for i in 0..m.kids.len() { let v: view N = m.kids[i]
+        if v.kind != "volume" { continue }
+        let c = amf_color(v)
+        for j in 0..a.kids.len() { if c.is_empty() && a.kids[j].kind == "material" && a.kids[j].get("id") == v.get("materialid") { c = amf_color(a.kids[j]) } }
+        if c.is_empty() { c = amf_color(n) }
+        let idx: Vec<f64> = []
+        for j in 0..v.kids.len() { if v.kids[j].kind == "triangle" { for w in ["v1", "v2", "v3"] { let x = v.kids[j].figs(w)
+                    idx.push(if x.is_empty() { return .None } else { x[0] }) } } }
+        out.push(body(xs, faces_of(idx, .None)?, t, false, name, dyed("", c))?) }
+    .Some(())
+}
+
+/// X3D and VRML have no unit; they come in as they are.
+pub fn from_x3d(r: N) -> Option<Vec<sculptis.forms.Piece>> { let out: Vec<sculptis.forms.Piece> = []
+    x3d_walk(r, r, upright(true, 1.0), "part", 0, mut out)?
+    .Some(move out) }
+
+pub fn x3d_kid(r: N, n: N, kind: str) -> Option<view N> { for i in 0..n.kids.len() { let k: view N = n.kids[i]
+        let k = r.seek("DEF", k.get("USE")) ?? k
+        if k.kind == kind { return .Some(k) } }
+    .None }
+
+pub fn x3d_walk(r: N, n: N, t: sculptis.math.Mat, name: str, deep: u64, mut out: Vec<sculptis.forms.Piece>) -> Option<()> {
+    if deep > DEEP || out.len() > 100000 { return .None }
+    for i in 0..n.kids.len() { let k: view N = n.kids[i]
+        let k = r.seek("DEF", k.get("USE")) ?? k
+        let said = k.get("DEF")
+        let name = if said.is_empty() { sculptis.rt.vw(name) } else { said }
+        let own = t
+        if k.kind == "Transform" { let c = vec_of(sculptis.forms.figures(k.get("center")), 0.0)
+            own = t.mul(sculptis.math.Mat.translate(vec_of(sculptis.forms.figures(k.get("translation")), 0.0).add(c))).mul(turned(sculptis.forms.figures(k.get("rotation")))).mul(sculptis.math.Mat.scale(vec_of(sculptis.forms.figures(k.get("scale")), 1.0))).mul(sculptis.math.Mat.translate(c.neg())) }
+        if k.kind == "Shape" { if x3d_kid(r, k, "IndexedFaceSet") is .Some(g) { let look = skin("", [])
+                if x3d_kid(r, k, "Appearance") is .Some(a) && x3d_kid(r, a, "Material") is .Some(m) { let c = sculptis.forms.figures(m.get("diffuseColor"))
+                    look = dyed(m.get("DEF"), if c.is_empty() { [0.8, 0.8, 0.8] } else { c })
+                    look.alpha = 1.0 - first(m, "transparency", 0.0) }
+                let ps = x3d_kid(r, g, "Coordinate")?
+                out.push(body(sculptis.forms.figures(ps.get("point")), cut_at(sculptis.forms.figures(g.get("coordIndex"))), own, sculptis.text.lower(sculptis.rt.str_trim(g.get("ccw"))) == "false", name, look)?) }
+            continue }
+        x3d_walk(r, k, own, name, deep + 1, mut out)? }
+    .Some(())
+}
+
+// ---- FBX
+
+/// A list of numbers in a binary FBX, read only where it is of use.
+pub fn fbx_list(b: [u8], n: u64, size: u64, kind: u8) -> Vec<f64> { let o: Vec<f64> = []
+    for i in 0..n { if (i + 1) * size > b.len() { break }
+        o.push(fbx_num(b, i * size, kind)) }
+    o }
+
+pub fn fbx_num(b: [u8], i: u64, kind: u8) -> f64 {
+    let lo = sculptis.forms.u32_at(b, i)
+    match kind { 100 | 68 => sculptis.rt.f64_from_bits(lo | (sculptis.forms.u32_at(b, i + 4) << 32))
+        102 | 70 => sculptis.rt.f32_from_bits(lo.to_u32()).to_f64()
+        108 | 76 => { let hi = sculptis.forms.u32_at(b, i + 4).to_f64()
+            (if hi >= 2147483648.0 { hi - 4294967296.0 } else { hi }) * 4294967296.0 + lo.to_f64() }
+        89 => { let x = sculptis.forms.u16_at(b, i).to_f64()
+            if x >= 32768.0 { x - 65536.0 } else { x } }
+        _ => { let x = lo.to_f64()
+            if x >= 2147483648.0 { x - 4294967296.0 } else { x } } }
+}
+
+/// One record of a binary FBX; .None ends a list of them.
+pub fn fbx_record(b: [u8], mut i: u64, wide: bool, deep: u64) -> Option<N> {
+    let w: u64 = if wide { 8 } else { 4 }
+    if deep > DEEP || i + w * 3 + 1 > b.len() { return .None }
+    let end = fbx_num(b, i, if wide { 76 } else { 73 }).max(0.0).to_u64()
+    let count = sculptis.forms.u32_at(b, i + w)
+    let props = sculptis.forms.u32_at(b, i + w * 2)
+    let len = b[i + w * 3].to_u64()
+    let p = i + w * 3 + 1 + len
+    if end <= i || end > b.len() || p + props > end { return .None }
+    let n = node(sculptis.host.lossy(b[p - len..p]), "")
+    let own = sculptis.text.which(n.kind, "Vertices PolygonVertexIndex Materials") < 3
+    i = p + props
+    for _ in 0..count { if p >= i { break }
+        let kind = b[p]
+        p += 1
+        match kind { 83 | 82 => { let k = sculptis.forms.u32_at(b, p)
+                if p + 4 + k > i { return .None }
+                if kind == 83 { n.at.push(("", sculptis.host.lossy(b[p + 4..p + 4 + k]))) }
+                p += 4 + k }
+            100 | 102 | 105 | 108 | 98 | 99 => { let (k, packed, z) = (sculptis.forms.u32_at(b, p), sculptis.forms.u32_at(b, p + 4), sculptis.forms.u32_at(b, p + 8))
+                p += 12
+                if p + z > i || k > 268435456 { return .None }
+                let size: u64 = match kind { 100 | 108 => 8
+                    98 | 99 => 1
+                    _ => 4 }
+                if own { if packed == 1 { let raw = sculptis.uv.inflate(b[p..p + z], k * size)
+                        n.nums = fbx_list(raw, k, size, kind) } else { n.nums = fbx_list(b[p..p + z], k, size, kind) } }
+                p += z }
+            _ => { n.nums.push(if kind == 67 || kind == 66 { b[p].to_f64() } else { fbx_num(b, p, kind) })
+                p += match kind { 67 | 66 => 1
+                    89 => 2
+                    73 | 70 => 4
+                    _ => 8 } } } }
+    while i < end { match move fbx_record(b, mut i, wide, deep + 1) { .Some(k) => n.kids.push(move k)
+            .None => break } }
+    i = end
+    .Some(move n)
+}
+
+pub fn fbx_text(t: str) -> Option<N> {
+    let st: Vec<N> = [node("", "")]
+    let open: Vec<bool> = [true]
+    let i: u64 = 0
+    while i < t.len() { let c = t.byte(i)
+        let k = st.len() - 1
+        if c == 59 { while i < t.len() && t.byte(i) != 10 { i += 1 }
+            continue }
+        if c == 34 { let e = sculptis.text.find(t, "\"", i + 1) ?? return .None
+            st[k].at.push(("", sculptis.text.st(t[i + 1..e])))
+            i = e + 1
+            continue }
+        if c == 123 { open[k] = true
+            i += 1
+            continue }
+        if c == 125 { for _ in 0..if open[k] { 1u64 } else { 2u64 } { shut(mut st)
+                let _ = open.try_pop() }
+            if open.is_empty() { return .None }
+            i += 1
+            continue }
+        if letter(c) || c == 45 || c == 46 || (c >= 48 && c <= 57) { let e = i + 1
+            while e < t.len() && (letter(t.byte(e)) || (t.byte(e) >= 43 && t.byte(e) <= 57 && t.byte(e) != 44)) { e += 1 }
+            let w = t[i..e]
+            i = e
+            if e < t.len() && t.byte(e) == 58 { if !open[k] { shut(mut st)
+                    let _ = open.try_pop() }
+                if st.len() > DEEP { return .None }
+                st.push(node(w, ""))
+                open.push(false)
+                i += 1 }
+            else if sculptis.num.parse_f64(w) is .Some(x) { st[k].nums.push(x) } else { st[k].at.push(("", sculptis.text.st(w))) }
+            continue }
+        i += 1 }
+    rooted(move st)
+}
+
+pub fn fbx(b: Vec<u8>) -> Option<N> {
+    if !sculptis.host.lossy(b[0..sculptis.rt.min(18u64, b.len())]).starts_with("Kaydara FBX Binary") { return fbx_text(sculptis.host.lossy(b)) }
+    let r = node("", "")
+    let i: u64 = 27
+    let wide = sculptis.forms.u32_at(b, 23) >= 7500
+    while fbx_record(b, mut i, wide, 0) is .Some(n) { r.kids.push(move n) }
+    .Some(move r)
+}
+
+/// The numbers of a record, which the text form keeps one level down.
+pub fn fbx_nums(n: N, kind: str) -> Vec<f64> { match n.kid(kind) { .Some(k) => { let v: view N = k.kid("a") ?? k
+        sculptis.rt.copy_of(v.nums) }
+    .None => [] } }
+
+pub fn setting(n: N, key: str) -> Vec<f64> { if n.kid("Properties70") is .Some(p) { for i in 0..p.kids.len() { if !p.kids[i].at.is_empty() && p.kids[i].at[0].1 == key { return sculptis.rt.copy_of(p.kids[i].nums) } } }
+    [] }
+
+/// "Model::Cube", or "Cube", a zero and "Model".
+pub fn title(n: N) -> view str { if n.at.is_empty() { return sculptis.rt.vw("") }
+    let w: view str = n.at[0].1
+    let e: u64 = 0
+    while e < w.len() && w.byte(e) != 0 { e += 1 }
+    match sculptis.text.find(w[0..e], "::", 0) { .Some(k) => w[k + 2..e]
+        .None => w[0..e] } }
+
+/// Where a model stands in its parent.
+// shortcut: angles are taken in the usual x, y, z order; read RotationOrder if a file with another turns up.
+pub fn fbx_place(n: N) -> sculptis.math.Mat {
+    let (hub, pin) = (go(n, "RotationPivot", 1.0), go(n, "ScalingPivot", 1.0))
+    go(n, "Lcl Translation", 1.0).mul(go(n, "RotationOffset", 1.0)).mul(hub).mul(spin(n, "PreRotation")).mul(spin(n, "Lcl Rotation")).mul(unspin(n, "PostRotation")).mul(go(n, "RotationPivot", -1.0)).mul(go(n, "ScalingOffset", 1.0)).mul(pin).mul(sculptis.math.Mat.scale(vec_of(setting(n, "Lcl Scaling"), 1.0))).mul(go(n, "ScalingPivot", -1.0))
+}
+
+pub fn go(n: N, key: str, k: f64) -> sculptis.math.Mat { sculptis.math.Mat.translate(vec_of(setting(n, key), 0.0).mul(k)) }
+
+pub fn spin(n: N, key: str) -> sculptis.math.Mat { sculptis.math.Mat.euler_deg(vec_of(setting(n, key), 0.0)) }
+
+pub fn unspin(n: N, key: str) -> sculptis.math.Mat { let m = spin(n, key).m
+    sculptis.math.Mat { m: [m[0], m[4], m[8], 0.0, m[1], m[5], m[9], 0.0, m[2], m[6], m[10], 0.0] } }
+
+pub fn fbx_world(by: Vec<view N>, up: Vec<u64>, k: u64, deep: u64) -> sculptis.math.Mat {
+    let own = fbx_place(by[k])
+    if up[k] < by.len() && deep < DEEP { fbx_world(by, up, up[k], deep + 1).mul(own) } else { own } }
+
+pub fn from_fbx(r: N) -> Option<Vec<sculptis.forms.Piece>> {
+    let out: Vec<sculptis.forms.Piece> = []
+    let os = r.kid("Objects")?
+    let (y, k): (bool, f64) = (true, 10.0)
+    if r.kid("GlobalSettings") is .Some(g) { let u = setting(g, "UpAxis")
+        y = u.is_empty() || u[0] != 2.0
+        let s = setting(g, "UnitScaleFactor")
+        if !s.is_empty() && s[0] > 0.0 { k = 10.0 * s[0] } }
+    let by: Vec<view N> = []
+    let ids: Vec<f64> = []
+    for i in 0..os.kids.len() { let o: view N = os.kids[i]
+        if o.kind == "Model" && !o.nums.is_empty() { by.push(o)
+            ids.push(o.nums[0]) } }
+    let ties: Vec<(f64, f64)> = []
+    if r.kid("Connections") is .Some(c) { for i in 0..c.kids.len() { let v: view Vec<f64> = c.kids[i].nums
+            if v.len() > 1 { ties.push((v[0], v[1])) } } }
+    let up: Vec<u64> = []
+    for id in ids { let at = std.u64.MAX
+        for t in ties { if t.0 == id { for j in 0..ids.len() { if ids[j] == t.1 { at = j } } } }
+        up.push(at) }
+    let base = upright(y, k)
+    for i in 0..os.kids.len() { let g: view N = os.kids[i]
+        if g.kind != "Geometry" || g.nums.is_empty() || g.kid("Vertices") is .None { continue }
+        let xs = fbx_nums(g, "Vertices")
+        // The last corner of a face is stored as what is left of -1 without it.
+        let faces: Vec<Vec<f64>> = []
+        let f: Vec<f64> = []
+        for x in fbx_nums(g, "PolygonVertexIndex") { f.push(if x < 0.0 { -1.0 - x } else { x })
+            if x < 0.0 { faces.push(std.mem.take(mut f)) } }
+        let sorts: Vec<f64> = match g.kid("LayerElementMaterial") { .Some(l) => fbx_nums(l, "Materials")
+            .None => [] }
+        for t in ties { if t.0 != g.nums[0] { continue }
+            for j in 0..ids.len() { if ids[j] != t.1 { continue }
+                let looks: Vec<sculptis.mesh.Material> = []
+                for q in ties { if q.1 != ids[j] { continue }
+                    for h in 0..os.kids.len() { let o: view N = os.kids[h]
+                        if o.kind == "Material" && !o.nums.is_empty() && o.nums[0] == q.0 { looks.push(dyed(title(o), setting(o, "DiffuseColor"))) } } }
+                if looks.is_empty() { looks.push(skin("", [])) }
+                let shape = sculptis.math.Mat.translate(vec_of(setting(by[j], "GeometricTranslation"), 0.0)).mul(sculptis.math.Mat.euler_deg(vec_of(setting(by[j], "GeometricRotation"), 0.0))).mul(sculptis.math.Mat.scale(vec_of(setting(by[j], "GeometricScaling"), 1.0)))
+                let own = base.mul(fbx_world(by, up, j, 0)).mul(shape)
+                for s in 0..looks.len() { let some: Vec<Vec<f64>> = []
+                    for n in 0..faces.len() { let sort = if sorts.is_empty() { 0.0 } else { sorts[if sorts.len() == faces.len() { n } else { 0 }] }
+                        if sculptis.rt.min(sort.max(0.0).to_u64(), looks.len() - 1) == s { some.push(sculptis.rt.copy_of(faces[n])) } }
+                    if !some.is_empty() { out.push(body(xs, some, own, false, title(by[j]), looks[s])?) } } } } }
+    .Some(move out)
+}
+
+// ---- MagicaVoxel
+
+pub fn vox_word(b: [u8], mut i: u64) -> str { let n = sculptis.forms.u32_at(b, i)
+    let a = i + 4
+    if a + n > b.len() { i = b.len()
+        return "" }
+    i = a + n
+    sculptis.host.lossy(b[a..a + n]) }
+
+/// The list of words of a scene node, as one tag.
+pub fn vox_words(b: [u8], mut i: u64) -> str { let s: str = ""
+    let n = sculptis.rt.min(sculptis.forms.u32_at(b, i), 1024)
+    i += 4
+    for _ in 0..n { let k = vox_word(b, mut i)
+        s.push(" $k=\"${vox_word(b, mut i)}\"") }
+    s }
+
+pub fn read_vox(b: Vec<u8>) -> Option<sculptis.mesh.Mesh> {
+    if b.len() < 20 || sculptis.forms.u32_at(b, 0) != 542658390 { return .None }
+    let sizes: Vec<sculptis.math.V3> = []
+    let dots: Vec<(u64, u64)> = []
+    let dye: Vec<sculptis.math.V3> = []
+    // Scene nodes: number, what a move does, the nodes below it, and the models it shows.
+    let ns: Vec<(u64, sculptis.math.Mat, Vec<u64>, Vec<u64>)> = []
+    let i: u64 = 20
+    while i + 12 <= b.len() { let (kind, n) = (sculptis.host.lossy(b[i..i + 4]), sculptis.forms.u32_at(b, i + 4))
+        let a = i + 12
+        if a + n > b.len() { return .None }
+        i = a + n
+        match kind { "SIZE" => sizes.push(sculptis.math.v3(sculptis.forms.u32_at(b, a).to_f64(), sculptis.forms.u32_at(b, a + 4).to_f64(), sculptis.forms.u32_at(b, a + 8).to_f64()))
+            "XYZI" => { let k = sculptis.forms.u32_at(b, a)
+                if n < 4 || k > (n - 4) / 4 { return .None }
+                dots.push((a + 4, k)) }
+            "RGBA" => { for k in 0..sculptis.rt.min(n / 4, 256) { dye.push(sculptis.lang.lin(sculptis.math.v3(b[a + k * 4].to_f64(), b[a + k * 4 + 1].to_f64(), b[a + k * 4 + 2].to_f64()).mul(1.0 / 255.0))) } }
+            "nTRN" | "nGRP" | "nSHP" => { let id = sculptis.forms.u32_at(b, a)
+                let p = a + 4
+                let _ = vox_words(b, mut p)
+                let (t, below, shown): (sculptis.math.Mat, Vec<u64>, Vec<u64>) = (sculptis.math.Mat.ident(), [], [])
+                if kind == "nTRN" { below.push(sculptis.forms.u32_at(b, p))
+                    p += 16
+                    let g = vox_words(b, mut p)
+                    let r = sculptis.forms.attr_num(g, "_r", 4.0).max(0.0).to_u64()
+                    let v = sculptis.forms.figures(sculptis.forms.attr(g, "_t") ?? "")
+                    // Which axis each row takes, in two bits a row, and then the signs.
+                    let (x, y) = (r & 3, (r >> 2) & 3)
+                    if x > 2 || y > 2 || x == y { return .None }
+                    let cols = [x, y, 3 - x - y]
+                    for q in 0..12 { t.m[q] = 0.0 }
+                    for q in 0..3 { t.m[q * 4 + cols[q]] = if (r >> (4 + q)) & 1 == 1 { -1.0 } else { 1.0 }
+                        if v.len() == 3 { t.m[q * 4 + 3] = v[q] } } }
+                else { let k = sculptis.rt.min(sculptis.forms.u32_at(b, p), n)
+                    p += 4
+                    for _ in 0..k { if kind == "nGRP" { below.push(sculptis.forms.u32_at(b, p)) } else { shown.push(sculptis.forms.u32_at(b, p)) }
+                        p += 4
+                        if kind == "nSHP" { let _ = vox_words(b, mut p) } } }
+                ns.push((id, t, move below, move shown)) }
+            _ => {} } }
+    let out = sculptis.mesh.Mesh.new()
+    let tint: Vec<sculptis.math.V3> = []
+    // One model alone stands on the floor from 0; a scene puts the middle of each where it says.
+    if ns.is_empty() { for k in 0..sculptis.rt.min(sizes.len(), dots.len()) { voxels(b, sizes[k], dots[k], dye, sculptis.math.Mat.ident(), mut out, mut tint) } }
+    else { let next: Vec<(u64, sculptis.math.Mat, u64)> = [(ns[0].0, sculptis.math.Mat.ident(), 0)]
+        while next.try_pop() is .Some(it) { if it.2 > 64 || out.faces.len() > 20000000 { return .None }
+            for k in 0..ns.len() { if ns[k].0 != it.0 { continue }
+                let t = it.1.mul(ns[k].1)
+                for j in 0..ns[k].2.len() { next.push((ns[k].2[j], t, it.2 + 1)) }
+                for j in 0..ns[k].3.len() { let q = ns[k].3[j]
+                    if q >= sizes.len() || q >= dots.len() { return .None }
+                    let s = sizes[q]
+                    voxels(b, s, dots[q], dye, t.mul(sculptis.math.Mat.translate(sculptis.math.v3((s.x * 0.5).floor(), (s.y * 0.5).floor(), (s.z * 0.5).floor()).neg())), mut out, mut tint) } } } }
+    out.mat[0].color = sculptis.math.V3.splat(1.0)
+    let paint: Vec<sculptis.math.V3> = []
+    for k in 0..out.faces.len() { for v in out.faces[k] { paint.push(out.verts[v.to_u64()]) }
+        for _ in 0..3 { paint.push(sculptis.paint.value(tint[k], 0, 0)) } }
+    sculptis.mesh.Material.set_paint(mut out.mat[0], move paint, [])
+    .Some(move out)
+}
+
+/// The sides of filled cells that touch an empty one.
+pub fn voxels(b: Vec<u8>, size: sculptis.math.V3, at: (u64, u64), dye: Vec<sculptis.math.V3>, t: sculptis.math.Mat, mut out: sculptis.mesh.Mesh, mut tint: Vec<sculptis.math.V3>) {
+    if size.max_comp() > 2048.0 { return }
+    let n = [size.x.to_u64(), size.y.to_u64(), size.z.to_u64()]
+    let full: Vec<u8> = []
+    for _ in 0..n[0] * n[1] * n[2] { full.push(0) }
+    for k in 0..at.1 { let p = at.0 + k * 4
+        let (x, y, z) = (b[p].to_u64(), b[p + 1].to_u64(), b[p + 2].to_u64())
+        if x < n[0] && y < n[1] && z < n[2] { full[(z * n[1] + y) * n[0] + x] = sculptis.rt.max(b[p + 3], 1) } }
+    let to: Vec<u32> = sculptis.math.filled32((n[0] + 1) * (n[1] + 1) * (n[2] + 1), std.u32.MAX)
+    let turn = sculptis.math.Mat.det(t) < 0.0
+    for z in 0..n[2] { for y in 0..n[1] { for x in 0..n[0] { let c = full[(z * n[1] + y) * n[0] + x]
+                if c == 0 { continue }
+                let here = [x, y, z]
+                for side in 0..6 { let (ax, high) = (side / 2, side % 2 == 1)
+                    let o = here
+                    if if high { o[ax] + 1 < n[ax] } else { o[ax] > 0 } { if high { o[ax] += 1 } else { o[ax] -= 1 }
+                        if full[(o[2] * n[1] + o[1]) * n[0] + o[0]] != 0 { continue } }
+                    let (u, v) = ((ax + 1) % 3, (ax + 2) % 3)
+                    let q: [u32; 4] = [0; 4]
+                    for k in 0..4 { let p = here
+                        if high { p[ax] += 1 }
+                        if k == 1 || k == 2 { p[u] += 1 }
+                        if k > 1 { p[v] += 1 }
+                        let w = (p[2] * (n[1] + 1) + p[1]) * (n[0] + 1) + p[0]
+                        if to[w] == std.u32.MAX { to[w] = out.verts.len().to_u32()
+                            out.verts.push(sculptis.math.Mat.point(t, sculptis.math.v3(p[0].to_f64(), p[1].to_f64(), p[2].to_f64()))) }
+                        q[if high != turn { k } else { 3 - k }] = to[w] }
+                    out.faces.push([q[0], q[1], q[2]])
+                    out.faces.push([q[0], q[2], q[3]])
+                    let hue = if dye.len() == 256 { dye[(c - 1).to_u64()] } else { sculptis.math.V3.splat(0.8) }
+                    tint.push(hue)
+                    tint.push(hue) } } } }
+}
+
+// ---- writing
+
+/// The parts as triangles of one material each.
+// shortcut: colours painted on corners are written as each material's own; GLB, PLY and 3MF keep them.
+pub fn plains(parts: Vec<(view str, view sculptis.mesh.Mesh)>) -> Vec<(str, sculptis.mesh.Material, Vec<sculptis.math.V3>, Vec<[u32; 3]>)> {
+    let out: Vec<(str, sculptis.mesh.Material, Vec<sculptis.math.V3>, Vec<[u32; 3]>)> = []
+    let used: Vec<str> = []
+    for p in parts { let bits: Vec<sculptis.mesh.Mesh> = []
+        if sculptis.paint.on(p.1) { sculptis.paint.split(p.1, mut bits) } else { bits.push(p.1.dup()) }
+        for i in 0..bits.len() { let (vs, ts) = bits[i].tri_mesh()
+            if ts.is_empty() { continue }
+            out.push((sculptis.forms.clean(if i == 0 { sculptis.text.st(p.0) } else { "${p.0}_${i + 1}" }, mut used), bits[i].mat[0].clone_clone(), vs, ts)) } }
+    out
+}
+
+pub fn spots(vs: Vec<sculptis.math.V3>, y: bool, a: str, z: str) -> str { let s: str = ""
+    for v in vs { let p = if y { sculptis.export.yup(v) } else { v }
+        s.push(if s.is_empty() { a } else if a.is_empty() { " " } else { ", $a" })
+        let mid = if a.is_empty() { " " } else { ", " }
+        s.push("${sculptis.forms.cut(p.x)}$mid${sculptis.forms.cut(p.y)}$mid${sculptis.forms.cut(p.z)}$z") }
+    s }
+
+pub fn corners(ts: Vec<[u32; 3]>, sep: str, end: str) -> str { let s: str = ""
+    for t in ts { s.push("${if s.is_empty() { "" } else { sep }}${t[0]}$sep${t[1]}$sep${t[2]}$end") }
+    s }
+
+pub fn hue(m: sculptis.mesh.Material, sep: str, shown: bool) -> str { let c = sculptis.export.mean_color(m)
+    let v = if shown { sculptis.math.v3(sculptis.forms.shown(c.x), sculptis.forms.shown(c.y), sculptis.forms.shown(c.z)) } else { c }
+    "${sculptis.forms.cut(v.x)}$sep${sculptis.forms.cut(v.y)}$sep${sculptis.forms.cut(v.z)}" }
+
+pub fn write(fmt: str, parts: Vec<(view str, view sculptis.mesh.Mesh)>, unit: str, res: u64) -> Result<Vec<u8>, str> {
+    if fmt == "vox" { return write_vox(parts, res) }
+    let ps = plains(parts)
+    let mm = sculptis.export.unit_mm(unit)
+    let s: str = ""
+    match fmt {
+        "usda" | "usdz" => { s.push("#usda 1.0\n(\n    defaultPrim = \"Scene\"\n    metersPerUnit = ${sculptis.forms.dec(mm * 0.001, 9)}\n    upAxis = \"Y\"\n)\n\ndef Xform \"Scene\"\n{\n    def Scope \"Materials\"\n    {\n")
+            for i in 0..ps.len() { let m: view sculptis.mesh.Material = ps[i].1
+                s.push("        def Material \"M$i\"\n        {\n            token outputs:surface.connect = </Scene/Materials/M$i/Shader.outputs:surface>\n            def Shader \"Shader\"\n            {\n                uniform token info:id = \"UsdPreviewSurface\"\n                color3f inputs:diffuseColor = (${hue(m, ", ", false)})\n                float inputs:metallic = ${sculptis.forms.cut(m.metallic)}\n                float inputs:roughness = ${sculptis.forms.cut(m.roughness)}\n                float inputs:opacity = ${sculptis.forms.cut(m.alpha)}\n                token outputs:surface\n            }\n        }\n") }
+            s.push("    }\n")
+            for i in 0..ps.len() { let q: view (str, sculptis.mesh.Material, Vec<sculptis.math.V3>, Vec<[u32; 3]>) = ps[i]
+                s.push("    def Mesh \"${q.0}\" (\n        prepend apiSchemas = [\"MaterialBindingAPI\"]\n    )\n    {\n        uniform token subdivisionScheme = \"none\"\n        rel material:binding = </Scene/Materials/M$i>\n        color3f[] primvars:displayColor = [(${hue(q.1, ", ", false)})]\n        int[] faceVertexCounts = [")
+                for k in 0..q.3.len() { s.push(if k == 0 { "3" } else { ", 3" }) }
+                s.push("]\n        int[] faceVertexIndices = [${corners(q.3, ", ", "")}]\n        point3f[] points = [${spots(q.2, true, "(", ")")}]\n    }\n") }
+            s.push("}\n")
+            if fmt == "usdz" { return .Ok(stored("model.usda", s)) } }
+        "dae" => { s.push("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<COLLADA xmlns=\"http://www.collada.org/2005/11/COLLADASchema\" version=\"1.4.1\">\n<asset><unit name=\"unit\" meter=\"${sculptis.forms.dec(mm * 0.001, 9)}\"/><up_axis>Z_UP</up_axis></asset>\n<library_effects>\n")
+            for i in 0..ps.len() { s.push("<effect id=\"E$i\"><profile_COMMON><technique sid=\"common\"><lambert><diffuse><color>${hue(ps[i].1, " ", true)} ${sculptis.forms.cut(ps[i].1.alpha)}</color></diffuse></lambert></technique></profile_COMMON></effect>\n") }
+            s.push("</library_effects>\n<library_materials>\n")
+            for i in 0..ps.len() { s.push("<material id=\"M$i\" name=\"${safe(ps[i].1.name)}\"><instance_effect url=\"#E$i\"/></material>\n") }
+            s.push("</library_materials>\n<library_geometries>\n")
+            for i in 0..ps.len() { let q: view (str, sculptis.mesh.Material, Vec<sculptis.math.V3>, Vec<[u32; 3]>) = ps[i]
+                let n = q.2.len()
+                s.push("<geometry id=\"G$i\" name=\"${q.0}\"><mesh><source id=\"P$i\"><float_array id=\"A$i\" count=\"${n * 3}\">${spots(q.2, false, "", "")}</float_array><technique_common><accessor source=\"#A$i\" count=\"$n\" stride=\"3\"><param name=\"X\" type=\"float\"/><param name=\"Y\" type=\"float\"/><param name=\"Z\" type=\"float\"/></accessor></technique_common></source><vertices id=\"V$i\"><input semantic=\"POSITION\" source=\"#P$i\"/></vertices><triangles material=\"S\" count=\"${q.3.len()}\"><input semantic=\"VERTEX\" source=\"#V$i\" offset=\"0\"/><p>${corners(q.3, " ", "")}</p></triangles></mesh></geometry>\n") }
+            s.push("</library_geometries>\n<library_visual_scenes><visual_scene id=\"Scene\">\n")
+            for i in 0..ps.len() { s.push("<node id=\"N$i\" name=\"${ps[i].0}\"><instance_geometry url=\"#G$i\"><bind_material><technique_common><instance_material symbol=\"S\" target=\"#M$i\"/></technique_common></bind_material></instance_geometry></node>\n") }
+            s.push("</visual_scene></library_visual_scenes>\n<scene><instance_visual_scene url=\"#Scene\"/></scene>\n</COLLADA>\n") }
+        "amf" => { // AMF has no centimetre, so what it cannot name is written in millimetres.
+            let (u, k): (str, f64) = if mm == 1.0 { ("millimeter", 1.0) } else if mm == 1000.0 { ("meter", 1.0) } else if mm == 25.4 { ("inch", 1.0) } else if mm == 304.8 { ("feet", 1.0) } else if mm == 0.001 { ("micron", 1.0) } else { ("millimeter", mm) }
+            s.push("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<amf unit=\"$u\" version=\"1.1\">\n")
+            for i in 0..ps.len() { let q: view (str, sculptis.mesh.Material, Vec<sculptis.math.V3>, Vec<[u32; 3]>) = ps[i]
+                s.push("<object id=\"${i + 1}\"><metadata type=\"name\">${q.0}</metadata><mesh><vertices>\n")
+                for v in q.2 { s.push("<vertex><coordinates><x>${sculptis.forms.cut(v.x * k)}</x><y>${sculptis.forms.cut(v.y * k)}</y><z>${sculptis.forms.cut(v.z * k)}</z></coordinates></vertex>\n") }
+                let c = sculptis.export.mean_color(q.1)
+                s.push("</vertices><volume><color><r>${sculptis.forms.cut(sculptis.forms.shown(c.x))}</r><g>${sculptis.forms.cut(sculptis.forms.shown(c.y))}</g><b>${sculptis.forms.cut(sculptis.forms.shown(c.z))}</b><a>${sculptis.forms.cut(q.1.alpha)}</a></color>\n")
+                for t in q.3 { s.push("<triangle><v1>${t[0]}</v1><v2>${t[1]}</v2><v3>${t[2]}</v3></triangle>\n") }
+                s.push("</volume></mesh></object>\n") }
+            s.push("</amf>\n") }
+        "x3d" => { s.push("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<X3D profile=\"Interchange\" version=\"3.3\">\n<Scene>\n")
+            for i in 0..ps.len() { let q: view (str, sculptis.mesh.Material, Vec<sculptis.math.V3>, Vec<[u32; 3]>) = ps[i]
+                s.push("<Group DEF=\"${q.0}\"><Shape><Appearance><Material diffuseColor=\"${hue(q.1, " ", true)}\" transparency=\"${sculptis.forms.cut(1.0 - q.1.alpha)}\"/></Appearance><IndexedFaceSet coordIndex=\"${corners(q.3, " ", " -1")}\"><Coordinate point=\"${spots(q.2, true, "", "")}\"/></IndexedFaceSet></Shape></Group>\n") }
+            s.push("</Scene>\n</X3D>\n") }
+        _ => { s.push("#VRML V2.0 utf8\n")
+            for i in 0..ps.len() { let q: view (str, sculptis.mesh.Material, Vec<sculptis.math.V3>, Vec<[u32; 3]>) = ps[i]
+                s.push("DEF ${q.0} Shape { appearance Appearance { material Material { diffuseColor ${hue(q.1, " ", true)} transparency ${sculptis.forms.cut(1.0 - q.1.alpha)} } } geometry IndexedFaceSet { coord Coordinate { point [ ${spots(q.2, true, "", "")} ] } coordIndex [ ${corners(q.3, " ", " -1")} ] } }\n") } }
+    }
+    .Ok(sculptis.forms.bytes(s))
+}
+
+pub fn safe(s: str) -> str { let o: str = ""
+    sculptis.export.Xml.piece_put_to(sculptis.export.Xml { f0: s }, mut o)
+    o }
+
+/// A zip of one file, not packed, whose content starts on a multiple of 64 as USDZ wants.
+pub fn stored(name: str, text: str) -> Vec<u8> {
+    let data = sculptis.rt.bytes_of(text)
+    let gap = 64 - (30 + name.len() + 4) % 64
+    let n = data.len().to_u32()
+    let sum = sculptis.export.crc(sculptis.export.crc_table(), data)
+    let o: Vec<u8> = [80, 75, 3, 4, 10, 0, 0, 0, 0, 0, 0, 0, 33, 0]
+    for v in [sum, n, n] { sculptis.export.push_u32(mut o, v) }
+    sculptis.export.add(mut o, [name.len().to_u8(), 0, (gap + 4).to_u8(), 0])
+    sculptis.export.add(mut o, sculptis.rt.bytes_of(name))
+    sculptis.export.add(mut o, [134, 25, gap.to_u8(), 0])
+    for _ in 0..gap { o.push(0) }
+    sculptis.export.add(mut o, data)
+    let at = o.len()
+    sculptis.export.add(mut o, [80, 75, 1, 2, 10, 0, 10, 0, 0, 0, 0, 0, 0, 0, 33, 0])
+    for v in [sum, n, n] { sculptis.export.push_u32(mut o, v) }
+    sculptis.export.add(mut o, [name.len().to_u8(), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    sculptis.export.add(mut o, sculptis.rt.bytes_of(name))
+    let size = o.len() - at
+    sculptis.export.add(mut o, [80, 75, 5, 6, 0, 0, 0, 0, 1, 0, 1, 0])
+    for v in [size.to_u32(), at.to_u32()] { sculptis.export.push_u32(mut o, v) }
+    sculptis.export.add(mut o, [0, 0])
+    o
+}
+
+pub fn write_vox(parts: Vec<(view str, view sculptis.mesh.Mesh)>, res: u64) -> Result<Vec<u8>, str> {
+    let (lo, hi) = (sculptis.math.V3.splat(1e300), sculptis.math.V3.splat(-1e300))
+    for p in parts { let (a, b) = p.1.bbox()
+        lo = lo.min(a)
+        hi = hi.max(b) }
+    let d = hi.sub(lo)
+    if !(d.max_comp() > 0.0 && d.max_comp() < 1e300) { return .Err("vox: no parts to write") }
+    let cell = d.max_comp() / res.to_f64()
+    let n = [(d.x / cell - 1e-9).ceil().max(1.0).to_u64(), (d.y / cell - 1e-9).ceil().max(1.0).to_u64(), (d.z / cell - 1e-9).ceil().max(1.0).to_u64()]
+    let dots: Vec<u8> = []
+    let dye: Vec<u8> = []
+    let full: Vec<bool> = []
+    for _ in 0..n[0] * n[1] * n[2] { full.push(false) }
+    let mids: Vec<f64> = []
+    for k in 0..parts.len() { let p = parts[k]
+        // shortcut: 255 colours is all a palette holds; parts after that share the last.
+        let hue = sculptis.rt.min(k + 1, 255).to_u8()
+        if k < 255 { let c = sculptis.export.mean_color(p.1.mat[0])
+            for x in [c.x, c.y, c.z] { dye.push(sculptis.paint.byte(x)) }
+            dye.push(255) }
+        let (a, b) = p.1.bbox()
+        let g = sculptis.csg.RayGrid.new(p.1, a, b)
+        for z in 0..n[2] { for y in 0..n[1] { for x in 0..n[0] { let at = (z * n[1] + y) * n[0] + x
+                    let c = lo.add(sculptis.math.v3(x.to_f64() + 0.5, y.to_f64() + 0.5, z.to_f64() + 0.5).mul(cell))
+                    if full[at] || c.x < a.x || c.y < a.y || c.z < a.z || c.x > b.x || c.y > b.y || c.z > b.z || !g.inside(c) { continue }
+                    full[at] = true
+                    for v in [x, y, z] { dots.push(v.to_u8()) }
+                    dots.push(hue) } } } }
+    if dots.is_empty() { return .Err("vox: the parts are thinner than one voxel; use a larger --voxel-res") }
+    while dye.len() < 1024 { dye.push(255) }
+    let body: Vec<u8> = []
+    chunk(mut body, "SIZE", 12)
+    for v in n { sculptis.export.push_u32(mut body, v.to_u32()) }
+    chunk(mut body, "XYZI", dots.len() + 4)
+    sculptis.export.push_u32(mut body, (dots.len() / 4).to_u32())
+    sculptis.export.add(mut body, dots)
+    chunk(mut body, "RGBA", 1024)
+    sculptis.export.add(mut body, dye)
+    let o = sculptis.forms.bytes("VOX ")
+    sculptis.export.push_u32(mut o, 150)
+    sculptis.export.add(mut o, sculptis.rt.bytes_of("MAIN"))
+    sculptis.export.push_u32(mut o, 0)
+    sculptis.export.push_u32(mut o, body.len().to_u32())
+    sculptis.export.add(mut o, body)
+    .Ok(move o)
+}
+
+pub fn chunk(mut o: Vec<u8>, name: str, n: u64) { sculptis.export.add(mut o, sculptis.rt.bytes_of(name))
+    sculptis.export.push_u32(mut o, n.to_u32())
+    sculptis.export.push_u32(mut o, 0) }
+
+/// The two halves of a GLB as one text file.
+pub fn gltf(glb: Vec<u8>) -> Vec<u8> {
+    let n = sculptis.forms.u32_at(glb, 12)
+    let s = sculptis.host.lossy(glb[20..20 + n])
+    let key = "\"buffers\":[{"
+    let k = sculptis.text.find(s, key, 0) ?? return sculptis.forms.bytes(s)
+    let at = k + key.len()
+    let bin = std.enc.base64_str(glb[sculptis.rt.min(28 + n, glb.len())..glb.len()], std.enc.Base64.Standard)
+    let o = sculptis.forms.bytes("${s[0..at]}\"uri\":\"data:application/octet-stream;base64,")
+    sculptis.export.add(mut o, sculptis.rt.bytes_of(bin))
+    sculptis.export.add(mut o, sculptis.rt.bytes_of("\","))
+    sculptis.export.add(mut o, sculptis.rt.bytes_of(s[at..s.len()]))
+    o
+}
+
+/// Every reader above, by the ending of the file.
+pub fn read(kind: str, data: Vec<u8>) -> Option<sculptis.mesh.Mesh> {
+    if kind == "vox" { return read_vox(data) }
+    if kind == "fbx" { return sculptis.forms.merged(from_fbx(fbx(data)?)?) }
+    let packed = data.len() > 3 && data[0] == 80 && data[1] == 75
+    let raw = if packed { sculptis.forms.unzip(data, if kind == "usdz" { ".usda" } else { ".amf" })? } else { data }
+    let t = sculptis.host.lossy(raw)
+    sculptis.forms.merged(match kind { "usda" | "usdz" | "usd" => { if !t.starts_with("#usda") { return .None }
+            from_usd(usda(t)?)? }
+        "dae" => from_dae(xml(t)?)?
+        "amf" => from_amf(xml(t)?)?
+        "x3d" => from_x3d(xml(t)?)?
+        _ => from_x3d(wrl(t)?)? })
+}
+
+/// Runs the user's own Blender on two files.
+pub fn blender(from_: str, to: str) -> Result<(), str> needs { sculptis.host.Sys, std.tasks.Tasks } {
+    // The two paths are arguments after --, so nothing in a file name can run.
+    let py = "import bpy,sys;a,b=sys.argv[-2:];bpy.ops.wm.read_factory_settings(use_empty=True);bpy.ops.import_scene.gltf(filepath=a) if a.endswith('.glb') else bpy.ops.wm.open_mainfile(filepath=a,use_scripts=False);bpy.ops.export_scene.gltf(filepath=b) if b.endswith('.glb') else bpy.ops.export_scene.fbx(filepath=b) if b.endswith('.fbx') else bpy.ops.wm.save_as_mainfile(filepath=b)"
+    if sculptis.host.run([sculptis.host.env("BLENDER_BIN") ?? "blender", "--background", "--factory-startup", "--disable-autoexec", "--python-exit-code", "1", "--python-expr", py, "--", sculptis.text.st(from_), sculptis.text.st(to)]) { .Ok(()) }
+    else { .Err("$to needs Blender: put it on the PATH or name it in BLENDER_BIN") }
+}

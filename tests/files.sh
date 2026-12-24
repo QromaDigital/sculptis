@@ -1,0 +1,66 @@
+#!/bin/bash
+# files.sh [PROGRAM]: writes a part in each format, reads it back and compares the volume; then the other commands.
+cd "$(dirname "$0")"; p="$(realpath "${1:-../build/sculptis.exe}")"; d="$(mktemp -d)"; cd "$d"; bad=0
+no(){ bad=$((bad+1)); echo "WRONG: $1"; }
+has(){ case "$2" in *"$3"*) ;; *) no "$1: want $3, got ${2:0:300}";; esac; }
+echo 'units("mm")
+a=box(20,20,10)|cut(cyl(4,20))|mat("m",color=(1,0,0))' > a.pipe
+for f in glb stl obj 3mf ply off dxf; do "$p" eval -q --out a.$f a.pipe >/dev/null || no "write $f"
+  has "read $f" "$(echo "units(\"mm\")
+b=load(\"a.$f\")" | "$p" eval --json - 2>&1)" '"watertight":true,"genus":1,"volume":3501'; done
+"$p" draw --out a.svg --callouts --fit H7 a.pipe >/dev/null || no draw; has callout "$(cat a.svg)" 'Ø8 H7'
+"$p" eval -q --out a.step a.pipe || no step; has step "$(cat a.step)" MANIFOLD_SOLID_BREP
+for f in dxf svg; do "$p" convert a.3mf s.$f --section 0 >/dev/null || no "section $f"
+  has "2D $f" "$("$p" convert s.$f t.stl --extrude 10 --json 2>&1)" '"genus":1,"volume":3501'; done
+has scale "$("$p" convert a.stl b.stl --from-unit in --to-unit mm --json 2>&1)" '"bbox_max":[254,254,127]'
+has script "$("$p" convert a.pipe c.ply --json 2>&1)" '"written":["c.ply"]'
+printf 'solid x\n' > bad.ply; "$p" convert bad.ply x.stl >/dev/null 2>&1 && no "bad file accepted"
+echo 'a=box(1,1,1)
+b=box(1,1,1,at=(0.5,0,0))
+c=box(9,0.01,0.01,at=(0,5,0))' > l.pipe
+r="$("$p" lint l.pipe 2>&1)"; has lint "$r" 'PART_INTERSECTION a, b'; has lint "$r" 'EXTREME_ASPECT c'
+for v in quad front iso; do "$p" render --out $v.png --size 128 --spp 1 --view $v a.pipe >/dev/null || no "view $v"; done
+for m in section wire; do "$p" render --out $m.png --size 128 --spp 1 --mode $m a.pipe >/dev/null || no "mode $m"; done
+echo 'a=cyl(1,2)|unwrap()' | "$p" eval -q --out u.obj --out u.glb - || no unwrap
+python - <<'P' || no "unwrap: coordinates"
+import json,struct
+vt=[tuple(map(float,l.split()[1:3])) for l in open('u.obj') if l.startswith('vt ')]
+assert vt and all(-1e-6<=c<=1+1e-6 for p in vt for c in p)
+F=[[int(q.split('/')[1])-1 for q in l.split()[1:]] for l in open('u.obj') if l.startswith('f ')]
+area=[sum(vt[f[i]][0]*vt[f[(i+1)%len(f)]][1]-vt[f[(i+1)%len(f)]][0]*vt[f[i]][1] for i in range(len(f))) for f in F]
+assert min(area)>0 and .4<sum(area)/2<=1,(min(area),sum(area)/2)
+b=open('u.glb','rb').read(); assert 'TEXCOORD_0' in b[20:20+struct.unpack('<I',b[12:16])[0]].decode()
+P
+echo 'a=box(1,1,1,at=(5,0,0))|group("desk/top",pivot="base")' | "$p" eval -q --out g.glb - ; has group "$(strings g.glb 2>/dev/null || cat g.glb | tr -d '\0')" '"desk"'
+printf 'x,y,z\n0,1,2\n1,3,1\n2,2,2\n' > d.csv; echo '{"r":[1,2,3]}' > d.json; printf '# lib\ndef knob(r) = cyl(r, 1)\n' > lib.pipe
+echo 'print(load_csv("d.csv"), load_json("d.json", key="r"))
+# include("nothing.pipe")
+include("lib.pipe")
+a=knob(2)
+b=heightfield("d.csv")' | "$p" eval --json - > o.txt 2>&1; has "read csv" "$(cat o.txt)" '[[0, 1, 2], [1, 3, 1], [2, 2, 2]]'; has "read json" "$(cat o.txt)" '[1, 2, 3]'; has include "$(cat o.txt)" '"volume":12.49'; has "heights" "$(cat o.txt)" '"volume":6.8'
+has "missing table" "$(echo 'a=load_csv("none.csv")' | "$p" eval - 2>&1)" 'none.csv'
+echo 'a=box(1,1,1)|mat("steel",double_sided=true)' | "$p" eval -q --out two.glb -; has "two sided" "$(cat two.glb | tr -d '\0')" '"doubleSided":true'
+for t in more stdlib gbnf; do has "spec $t" "$("$p" spec $t)" "@$t"; done
+echo 'units("mm")
+a=box(20,20,20)|vcolor((1,0,0),faces=top)' > hue.pipe
+for x in gltf usda usdz dae amf x3d wrl; do "$p" eval -q --out "h.$x" hue.pipe >/dev/null 2>&1; has "read .$x" "$("$p" inspect "h.$x" 2>&1)" 'g=0 vol=8000 '; done
+"$p" eval -q --out h.vox hue.pipe >/dev/null 2>&1; has "read .vox" "$("$p" inspect h.vox 2>&1)" 'WT=ok'
+for x in glb 3mf; do "$p" eval -q --out "h.$x" hue.pipe >/dev/null 2>&1; "$p" convert "h.$x" h2.ply >/dev/null 2>&1; has "colours in .$x" "$(head -c 400 h2.ply | tr -d '\0')" red; done
+echo 'load_scene("h.glb")' > ls.pipe; has load_scene "$("$p" eval --json ls.pipe 2>&1)" '"ok":true'
+"$p" eval -q --draft --render h.png --size 64x64 hue.pipe >/dev/null 2>&1; has draft "$(head -c 4 h.png | tr -d '\0')" PNG
+printf 'new a box 2 2 2\nsub a cyl 0.5 4\n' > s.txt; has compact "$("$p" eval --json --dialect compact s.txt 2>&1)" '"genus":1'
+r="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize"}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+ '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+ '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"eval","arguments":{"code":"w = 2\na = box(w,1,1)"}}}' \
+ '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"eval","arguments":{"code":"b = nothing(1)"}}}' \
+ '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"eval","arguments":{"code":"c = box(w,w,w)"}}}' \
+ '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"tx","arguments":{"action":"undo"}}}' \
+ '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"export","arguments":{"path":"m.png","size":64}}}' \
+ '{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"export","arguments":{"path":"../m.stl"}}}' \
+ '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"eval","arguments":{"code":"z = load(\"../x.stl\")"}}}' | "$p" mcp --local 2>&1)"
+line(){ echo "$r" | grep "\"id\":$1,"; }
+[ "$(echo "$r" | wc -l)" = 9 ] || no "mcp: $(echo "$r" | wc -l) answers"
+echo "$r" | python -c "import sys,json;[json.loads(l) for l in sys.stdin]" || no "mcp: not JSON"
+has mcp3 "$(line 3)" '\"volume\":2'; has mcp4 "$(line 4)" '"isError":true'; has mcp5 "$(line 5)" '\"volume\":8'; has mcp7 "$(line 7)" image/png
+has mcp8 "$(line 8)" outside; has mcp9 "$(line 9)" outside
+echo "files: $bad wrong"; echo "$d"; exit $((bad>0))

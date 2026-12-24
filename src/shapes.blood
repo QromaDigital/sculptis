@@ -1,0 +1,326 @@
+namespace sculptis.shapes
+
+// Bevel gears, worms, shapes laid on or marked into a surface, and notes on parts.
+
+/// bevel_gear, worm and conform.
+pub fn made(k: u64, mut a: sculptis.lang.Args) -> Result<sculptis.lang.Value, str> {
+    let m = match k { 0 => bevel_gear(mut a)?
+        1 => worm(a)?
+        _ => conform(a)? }
+    .Ok(sculptis.lang.mesh_val(sculptis.lang.place(move m, a)?))
+}
+
+/// A spur gear that narrows towards the tip of its cone.
+pub fn bevel_gear(mut a: sculptis.lang.Args) -> Result<sculptis.mesh.Mesh, str> {
+    let r = sculptis.lang.Args.req(a, 0, "teeth") * sculptis.lang.Args.num(a, 1, "module", 1.0) * 0.5
+    let cone = sculptis.math.deg(sculptis.lang.Args.num(a, 99, "cone_angle", sculptis.lang.Args.num(a, 2, "cone", 45.0)))
+    if !(cone > 0.01 && cone < 1.56) { return .Err("bevel_gear: cone must be between 1 and 89 degrees") }
+    let far = r / sculptis.elementary.trig_of_sin(cone)
+    let w = sculptis.lang.Args.num(a, 99, "fw", sculptis.lang.Args.num(a, 3, "face_width", far * 0.25))
+    if !(w > 0.0 && w < far * 0.9) { return .Err("bevel_gear: face_width must be above 0 and below ${sculptis.extra.fx(far * 0.9)}") }
+    let bore = sculptis.lang.Args.num(a, 99, "bore", 0.0)
+    let k = 1.0 - w / far
+    let h = w * sculptis.elementary.trig_of_cos(cone)
+    let g = sculptis.lang.Args { pos: [.Num(sculptis.lang.Args.req(a, 0, "teeth")), .Num(sculptis.lang.Args.num(a, 1, "module", 1.0)), .Num(h), .Num(sculptis.lang.Args.num(a, 99, "pressure_angle", 20.0)), .Num(bore)], kw: [], fname: a.fname, asked: sculptis.note.Note.new(), used: std.cell.Cell.new(0u64), npos: std.cell.Cell.new(0u64), twice: sculptis.note.Note.new(), bad: sculptis.note.Note.new() }
+    let made = sculptis.lang.gear_prim(g)
+    sculptis.lang.Args.done(move g)
+    let m = (move made)?
+    if bore >= (r - 1.25 * sculptis.lang.Args.num(a, 1, "module", 1.0)) * k { return .Err("bevel_gear: the bore is too wide for the narrow end") }
+    let (lo, hi) = m.bbox()
+    let mid = (lo.z + hi.z) * 0.5
+    for i in 0..m.verts.len() { let v = m.verts[i]
+        // The bore stays a straight hole.
+        let s = if v.z > mid && (v.x * v.x + v.y * v.y).sqrt() > bore * (1.0 + 1e-9) { k } else { 1.0 }
+        m.verts[i] = sculptis.math.v3(v.x * s, v.y * s, v.z - mid) }
+    .Ok(move m)
+}
+
+/// A worm of one or more threads with 20 degree flanks, standing on z = 0.
+pub fn worm(a: sculptis.lang.Args) -> Result<sculptis.mesh.Mesh, str> {
+    let m = sculptis.lang.Args.num(a, 0, "module", 1.0)
+    let len = sculptis.lang.Args.num(a, 1, "length", 20.0)
+    let r = sculptis.lang.Args.num(a, 99, "r", sculptis.lang.Args.num(a, 2, "pitch_radius", 5.0))
+    let n = sculptis.lang.count_of(a, 3, "starts", 1.0, 1.0, 16.0)?
+    if !(m > 0.0 && len > 0.0 && len.is_finite() && r > m * 1.3 && r.is_finite()) { return .Err("worm: needs module and length above 0 and pitch_radius above 1.3 modules") }
+    let lead = sculptis.math.PI * m * n.to_f64()
+    let t = 0.36397023426620234 / sculptis.math.PI
+    let (tip, root): (f64, f64) = (0.25 - t, 0.25 + 1.25 * t)
+    let one: Vec<(f64, f64)> = []
+    let per = sculptis.rt.max(24 / n, 6)
+    let edge = [-root, -tip, tip, root, 1.0 - root]
+    let high = [r - 1.25 * m, r + m, r + m, r - 1.25 * m, r - 1.25 * m]
+    for i in 0..4 { let steps = ((edge[i + 1] - edge[i]) * per.to_f64()).ceil().to_u64()
+        for j in 0..steps { let f = j.to_f64() / steps.to_f64()
+            one.push((edge[i] + (edge[i + 1] - edge[i]) * f, high[i] + (high[i + 1] - high[i]) * f)) } }
+    let turns = (len / lead * 24.0).ceil().max(1.0)
+    if turns > 20000.0 { return .Err("worm: too many turns") }
+    let rings: Vec<Vec<sculptis.math.V3>> = []
+    for i in 0..turns.to_u64() + 1 { let z = len * i.to_f64() / turns
+        let ring: Vec<sculptis.math.V3> = []
+        for s in 0..n { for p in one { let g = 2.0 * sculptis.math.PI * ((s.to_f64() + p.0) / n.to_f64() + z / lead)
+                ring.push(sculptis.math.v3(p.1 * sculptis.elementary.trig_of_cos(g), p.1 * sculptis.elementary.trig_of_sin(g), z)) } }
+        rings.push(move ring) }
+    .Ok(sculptis.mesh.skin(rings, false))
+}
+
+/// Two directions square to n and to each other; for n = +z they are x and y.
+pub fn across(n: sculptis.math.V3) -> (sculptis.math.V3, sculptis.math.V3) {
+    let side = if n.z.abs() > 0.9 { sculptis.math.v3(0.0, 1.0, 0.0) } else { sculptis.math.v3(0.0, 0.0, 1.0) }
+    let u = side.cross(n).norm()
+    (u, n.cross(u))
+}
+
+/// conform(profile, onto, t=0.05, dir=(0, 0, -1), offset=0): an outline laid on a surface and made t thick.
+// shortcut: only the corners touch the surface; give the outline more points where the surface curves.
+pub fn conform(a: sculptis.lang.Args) -> Result<sculptis.mesh.Mesh, str> {
+    let pts = match sculptis.lang.Args.get(a, 0, "profile") { .Some(v) => sculptis.sketch.clean(sculptis.lang.to_pts2(v) ?? [])
+        .None => [] }
+    if pts.len() < 3 { return .Err("conform: needs a profile of 3 or more points, [(x, y), ..]") }
+    if sculptis.sketch.area(pts) < 0.0 { pts.reverse() }
+    let on = sculptis.lang.Args.mesh(a, 1, "onto")?
+    let t = sculptis.lang.Args.num(a, 2, "t", 0.05)
+    let d = sculptis.lang.Args.vec3(a, 3, "dir", sculptis.math.v3(0.0, 0.0, -1.0))
+    let off = sculptis.lang.Args.num(a, 99, "offset", 0.0)
+    if !(t > 0.0 && t.is_finite() && d.len() > 0.0) { return .Err("conform: needs t above 0 and a dir that is not zero") }
+    d = d.norm()
+    let (u, v) = across(d.neg())
+    let (vs, ts) = on.tri_mesh()
+    let m = sculptis.mesh.Mesh.new()
+    let low: Vec<sculptis.math.V3> = []
+    let cap: Vec<sculptis.math.V3> = []
+    for p in pts { let o = u.mul(p.0).add(v.mul(p.1))
+        let best: (f64, sculptis.math.V3) = (1e300, d)
+        for c in ts { let (x, y, z) = (vs[c[0].to_u64()], vs[c[1].to_u64()], vs[c[2].to_u64()])
+            let n = y.sub(x).cross(z.sub(x))
+            // Only sides that face the ray, and only where it goes through the triangle.
+            let k = n.dot(d)
+            if !(k < -1e-12 * n.len()) { continue }
+            let s = x.sub(o).dot(n) / k
+            let h = o.add(d.mul(s))
+            let e = -1e-9 * n.dot(n)
+            if s < best.0 && y.sub(x).cross(h.sub(x)).dot(n) >= e && z.sub(y).cross(h.sub(y)).dot(n) >= e && x.sub(z).cross(h.sub(z)).dot(n) >= e { best = (s, n.norm()) } }
+        if best.0 > 1e299 { return .Err("conform: the point (${sculptis.extra.fx(p.0)}, ${sculptis.extra.fx(p.1)}) misses the surface") }
+        let at = o.add(d.mul(best.0)).add(best.1.mul(off))
+        low.push(at)
+        cap.push(at.add(best.1.mul(t))) }
+    let n = pts.len()
+    for p in low { m.verts.push(p) }
+    for p in cap { m.verts.push(p) }
+    // The caps are cut up in the plane, where the outline is simple.
+    let flat: Vec<Vec<sculptis.math.V3>> = [sculptis.sketch.flat(pts, 0.0)]
+    let faces = match move sculptis.csg.triangulate_loops(move flat, sculptis.math.v3(0.0, 0.0, 1.0), 0.0) { .Some(f) => f
+        .None => return .Err("conform: the outline crosses itself") }
+    for f in faces { let ids: Vec<u32> = []
+        for q in f { for i in 0..n { if (pts[i].0 - q.x).abs() + (pts[i].1 - q.y).abs() < 1e-12 { ids.push(i.to_u32())
+                    break } } }
+        for j in 1..ids.len() - 1 { m.faces.push([ids[0], ids[j + 1], ids[j]])
+            m.faces.push([ids[0] + n.to_u32(), ids[j] + n.to_u32(), ids[j + 1] + n.to_u32()]) } }
+    for i in 0..n { let j = (i + 1) % n
+        m.faces.push([i.to_u32(), j.to_u32(), (j + n).to_u32()])
+        m.faces.push([i.to_u32(), (j + n).to_u32(), (i + n).to_u32()]) }
+    .Ok(move m)
+}
+
+/// The curves of imprint: a list of points, a list of those, or a text() part.
+pub fn curves(v: sculptis.lang.Value) -> Vec<Vec<sculptis.math.V3>> {
+    let one = points(v)
+    if one.len() > 1 { return [move one] }
+    let out: Vec<Vec<sculptis.math.V3>> = []
+    match v { .List(xs) => { for i in 0..xs.len() { let l = points(xs[i])
+                if l.len() < 2 { return [] }
+                out.push(move l) } }
+        .Mesh(own) => { let m: sculptis.mesh.Mesh = own.dup()
+            let (lo, hi) = m.bbox()
+            // Lettering may lie flat or stand up.
+            let thin = hi.sub(lo)
+            let up = if thin.y < thin.z { sculptis.math.Mat.rot_x(-0.5 * sculptis.math.PI) } else { sculptis.math.Mat.translate(sculptis.math.V3.zero()) }
+            m = m.transformed(up)
+            let low = m.bbox().0.z
+            for l in sculptis.sketch.outline(m, low, thin.len() * 1e-7) { out.push(sculptis.sketch.flat(sculptis.sketch.clean(l), 0.0)) } }
+        _ => {} }
+    out
+}
+
+pub fn points(v: sculptis.lang.Value) -> Vec<sculptis.math.V3> { match move sculptis.lang.to_pts3(v) { .Some(l) => l
+    .None => match move sculptis.lang.to_pts2(v) { .Some(l) => sculptis.sketch.flat(l, 0.0)
+        .None => [] } } }
+
+/// imprint(curves, tag=, faces=top, closed=true): cuts the lines into flat faces; the area inside answers to the tag.
+pub fn imprint(m: sculptis.mesh.Mesh, a: sculptis.lang.Args) -> Result<sculptis.mesh.Mesh, str> {
+    let given: Option<view sculptis.lang.Value> = .None
+    for w in ["curves", "curve", "text"] { if given is .None { given = sculptis.lang.Args.kw(a, w) } }
+    if given is .None { given = sculptis.lang.Args.get(a, 1, "profile") }
+    let cs = match given { .Some(v) => curves(v)
+        .None => [] }
+    if cs.is_empty() { return .Err("imprint: needs a line [(x, y), ..], a list of lines or text(..)") }
+    let sel = sculptis.lang.Args.word(a, 99, "faces", "top")
+    let name = sculptis.lang.Args.word(a, 99, "tag", sculptis.lang.Args.word(a, 99, "name", ""))
+    let shut = sculptis.lang.Args.boolean(a, 99, "closed", true)
+    let lines: Vec<(sculptis.math.V3, sculptis.math.V3)> = []
+    for c in cs { let n = c.len()
+        for i in 0..n - 1 { lines.push((c[i], c[i + 1])) }
+        if shut && n > 2 { lines.push((c[n - 1], c[0])) } }
+    let on = sculptis.paint.chosen(m, sel)
+    let (lo, hi) = m.bbox()
+    let tol = lo.to(hi) * 1e-9
+    let out = sculptis.mesh.Mesh { verts: m.verts.clone(), faces: [], mat: m.mat.clone(), smooth: m.smooth, pivot: m.pivot.clone() }
+    let hit = false
+    for i in 0..m.faces.len() {
+        if !on[i] { out.faces.push(sculptis.rt.copy_of(m.faces[i]))
+            continue }
+        hit = true
+        let n = m.face_normal(m.faces[i])
+        let work: Vec<Vec<sculptis.math.V3>> = []
+        let ring: Vec<sculptis.math.V3> = []
+        for v in m.faces[i] { ring.push(m.verts[v.to_u64()]) }
+        if convex(ring, n) { work.push(move ring) } else {
+            let alone = sculptis.mesh.Mesh.new()
+            alone.verts = ring
+            let f: Vec<u32> = []
+            for j in 0..alone.verts.len() { f.push(j.to_u32()) }
+            alone.faces.push(move f)
+            for t in sculptis.csg.tri_list(alone) { work.push([t.0, t.1, t.2]) } }
+        for l in lines { let next: Vec<Vec<sculptis.math.V3>> = []
+            while work.try_pop() is .Some(p) { cut_by(move p, n, l.0, l.1, tol, mut next) }
+            work = next }
+        for p in work { let f: Vec<u32> = []
+            for q in p { f.push(out.verts.len().to_u32())
+                out.verts.push(q) }
+            out.faces.push(move f) }
+    }
+    if !hit { return .Err("imprint: no faces match the selector") }
+    sculptis.mesh.weld(mut out, tol)
+    sculptis.csg.fix_tjunctions(mut out, tol)
+    if !name.is_empty() && shut { sculptis.paint.mark(mut out, sel, cs, name) }
+    .Ok(move out)
+}
+
+pub fn convex(p: Vec<sculptis.math.V3>, n: sculptis.math.V3) -> bool {
+    let k = p.len()
+    for i in 0..k { let e = p[(i + 1) % k].sub(p[i])
+        if e.cross(p[(i + 2) % k].sub(p[(i + 1) % k])).dot(n) < -1e-12 * e.dot(e) { return false } }
+    true
+}
+
+/// Splits a convex piece along the line through a and b when that stretch of it runs inside the piece.
+pub fn cut_by(move p: Vec<sculptis.math.V3>, n: sculptis.math.V3, a0: sculptis.math.V3, b0: sculptis.math.V3, tol: f64, mut out: Vec<Vec<sculptis.math.V3>>) {
+    let a = a0.sub(n.mul(a0.sub(p[0]).dot(n)))
+    let b = b0.sub(n.mul(b0.sub(p[0]).dot(n)))
+    let e = b.sub(a)
+    let long = e.len()
+    if long <= tol { out.push(move p)
+        return }
+    let k = p.len()
+    let (t0, t1): (f64, f64) = (0.0, 1.0)
+    let side: Vec<f64> = []
+    let way = n.cross(e).mul(1.0 / long)
+    let (l, r): (f64, f64) = (0.0, 0.0)
+    for i in 0..k { let s = p[i].sub(a).dot(way)
+        side.push(if s.abs() <= tol { 0.0 } else { s })
+        l = l.max(s)
+        r = r.min(s)
+        let inw = n.cross(p[(i + 1) % k].sub(p[i])).norm()
+        let (fa, fb) = (a.sub(p[i]).dot(inw), b.sub(p[i]).dot(inw))
+        if fa <= tol && fb <= tol { t0 = 2.0 } else if fa < 0.0 { t0 = t0.max(fa / (fa - fb)) } else if fb < 0.0 { t1 = t1.min(fa / (fa - fb)) } }
+    if (t1 - t0) * long <= tol || l <= tol || r >= -tol { out.push(move p)
+        return }
+    let left: Vec<sculptis.math.V3> = []
+    let right: Vec<sculptis.math.V3> = []
+    for i in 0..k { let j = (i + 1) % k
+        if side[i] >= 0.0 { left.push(p[i]) }
+        if side[i] <= 0.0 { right.push(p[i]) }
+        if side[i] * side[j] < 0.0 { let c = p[i].add(p[j].sub(p[i]).mul(side[i] / (side[i] - side[j])))
+            left.push(c)
+            right.push(c) } }
+    out.push(move left)
+    out.push(move right)
+}
+
+/// Height and width of step i of k from the tip of a dome.
+pub fn dome(i: u64, k: u64) -> (f64, f64) { let t = sculptis.math.PI * 0.5 * i.to_f64() / k.to_f64()
+    (sculptis.elementary.trig_of_cos(t), sculptis.elementary.trig_of_sin(t)) }
+
+/// sweep() with a dome at the end, or at both.
+pub fn capped(path: Vec<sculptis.math.V3>, prof: Vec<(f64, f64)>, sc: Vec<f64>, twist: f64, up: bool, both: bool) -> sculptis.mesh.Mesh {
+    let r: f64 = 0.0
+    for p in prof { r = r.max((p.0 * p.0 + p.1 * p.1).sqrt()) }
+    let ps: Vec<sculptis.math.V3> = []
+    for p in path { if ps.is_empty() || ps[ps.len() - 1].to(p) > r * 1e-12 { ps.push(p) } }
+    let n = ps.len()
+    if n < 2 { return sculptis.mesh.Mesh.new() }
+    let k: u64 = 6
+    let pts: Vec<sculptis.math.V3> = []
+    let ss: Vec<f64> = []
+    if both { let s = sculptis.mesh.spread(sc, 0.0)
+        let d = ps[0].sub(ps[1]).norm()
+        for i in 0..k { let (c, w) = dome(i, k)
+            pts.push(ps[0].add(d.mul(r * s * c)))
+            ss.push(s * w) } }
+    for i in 0..n { pts.push(ps[i])
+        ss.push(sculptis.mesh.spread(sc, i.to_f64() / (n - 1).to_f64())) }
+    let s = sculptis.mesh.spread(sc, 1.0)
+    let d = ps[n - 1].sub(ps[n - 2]).norm()
+    for i in 0..k { let (c, w) = dome(k - 1 - i, k)
+        pts.push(ps[n - 1].add(d.mul(r * s * c)))
+        ss.push(s * w) }
+    // The domes add steps to the path, so the twist is stretched to leave the middle as it was.
+    let last = (pts.len() - 1).to_f64()
+    let all = twist * last / (n - 1).to_f64()
+    let g = if both { sculptis.math.deg(-all * k.to_f64() / last) } else { 0.0 }
+    let (c, w) = (sculptis.elementary.trig_of_cos(g), sculptis.elementary.trig_of_sin(g))
+    let q: Vec<(f64, f64)> = []
+    for p in prof { q.push((p.0 * c - p.1 * w, p.0 * w + p.1 * c)) }
+    let m = sculptis.mesh.sweep(pts, q, ss, all, false, up)
+    sculptis.mesh.weld(mut m, r * 1e-9)
+    m
+}
+
+/// decal_anchor(name, size=(w, h[, d]), at=, normal=, up=, mode=): notes where a picture belongs; it moves with the part.
+pub fn decal(mut m: sculptis.mesh.Mesh, a: sculptis.lang.Args) -> Result<(), str> {
+    let name = sculptis.lang.Args.word(a, 1, "name", "")
+    let size: Vec<f64> = match sculptis.lang.Args.kw(a, "size") { .Some(v) => sculptis.lang.nums(.Some(v), 1.0) ?? []
+        .None => [1.0f64, 1.0] }
+    if name.is_empty() || size.len() < 2 || size.len() > 3 || !(size[0] > 0.0 && size[1] > 0.0) { return .Err("decal_anchor: needs a name and size=(w, h)") }
+    let (lo, hi) = m.bbox()
+    let mid = lo.add(hi).mul(0.5)
+    let n = sculptis.lang.Args.vec3(a, 99, "normal", sculptis.math.v3(0.0, 0.0, 1.0)).norm_in()
+    let up = sculptis.lang.Args.vec3(a, 99, "up", sculptis.math.v3(0.0, 1.0, 0.0))
+    up = up.sub(n.mul(up.dot(n)))
+    if n.len() == 0.0 || up.len() < 1e-9 { return .Err("decal_anchor: up must not point along normal") }
+    let d = hi.sub(lo).mul(0.5)
+    let out = (n.x * d.x).abs() + (n.y * d.y).abs() + (n.z * d.z).abs()
+    let at = sculptis.lang.Args.vec3(a, 99, "at", mid.add(n.mul(out)))
+    let deep = if size.len() == 3 { size[2] } else { size[0].min(size[1]) * 0.25 }
+    sculptis.mesh.Material.note(mut m.mat[0], (name, sculptis.lang.Args.word(a, 99, "mode", ""), [at, n, up.norm(), sculptis.math.v3(size[0], size[1], deep)]))
+    .Ok(())
+}
+
+/// intent("seated"): lint then takes what this part does on purpose as information, not as a fault.
+pub fn intent(mut m: sculptis.mesh.Mesh, a: sculptis.lang.Args) -> Result<(), str> {
+    let w = sculptis.lang.Args.word(a, 1, "kind", "")
+    if sculptis.text.which(w, "seated reveal display sheet") > 3 { return .Err("intent: is seated, reveal, display or sheet") }
+    sculptis.mesh.Material.note(mut m.mat[0], ("", w, [sculptis.math.V3.zero(), sculptis.math.V3.zero(), sculptis.math.V3.zero(), sculptis.math.V3.zero()]))
+    .Ok(())
+}
+
+/// What a part was made for, or nothing.
+pub fn aim(m: sculptis.mesh.Mesh) -> str { match m.mat[0].more { .Some(x) => { for i in 0..x[0].notes.len() { if x[0].notes[i].0.is_empty() { return sculptis.text.st(x[0].notes[i].1) } }
+        "" }
+    .None => "" } }
+
+/// The decals of a part as glTF extras.
+pub fn extras(m: sculptis.mesh.Mesh) -> str {
+    let s: str = ""
+    if m.mat[0].more is .Some(x) { for i in 0..x[0].notes.len() { let name: view str = x[0].notes[i].0
+        if name.is_empty() { continue }
+        let mode: view str = x[0].notes[i].1
+        let v = x[0].notes[i].2
+        s.push(if s.is_empty() { ",\"extras\":{\"sculptis\":{\"decal_anchors\":[" } else { "," })
+        s.push("{\"name\":${sculptis.mcp.q(name)},")
+        if !mode.is_empty() { s.push("\"mode\":${sculptis.mcp.q(mode)},") }
+        s.push("\"origin\":${trio(sculptis.export.yup(v[0]))},\"normal\":${trio(sculptis.export.yup(v[1]))},\"up\":${trio(sculptis.export.yup(v[2]))},\"right\":${trio(sculptis.export.yup(v[2].cross(v[1])))},\"size\":${trio(v[3])}}") } }
+    if !s.is_empty() { s.push("]}}") }
+    s
+}
+
+pub fn trio(p: sculptis.math.V3) -> str { "[${sculptis.forms.cut(p.x)},${sculptis.forms.cut(p.y)},${sculptis.forms.cut(p.z)}]" }

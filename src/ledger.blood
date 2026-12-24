@@ -1,0 +1,96 @@
+namespace sculptis.ledger
+
+// Where the tokens of an agent's session went, from its log of one JSON message a line. A token is taken as 4 bytes.
+
+struct Sums { docs: u64
+    code: u64
+    again: u64
+    seen: u64
+    files: u64
+    images: u64
+    errors: u64
+    retries: u64
+    failed: bool
+    tool: str
+    tools: Vec<(str, u64)> }
+
+fn weigh(j: sculptis.forms.J) -> u64 { match j { .Str(s) => s.len()
+    .List(xs) => { let n: u64 = 2
+        for x in xs { n += weigh(x) + 1 }
+        n }
+    .Obj(ps) => { let n: u64 = 2
+        for i in 0..ps.len() { n += ps[i].0.len() + 4 + weigh(ps[i].1) }
+        n }
+    _ => 4 } }
+
+/// Goes through a message: calls of tools, what came back, and pictures.
+fn walk(j: sculptis.forms.J, mut s: Sums, picture: u64) {
+    match j {
+        .List(xs) => for x in xs { walk(x, mut s, picture) }
+        .Obj(ps) => {
+            if j.text("type") == "image" { s.images += 1
+                s.seen += picture * 4
+                return }
+            let name = if j.text("name").is_empty() { j.text("tool") } else { j.text("name") }
+            let sent = if j.get("arguments").is_some() { "arguments" } else { "input" }
+            if !name.is_empty() && j.get(sent).is_some() {
+                let at = s.tools.len()
+                for i in 0..s.tools.len() { if s.tools[i].0 == name { at = i } }
+                if at == s.tools.len() { s.tools.push((sculptis.text.st(name), 0)) }
+                s.tools[at].1 += 1
+                let n = match j.get(sent) { .Some(a) => weigh(a)
+                    .None => 0 }
+                if s.failed { s.again += n
+                    s.retries += 1 } else if sculptis.text.has(name, "export") { s.files += n } else { s.code += n }
+                s.failed = false
+                s.tool = name }
+            let wrong = false
+            for key in ["isError", "is_error"] { if j.get(key) is .Some(.Bool(b)) { wrong = wrong || b } }
+            if wrong || j.get("ok") is .Some(.Bool(false)) { s.errors += 1
+                s.failed = true }
+            for key in ["result", "content", "message", "params"] { if j.get(key) is .Some(x) { match x {
+                .Str(t) => { if sculptis.text.has(s.tool, "inspect") || sculptis.text.has(s.tool, "spec") { s.docs += t.len() } else { s.seen += t.len() } }
+                _ => walk(x, mut s, picture) } } }
+            if j.text("type") == "text" { if sculptis.text.has(s.tool, "inspect") || sculptis.text.has(s.tool, "spec") { s.docs += j.text("text").len() } else { s.seen += j.text("text").len() } } }
+        _ => {}
+    }
+}
+
+pub fn run(args: Vec<str>) -> Result<(), str> needs { sculptis.host.Sys } {
+    let s = Sums { docs: 0, code: 0, again: 0, seen: 0, files: 0, images: 0, errors: 0, retries: 0, failed: false, tool: "", tools: [] }
+    let (as_json, picture, lines): (bool, u64, u64) = (false, 750, 0)
+    let logs: Vec<str> = []
+    let i: u64 = 2
+    while i < args.len() { let a = sculptis.text.st(args[i])
+        i += 1
+        if a == "--json" { as_json = true
+            continue }
+        if !a.starts_with("--") { logs.push(a)
+            continue }
+        if i >= args.len() { return .Err("$a needs a value") }
+        let v = sculptis.text.st(args[i])
+        i += 1
+        match a { "--skill-file" => { s.docs += (match sculptis.host.read(v) { .Ok(b) => b.len()
+                    .Err(e) => return .Err("reading $v: $e") }) }
+            "--transcript" => logs.push(v)
+            "--schema-tokens" | "--vision-tokens-per-image" => { let n = (sculptis.num.parse_f64(v) ?? return .Err("$a needs a number")).max(0.0).to_u64()
+                if a == "--schema-tokens" { s.docs += n * 4 } else { picture = n } }
+            _ => return .Err("ledger knows --json --skill-file --transcript --schema-tokens --vision-tokens-per-image, not $a") } }
+    if logs.is_empty() { logs.push("-") }
+    for f in logs { let t = if f == "-" { sculptis.host.stdin()? } else { match sculptis.host.read_text(f) { .Ok(t) => t
+            .Err(e) => return .Err("reading $f: $e") } }
+        for l in sculptis.rt.str_split(t, 10) { if sculptis.forms.json(l) is .Some(j) { lines += 1
+            walk(j, mut s, picture) } } }
+    let sums = [("docs", s.docs), ("scripts", s.code), ("retries", s.again), ("results_and_pictures", s.seen), ("exports", s.files)]
+    let all: u64 = 0
+    for x in sums { all += x.1 / 4 }
+    let o: str = if as_json { "{\"messages\":$lines,\"images\":${s.images},\"errors\":${s.errors},\"retries\":${s.retries},\"total_tokens\":$all,\"tokens\":{" }
+        else { "$lines messages, ${s.images} pictures, ${s.errors} errors, ${s.retries} retries; about $all tokens\n" }
+    for k in 0..sums.len() { let n = sums[k].1 / 4
+        if as_json { o.push("${if k > 0 { "," } else { "" }}\"${sums[k].0}\":$n") }
+        else { o.push("  ${sums[k].0}: $n (${if all > 0 { n * 100 / all } else { 0 }}%)\n") } }
+    o.push(if as_json { "},\"tools\":{" } else { "tools:" })
+    for k in 0..s.tools.len() { o.push(if as_json { "${if k > 0 { "," } else { "" }}${sculptis.mcp.q(s.tools[k].0)}:${s.tools[k].1}" } else { " ${s.tools[k].0}=${s.tools[k].1}" }) }
+    let _ = sculptis.host.out(if as_json { "$o}}\n" } else { "$o\n" })
+    .Ok(())
+}

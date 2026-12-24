@@ -1,0 +1,18 @@
+namespace sculptis.note
+
+/// A text that can be written through a read-only borrow.
+pub struct Note { text: std.sync.Mutex<str> }
+
+pub fn Note.new() -> Note { Note { text: std.sync.Mutex.new("") } }
+
+pub fn Note.take(n: Note) -> str { n.text.with({ mut s => std.mem.take(mut s) }) }
+
+pub fn Note.set(n: Note, move t: str) { n.text.with({ mut s => { s = move t } }) }
+
+/// Adds " t ", each between single spaces.
+pub fn Note.word(n: Note, t: str) { n.text.with({ mut s => {
+    if s.is_empty() { s.push(" ") }
+    s.push(t)
+    s.push(" ") } }) }
+
+pub fn Note.free(move n: Note) { match n { sculptis.note.Note { text } => { let _ = std.sync.Mutex.into_inner<str>(move text) } } }

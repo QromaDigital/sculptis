@@ -1,0 +1,335 @@
+namespace sculptis.rt
+
+// What the engine needs beyond Blood's own library.
+
+pub const INF: f64 = std.f64.INFINITY
+pub const NAN: f64 = std.f64.NAN
+
+/// Runs a block that returns early.
+@inline
+pub fn run<T>(f: () -> T) -> T { f() }
+
+@inline
+pub fn min<T: std.Ord + std.Copy>(a: T, b: T) -> T { if b < a { b } else { a } }
+
+@inline
+pub fn max<T: std.Ord + std.Copy>(a: T, b: T) -> T { if b < a { a } else { b } }
+
+@inline
+pub fn cmp_clamp(x: u64, lo: u64, hi: u64) -> u64 { if x < lo { lo } else if x > hi { hi } else { x } }
+
+/// Where a bug stops the program.
+pub fn none<T>() -> T { assert false
+    none<T>() }
+
+/// A whole number as a `u32`; one that doesn't fit is a bug.
+@inline
+pub fn u32_of(n: i64) -> u32 {
+    if n < 0 || n > 4294967295 { let _: u32 = none() }
+    n.to_u32()
+}
+
+/// Rounds toward zero, saturates at 4.6e18; a NaN gives 0.
+@inline
+pub fn to_i64(x: f64) -> i64 {
+    let y = if x > 4.6e18 { 4.6e18 } else if x < -4.6e18 { -4.6e18 } else { x }
+    y.to_i64()
+}
+
+@inline
+pub fn fmin(a: f64, b: f64) -> f64 { if b < a { b } else { a } }
+
+@inline
+pub fn fmax(a: f64, b: f64) -> f64 { if b > a { b } else { a } }
+
+@inline
+pub fn pow5(x: f64) -> f64 { let s = x * x
+    x * (s * s) }
+
+/// Half away from zero.
+@inline
+pub fn round(x: f64) -> f64 {
+    let t = x.trunc()
+    if (x - t).abs() >= 0.5 { t + signum(x) } else { t }
+}
+
+@inline
+pub fn signum(x: f64) -> f64 { if x != x { x } else if (x.to_bits() >> 63) == 1 { -1.0 } else { 1.0 } }
+
+@inline
+pub fn f64_copysign(x: f64, s: f64) -> f64 { std.f64.copysign(x, s) }
+
+@inline
+pub fn f64_is_sign_negative(x: f64) -> bool { (x.to_bits() >> 63) == 1 }
+
+@inline
+pub fn f64_from_bits(b: u64) -> f64 { std.f64.from_bits(b) }
+
+@inline
+pub fn f32_from_bits(b: u32) -> f32 { std.f32.from_bits(b) }
+
+@inline
+pub fn f64_round_ties_even(x: f64) -> f64 { x.round_ties_even() }
+
+@inline
+pub fn num_saturating_sub_u64(a: u64, b: u64) -> u64 { if a > b { a - b } else { 0 } }
+
+@inline
+pub fn num_saturating_mul_u64(a: u64, b: u64) -> u64 { if a != 0 && b > std.u64.MAX / a { std.u64.MAX } else { a * b } }
+
+@inline
+pub fn num_abs_diff(a: u64, b: u64) -> u64 { if a > b { a - b } else { b - a } }
+
+@inline
+pub fn num_checked_mul_u64(a: u64, b: u64) -> Option<u64> { if a != 0 && b > std.u64.MAX / a { .None } else { .Some(a * b) } }
+
+@inline
+@overflow(wrap)
+pub fn num_checked_add_u64(a: u64, b: u64) -> Option<u64> { let c = a + b
+    if c < a { .None } else { .Some(c) } }
+
+@inline
+@overflow(wrap)
+pub fn num_checked_add_i64(a: i64, b: i64) -> Option<i64> { let c = a + b
+    if (b >= 0) == (c >= a) { .Some(c) } else { .None } }
+
+@inline
+@overflow(wrap)
+pub fn num_checked_sub_i64(a: i64, b: i64) -> Option<i64> { let c = a - b
+    if (b >= 0) == (c <= a) { .Some(c) } else { .None } }
+
+@inline
+@overflow(wrap)
+pub fn num_saturating_add_i64(a: i64, b: i64) -> i64 { let c = a + b
+    if (b >= 0) == (c >= a) { c } else if b > 0 { std.i64.MAX } else { std.i64.MIN } }
+
+@inline
+pub fn num_rem_euclid(a: i64, m: i64) -> i64 { let r = a % m
+    if r < 0 { r + m } else { r } }
+
+@inline
+@overflow(wrap)
+pub fn num_unsigned_abs_i32(a: i32) -> u32 { if a < 0 { (0 - a).to_u32() } else { a.to_u32() } }
+
+@inline
+@overflow(wrap)
+pub fn num_unsigned_abs_i64(a: i64) -> u64 { if a < 0 { (-(a + 1)).to_u64() + 1 } else { a.to_u64() } }
+
+@inline
+@overflow(wrap)
+pub fn num_wrapping_neg_i32(a: i32) -> i32 { 0 - a }
+
+@inline
+@overflow(wrap)
+pub fn num_wrapping_neg_u32(a: u32) -> u32 { 0 - a }
+
+@inline
+@overflow(wrap)
+pub fn num_wrapping_neg_u64(a: u64) -> u64 { 0 - a }
+
+@inline
+pub fn slice_get<T>(v: [T], i: u64) -> Option<view T> { if i < v.len() { .Some(v[i]) } else { .None } }
+
+@inline
+pub fn slice_first<T>(v: [T]) -> Option<view T> { slice_get(v, 0) }
+
+@inline
+pub fn slice_last<T>(v: [T]) -> Option<view T> { if v.len() == 0 { .None } else { .Some(v[v.len() - 1]) } }
+
+@inline
+pub fn slice_get_c<T: std.Copy>(v: [T], i: u64) -> Option<T> { if i < v.len() { .Some(v[i]) } else { .None } }
+
+@inline
+pub fn slice_first_c<T: std.Copy>(v: [T]) -> Option<T> { slice_get_c(v, 0) }
+
+@inline
+pub fn slice_last_c<T: std.Copy>(v: [T]) -> Option<T> { if v.len() == 0 { .None } else { .Some(v[v.len() - 1]) } }
+
+/// A text of one's own.
+pub fn own(s: view str) -> str { s.to_owned() }
+
+@inline
+pub fn vec_pop<T>(mut v: Vec<T>) -> Option<T> { v.try_pop() }
+
+@inline
+pub fn get_span<T>(v: [T], lo: u64, hi: u64) -> Option<[T]> { if lo <= hi && hi <= v.len() { .Some(v[lo..hi]) } else { .None } }
+
+/// `s[lo..hi]`, if both are at the edge of a character.
+pub fn get_str(s: str, lo: u64, hi: u64) -> Option<view str> {
+    if lo > hi || hi > s.len() || !edge(s, lo) || !edge(s, hi) { return .None }
+    .Some(s[lo..hi])
+}
+
+@inline
+pub fn edge(s: str, i: u64) -> bool { i == s.len() || (s.byte(i) & 192) != 128 }
+
+pub fn fill<T: std.Clone>(x: T, n: u64) -> Vec<T> {
+    let v = Vec.with_capacity<T>(n)
+    for _ in 0..n { v.push(x.clone()) }
+    v
+}
+
+pub fn vec_resize<T: std.Clone>(mut v: Vec<T>, n: u64, x: T) {
+    v.truncate(n)
+    while v.len() < n { v.push(x.clone()) }
+}
+
+pub fn vec_extend_from_slice<T: std.Clone>(mut v: Vec<T>, xs: [T]) { for i in 0..xs.len() { v.push(xs[i].clone()) } }
+
+@inline
+pub fn slice_copy_from_slice<T: std.Copy>(mut v: [T], xs: [T]) { for i in 0..xs.len() { v[i] = xs[i] } }
+
+@inline
+pub fn is_space(c: u8) -> bool { c == 32 || (c >= 9 && c <= 13) }
+
+pub fn str_trim(s: str) -> view str {
+    let a: u64 = 0
+    let b = s.len()
+    while a < b && is_space(s.byte(a)) { a += 1 }
+    while b > a && is_space(s.byte(b - 1)) { b -= 1 }
+    s[a..b]
+}
+
+pub fn str_trim_start_matches(s: str, c: u32) -> view str {
+    let a: u64 = 0
+    while a < s.len() && s.byte(a).to_u32() == c { a += 1 }
+    s[a..s.len()]
+}
+
+pub fn str_rfind(s: str, c: u32) -> Option<u64> {
+    let i = s.len()
+    while i > 0 { i -= 1
+        if s.byte(i).to_u32() == c { return .Some(i) } }
+    .None
+}
+
+pub fn char_to_ascii_lowercase(c: u32) -> u32 { if c >= 65 && c <= 90 { c + 32 } else { c } }
+
+pub fn push_char(mut s: str, c: u32) { s.push_scalar(c) }
+
+pub fn string_pop(mut s: str) { let n = s.len()
+    if n > 0 { let t: view str = s[0..n - 1]
+        let u = own(t)
+        s = u } }
+
+@inline
+pub fn num_is_ascii_digit(c: u8) -> bool { c >= 48 && c <= 57 }
+
+@inline
+pub fn num_is_ascii_lowercase(c: u8) -> bool { c >= 97 && c <= 122 }
+
+pub fn num_to_le_bytes_u32(v: u32) -> [u8; 4] { [(v & 255).to_u8(), ((v >> 8) & 255).to_u8(), ((v >> 16) & 255).to_u8(), (v >> 24).to_u8()] }
+
+pub fn num_to_be_bytes(v: u32) -> [u8; 4] { [(v >> 24).to_u8(), ((v >> 16) & 255).to_u8(), ((v >> 8) & 255).to_u8(), (v & 255).to_u8()] }
+
+pub fn slice_sort_unstable(mut v: [u64]) { v.sort_unstable() }
+
+pub fn vec_dedup<T: std.Ord + std.Copy>(mut v: Vec<T>) {
+    let n: u64 = 0
+    let len = v.len()
+    for i in 0..len {
+        let a: T = sculptis.rt.copy_c(v[i])
+        let b: T = sculptis.rt.copy_c(v[if n == 0 { 0 } else { n - 1 }])
+        if n == 0 || a < b || b < a { v[n] = a
+            n += 1 }
+    }
+    while v.len() > n { let _ = v.try_pop() }
+}
+
+@inline
+pub fn copy_c<T: std.Copy>(x: T) -> T { x }
+
+/// Where `x` is in `v`, which is in increasing order.
+pub fn slice_binary_search<T: std.Ord + std.Copy>(v: [T], x: T) -> Result<u64, u64> {
+    let lo: u64 = 0
+    let hi = v.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        if v[mid] < x { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < v.len() && !(x < v[lo]) { Result<u64, u64>.Ok(lo) } else { Result<u64, u64>.Err(lo) }
+}
+
+pub fn vec_remove<T>(mut v: Vec<T>, i: u64) -> T {
+    match try v.remove(i) { .Ok(x) => x
+        .Err(_) => none<T>() }
+}
+
+pub fn vec_swap_remove<T>(mut v: Vec<T>, i: u64) -> T {
+    match try v.swap_remove(i) { .Ok(x) => x
+        .Err(_) => none<T>() }
+}
+
+pub fn vec_insert<T>(mut v: Vec<T>, i: u64, move x: T) { let done = (try v.insert(i, move x)).is_ok()
+    assert done }
+
+pub fn vec_append<T: std.Storable>(mut v: Vec<T>, mut o: Vec<T>) { v.append_move(move std.mem.take(mut o)) }
+
+@inline
+pub fn vec_retain<T>(mut v: Vec<T>, keep: (T) -> bool) { v.retain({ x => keep(x) }) }
+
+/// Lines, without their ends.
+pub fn lines(s: str) -> Vec<view str> { std.text.lines_views(s) }
+
+pub fn words(s: view str) -> Vec<view str> { std.text.words_views(s) }
+
+pub fn str_split(s: str, c: u32) -> Vec<view str> { std.text.split_views(s, std.text.from_scalar(c)) }
+
+pub fn str_from_utf8(b: [u8]) -> Result<str, str> {
+    match try std.text.from_utf8_slice(b) { .Ok(s) => Result<str, str>.Ok(s)
+        .Err(_) => Result<str, str>.Err("bad UTF-8") }
+}
+
+pub fn slice_as_flattened(v: [[u32; 3]]) -> Vec<u32> {
+    let out = Vec.with_capacity<u32>(v.len() * 3)
+    for i in 0..v.len() { out.push(v[i][0])
+        out.push(v[i][1])
+        out.push(v[i][2]) }
+    out
+}
+
+@inline
+pub fn floor4(x: simd<f64, 4>) -> simd<f64, 4> { std.simd.f64x4.from_array([x.lane(0).floor(), x.lane(1).floor(), x.lane(2).floor(), x.lane(3).floor()]) }
+
+@inline
+@overflow(wrap)
+pub fn num_checked_mul_i64(a: i64, b: i64) -> Option<i64> {
+    if a == 0 || b == 0 { return .Some(0) }
+    if a == -1 && b == std.i64.MIN || b == -1 && a == std.i64.MIN { return .None }
+    let c = a * b
+    if c / b == a { .Some(c) } else { .None }
+}
+
+@inline
+@overflow(wrap)
+pub fn num_saturating_add_u64(a: u64, b: u64) -> u64 { let c = a + b
+    if c < a { std.u64.MAX } else { c } }
+
+pub fn num_to_le_bytes_u16(v: u16) -> [u8; 2] { [(v & 255).to_u8(), (v >> 8).to_u8()] }
+
+/// The bytes of a text.
+@inline
+pub fn bytes_of(s: str) -> [u8] { let b: [u8] = s
+    b }
+
+/// A whole text as a view.
+@inline
+pub fn vw(s: str) -> view str { s[0..s.len()] }
+
+pub fn copy_of<T: std.Clone>(x: T) -> T { x.clone() }
+
+/// A big thing in a list of one.
+pub fn boxed<T>(move x: T) -> Vec<T> { let v = Vec.with_capacity<T>(1)
+    v.push(move x)
+    v }
+
+pub fn slice_contains<T: std.Ord + std.Copy>(v: [T], x: T) -> bool {
+    for i in 0..v.len() { if !(v[i] < x) && !(x < v[i]) { return true } }
+    false
+}
+
+/// Where x stands in v, or v.len().
+pub fn slot<T: std.Ord + std.Copy>(v: [T], x: T) -> u64 {
+    for i in 0..v.len() { if !(v[i] < x) && !(x < v[i]) { return i } }
+    v.len()
+}

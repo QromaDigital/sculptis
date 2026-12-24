@@ -1,0 +1,19 @@
+namespace sculptis.render
+
+/// Runs f on every band of `n` rows of 0..h, given its first, and returns the rows in order. Each thread takes the
+/// next band not yet started, so a slow one holds up no one.
+/// shortcut: threads= is one or all; a number between needs a pool of that size.
+pub fn par_rows(h: u64, n: u64, threads: u64, f: |u64| -> Vec<Vec<f32>> from {}) -> Vec<Vec<f32>> needs { sculptis.host.Sys, std.tasks.Tasks } {
+    let at: Vec<u64> = []
+    let y: u64 = 0
+    while y < h {
+        at.push(y)
+        y += n
+    }
+    let bands: Vec<Vec<Vec<f32>>> = std.tasks.par_map_dynamic(at, if threads < 2 { h + 1 } else { 1 }, f)
+    let out: Vec<Vec<f32>> = Vec.with_capacity(h)
+    for i in 0..bands.len() {
+        for j in 0..bands[i].len() { if out.len() < h { out.push(std.mem.take(mut bands[i][j])) } }
+    }
+    out
+}

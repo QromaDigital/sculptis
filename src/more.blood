@@ -1,0 +1,11 @@
+namespace sculptis.lang
+
+/// The items of a list, or none.
+pub fn items(v: sculptis.lang.Value, none: Vec<sculptis.lang.Value>) -> [sculptis.lang.Value] { match v { .List(xs) => xs[..]
+    _ => none[0..0] } }
+
+/// Gives up the notes that a call kept.
+pub fn Args.done(move a: sculptis.lang.Args) { match a { sculptis.lang.Args { pos, kw, fname, asked, used, npos, twice, bad } => {
+    sculptis.note.Note.free(move asked)
+    sculptis.note.Note.free(move twice)
+    sculptis.note.Note.free(move bad) } } }

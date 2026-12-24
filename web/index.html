@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sculptis</title>
+<style>
+:root { color-scheme: light dark; --paper: light-dark(#f6f5f2, #191a1c); --panel: light-dark(#fff, #222326); --ink: light-dark(#1d1e20, #e8e6e1); --soft: light-dark(#63656a, #a2a4a9); --line: light-dark(#d9d7d1, #37393d); --mark: light-dark(#a8321f, #e8775f); }
+* { box-sizing: border-box; }
+body { margin: 0; height: 100dvh; display: grid; grid-template: auto 1fr / minmax(0, 5fr) minmax(0, 6fr); background: var(--paper); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; }
+header { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+h1 { font-size: 17px; font-weight: 650; margin: 0 auto 0 0; }
+button, select { font: inherit; min-height: 36px; padding: 0 14px; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+button.run { background: var(--mark); border-color: var(--mark); color: light-dark(#fff, #191a1c); font-weight: 600; }
+button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 2px solid var(--mark); outline-offset: 2px; }
+textarea { width: 100%; height: 100%; resize: none; border: 0; border-right: 1px solid var(--line); padding: 16px; background: var(--panel); color: inherit; font: 14px/1.6 ui-monospace, Consolas, monospace; tab-size: 2; }
+textarea:focus-visible { outline-offset: -2px; }
+main { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
+.view { display: grid; place-items: center; min-height: 0; padding: 16px; }
+img { width: 100%; height: 100%; object-fit: contain; }
+img:not([src]) { visibility: hidden; }
+pre { margin: 0; padding: 12px 16px; max-height: 30dvh; overflow: auto; border-top: 1px solid var(--line); color: var(--soft); font: 13px/1.6 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+pre.wrong { color: var(--mark); }
+@media (max-width: 760px) { body { height: auto; min-height: 100dvh; grid-template: auto 42dvh auto / minmax(0, 1fr); } textarea { border-right: 0; border-bottom: 1px solid var(--line); } .view { height: 45dvh; } pre { max-height: none; } }
+</style>
+<header>
+  <h1>Sculptis</h1>
+  <label><span hidden>File type</span><select id="format" aria-label="File type"><option>glb<option>step<option>3mf<option>stl<option>obj<option>usdz<option>svg</select></label>
+  <button id="save">Download</button>
+  <button id="run" class="run" title="Ctrl+Enter">Run</button>
+</header>
+<textarea id="code" spellcheck="false" autocapitalize="off" aria-label="Script">units("mm")
+plate = box(60, 40, 6, z0=0)
+  | bevel(vertical, 5, segs=8)
+  | cut(cyl(2.5, 20), at=[(x, y, 0) for x in (-24, 24) for y in (-14, 14)])
+  | add(cyl(12, 14, z0=5, segs=64))
+  | cut(cyl(7, 60, segs=64))
+  | bevel(top_rim, 0.8, segs=3)
+  | mat("brushed_steel")
+</textarea>
+<main>
+  <div class="view"><img id="picture" alt="Picture of the model"></div>
+  <pre id="report" role="status">Loading</pre>
+</main>
+<script type="module">
+const $ = (id) => document.getElementById(id), text = new TextDecoder();
+const worker = new Worker(new URL('./worker.mjs', import.meta.url), { type: 'module' });
+const waiting = new Map(); let next = 0;
+worker.onmessage = ({ data }) => { waiting.get(data.id)(data); waiting.delete(data.id); };
+worker.onerror = () => { say('The engine could not be loaded. Serve this folder over HTTP: browsers do not load it from a file.', true); };
+const ask = (options) => new Promise((done) => { waiting.set(++next, done); worker.postMessage({ id: next, options }); });
+const say = (s, wrong) => { $('report').textContent = s; $('report').className = wrong ? 'wrong' : ''; };
+const busy = (on) => { $('run').disabled = $('save').disabled = on; };
+const fault = (r) => JSON.parse(text.decode(r.bytes)).error;
+async function run() {
+  busy(true);
+  const code = $('code').value, report = await ask({ code, format: 'text' });
+  say(report.ok ? text.decode(report.bytes).trim() : fault(report), !report.ok);
+  if (report.ok) { const r = await ask({ code, format: 'png', draft: true, size: [640, 480] }); if (r.ok) { URL.revokeObjectURL($('picture').src); $('picture').src = URL.createObjectURL(new Blob([r.bytes], { type: 'image/png' })); } else say(fault(r), true); }
+  busy(false);
+}
+async function save() {
+  busy(true);
+  const format = $('format').value, r = await ask({ code: $('code').value, format });
+  if (r.ok) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([r.bytes])); a.download = `model.${format}`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); } else say(fault(r), true);
+  busy(false);
+}
+$('run').onclick = run; $('save').onclick = save;
+$('code').onkeydown = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !$('run').disabled) run(); };
+run();
+</script>
+</html>

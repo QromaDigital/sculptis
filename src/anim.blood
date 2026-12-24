@@ -1,0 +1,413 @@
+namespace sculptis.anim
+
+@overflow(wrap)
+pub fn shape(name: str, x: f64) -> Option<f64> {
+let x_2: f64 = sculptis.math.clamp(x, 0.0f64, 1.0f64);
+let y: f64 = (1.0f64 - x_2);
+Option<f64>.Some(match name {
+"smooth" => ((x_2 * x_2) * (3.0f64 - (x_2 * 2.0f64)))
+"linear" => x_2
+"hold" => (x_2).floor()
+"in" => (x_2 * x_2)
+"out" => (1.0f64 - (y * y))
+"spring" => (1.0f64 - (((y * y) * y) * sculptis.elementary.trig_of_cos((x_2 * 14.0f64))))
+"bounce" => {
+let b: f64 = 1.0f64;
+{
+let a_2 = [(0.0f64, 0.0f64), (1.5f64, 0.75f64), (2.25f64, 0.9375f64), (2.625f64, 0.984375f64)];
+for i_1 in 0u64..a_2.len() {
+let c: f64 = a_2[i_1].0;
+let h: f64 = a_2[i_1].1;
+let d: f64 = ((x_2 * 2.75f64) - c);
+b = sculptis.rt.min(b, ((d * d) + h));
+}
+};
+b
+}
+_ => { return Option<f64>.None }
+})
+}
+
+@overflow(wrap)
+pub fn placed(f: (sculptis.rig.Quat, sculptis.math.V3), p: sculptis.math.V3) -> sculptis.math.V3 {
+sculptis.math.V3.add(sculptis.rig.Quat.turn(f.0, p), f.1)
+}
+
+pub struct Path {
+    pub p: Vec<(sculptis.math.V3, f64)>
+    pub len: f64
+    pub closed: bool
+}
+
+@overflow(wrap)
+pub fn wrapped(a: f64) -> f64 {
+(a - (sculptis.rt.round((a / 360.0f64)) * 360.0f64))
+}
+
+pub const NAMES: [str; 9] = ["walk", "run", "idle", "flap", "glide", "jump", "turn", "wave", "attack"]
+
+pub const LIVES: [f64; 9] = [1.1f64, 0.7f64, 4.0f64, 0.5f64, 2.0f64, 1.3f64, 1.0f64, 2.0f64, 1.0f64]
+
+pub const FARS: [f64; 9] = [1.25f64, 2.4f64, 0.0f64, 2.5f64, 5.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64]
+
+pub const ONCE: u64 = 5u64
+
+@overflow(wrap)
+pub fn kind_of(w: str) -> Option<u64> {
+{
+let r_1: Option<u64> = .None;
+let r_1_n: u64 = 0;
+for i_2 in 0u64..sculptis.anim.NAMES.len() {
+if {
+let m: view str = sculptis.anim.NAMES[i_2];
+w.starts_with(m)
+} { r_1 = .Some(r_1_n)
+break }
+r_1_n += 1
+}
+r_1
+}
+}
+
+@overflow(wrap)
+pub fn moved(mut r: sculptis.rig.Rig, f: (sculptis.rig.Quat, sculptis.math.V3)) {
+for i_1 in 0u64..r.bones.len() {
+if (r.bones[i_1].up == sculptis.rig.ROOT) {
+r.bones[i_1].mv = sculptis.math.V3.sub(sculptis.anim.placed(f, sculptis.math.V3.add(r.bones[i_1].head, r.bones[i_1].mv)), r.bones[i_1].head);
+r.bones[i_1].q = sculptis.rig.Quat.mul(f.0, r.bones[i_1].q);
+}
+};
+let _ = sculptis.rig.Rig.settle(mut r);
+}
+
+@overflow(wrap)
+pub fn stand(mut r: sculptis.rig.Rig, k: u64, four: bool, p_1: [f64; 3], size: f64, f: (sculptis.rig.Quat, sculptis.math.V3)) {
+let up: f64 = p_1[0];
+let tip: f64 = p_1[1];
+let yaw: f64 = p_1[2];
+let zero: f64 = 0.0f64;
+let .Some(i) = sculptis.rig.Rig.find(r, ["foot_l", "foot_r", "hand_l", "hand_r"][(k % 4u64)], false) else {
+return
+}
+let b: sculptis.rig.Bone = sculptis.rig.Rig.get(r, i);
+let back: f64 = if (tip < zero) {
+((b.tail.y - b.head.y) * 0.4f64)
+} else {
+(b.head.y - b.tail.y)
+};
+let s: f64 = sculptis.elementary.trig_of_sin(sculptis.math.deg(tip));
+let c: f64 = sculptis.elementary.trig_of_cos(sculptis.math.deg(tip));
+let to: sculptis.math.V3 = sculptis.math.v3(b.head.x, (((b.head.y + (back * c)) - (b.head.z * s)) - back), (((back * s) + (b.head.z * c)) + (up * size)));
+let q: sculptis.rig.Quat = sculptis.rig.Quat.mul(f.0, sculptis.rig.Quat.euler(sculptis.math.v3(zero, zero, yaw)));
+let d: sculptis.math.V3 = sculptis.rig.Quat.turn(q, sculptis.math.vf(0.0f64, (-1.0f64), 0.0f64));
+let pole: sculptis.math.V3 = if four {
+sculptis.math.V3.splat(sculptis.rt.INF)
+} else {
+sculptis.rig.Quat.turn(q, sculptis.math.v3(((b.head.x * 0.9f64) / size), (-1.0f64), zero))
+};
+let _ = sculptis.rig.Rig.reach(mut r, i, [sculptis.math.V3.add(sculptis.rig.Quat.turn(q, to), f.1), pole, sculptis.math.v3(tip, zero, ((sculptis.elementary.arc_of_atan2(d.x, (-d.y)) * 180.0f64) / sculptis.math.PI))]);
+if sculptis.rig.Rig.find(r, ["toes_l", "toes_r", "", ""][(k % 4u64)], false) is .Some(i_2) {
+let at_2: u64 = i_2;
+r.bones[at_2].q = sculptis.rig.Quat.mul(r.bones[at_2].q, sculptis.rig.Quat.euler(sculptis.math.v3((sculptis.math.fmax(tip, zero) * if (up > zero) {
+(-0.5f64)
+} else {
+(-1.0f64)
+}), zero, zero)));
+};
+let _ = sculptis.rig.Rig.settle(mut r);
+}
+
+@derive(Copy)
+pub struct Spring {
+    pub hz: f64
+    pub damp: f64
+    pub sag: sculptis.math.V3
+    pub radius: f64
+    pub bend: f64
+    pub slide: bool
+}
+
+@derive(Copy)
+pub struct Tip {
+    pub does: u64
+    pub was: sculptis.math.V3
+    pub off: sculptis.math.V3
+    pub v: sculptis.math.V3
+    pub pace: sculptis.math.V3
+}
+
+pub struct Swing {
+    pub line: u64
+    pub clip: u64
+    pub step: u64
+    pub b: Vec<sculptis.anim.Tip>
+}
+
+@derive(Copy, Eq)
+pub struct Moved {
+    pub q: sculptis.rig.Quat
+    pub s: sculptis.math.V3
+    pub by: sculptis.math.V3
+}
+
+@overflow(wrap)
+pub fn farthest(rest: Vec<sculptis.math.V3>, a: sculptis.math.V3, k: u64, e: sculptis.math.V3) -> (u64, f64) {
+let most: (u64, f64) = (0u64, 0.0f64);
+for i_1 in 0u64..rest.len() {
+let i: u64 = i_1;
+let p: sculptis.math.V3 = rest[i_1];
+let d: sculptis.math.V3 = sculptis.math.V3.sub(p, a);
+let w: f64 = if (k == 0u64) {
+sculptis.math.V3.len(d)
+} else if (k == 1u64) {
+sculptis.math.V3.len(sculptis.math.V3.cross(d, e))
+} else {
+(sculptis.math.V3.dot(d, e)).abs()
+};
+if (w > (most.1 * 1.000001f64)) {
+most = (i, w);
+}
+};
+most
+}
+
+@overflow(wrap)
+pub fn mixed(f: [sculptis.math.V3; 3], x: f64, y: f64, z: f64) -> sculptis.math.V3 {
+sculptis.math.V3.add(sculptis.math.V3.add(sculptis.math.V3.mul(f[0u64], x), sculptis.math.V3.mul(f[1u64], y)), sculptis.math.V3.mul(f[2u64], z))
+}
+
+@overflow(wrap)
+pub fn motion(rest: Vec<sculptis.math.V3>, now: Vec<sculptis.math.V3>) -> Option<sculptis.anim.Moved> {
+let a: sculptis.math.V3 = sculptis.rt.slice_first_c(rest[..])?;
+let fa: sculptis.math.V3 = sculptis.rt.slice_first_c(now[..])?;
+if (rest.len() != now.len()) {
+return Option<sculptis.anim.Moved>.None;
+};
+let t_1 = sculptis.anim.farthest(rest, a, 0u64, a);
+let i: u64 = t_1.0;
+let size: f64 = t_1.1;
+let c: sculptis.math.V3 = sculptis.math.V3.sub(rest[i], a);
+let t_2 = sculptis.anim.farthest(rest, a, 1u64, sculptis.math.V3.norm(c));
+let j: u64 = t_2.0;
+let far: f64 = t_2.1;
+let e1: sculptis.math.V3 = sculptis.math.V3.sub(rest[j], a);
+let normal: sculptis.math.V3 = sculptis.math.V3.cross(c, e1);
+let t_3 = sculptis.anim.farthest(rest, a, 2u64, sculptis.math.V3.norm(normal));
+let k: u64 = t_3.0;
+let deep: f64 = t_3.1;
+let f0: sculptis.math.V3 = sculptis.math.V3.sub(now[i], fa);
+let f1: sculptis.math.V3 = sculptis.math.V3.sub(now[j], fa);
+let f2: sculptis.math.V3 = sculptis.math.V3.sub(now[k], fa);
+let e2: sculptis.math.V3 = sculptis.math.V3.sub(rest[k], a);
+if (!(far > (size * 1e-6f64))) {
+return Option<sculptis.anim.Moved>.None;
+};
+if (!(deep > (size * 1e-6f64))) {
+e2 = normal;
+f2 = sculptis.math.V3.mul(sculptis.math.V3.cross(f0, f1), (size / sculptis.math.V3.len(f0)));
+};
+let vol: f64 = (1.0f64 / sculptis.math.V3.dot(e2, normal));
+let g0: sculptis.math.V3 = sculptis.math.V3.mul(sculptis.math.V3.cross(e1, e2), vol);
+let g1: sculptis.math.V3 = sculptis.math.V3.mul(sculptis.math.V3.cross(e2, c), vol);
+let g2: sculptis.math.V3 = sculptis.math.V3.mul(normal, vol);
+let f: [sculptis.math.V3; 3] = [f0, f1, f2];
+let x: sculptis.math.V3 = sculptis.anim.mixed(f, g0.x, g1.x, g2.x);
+let y: sculptis.math.V3 = sculptis.anim.mixed(f, g0.y, g1.y, g2.y);
+let z: sculptis.math.V3 = sculptis.anim.mixed(f, g0.z, g1.z, g2.z);
+let s: sculptis.math.V3 = sculptis.math.v3(sculptis.math.V3.len(x), sculptis.math.V3.len(y), sculptis.math.V3.len(z));
+if (sculptis.math.V3.dot(sculptis.math.V3.cross(x, y), z) < 0.0f64) {
+s.z = (-s.z);
+};
+let t_4 = sculptis.export.quat_of(sculptis.math.V3.mul(x, (1.0f64 / s.x)), sculptis.math.V3.mul(y, (1.0f64 / s.y)), sculptis.math.V3.mul(z, (1.0f64 / s.z)));
+let i_2: f64 = t_4[0];
+let j_2: f64 = t_4[1];
+let k_2: f64 = t_4[2];
+let w: f64 = t_4[3];
+let q: sculptis.rig.Quat = sculptis.rig.Quat { w: w, v: sculptis.math.v3(i_2, j_2, k_2) };
+let m: sculptis.anim.Moved = sculptis.anim.Moved { q: q, s: s, by: sculptis.math.V3.sub(fa, sculptis.rig.Quat.turn(q, sculptis.math.V3.hadamard(a, s))) };
+{
+let z_6: u64 = 0;
+for i_5 in 0u64..rest.len() {
+if z_6 >= now.len() { break }
+let q_7 = z_6;
+z_6 += 1;
+let p: sculptis.math.V3 = rest[i_5];
+let o: sculptis.math.V3 = now[q_7];
+if (!(sculptis.math.V3.len(sculptis.math.V3.sub(sculptis.anim.Moved.of(m, p), o)) <= (sculptis.math.V3.len(f0) * 1e-5f64))) {
+return Option<sculptis.anim.Moved>.None;
+}
+}
+};
+Option<sculptis.anim.Moved>.Some(m)
+}
+
+@overflow(wrap)
+pub fn Path.new(points: Vec<sculptis.math.V3>) -> Option<sculptis.anim.Path> {
+if points.is_empty() {
+return Option<sculptis.anim.Path>.Some(sculptis.anim.Path { p: Vec.new<(sculptis.math.V3, f64)>(), len: 0.0f64, closed: false });
+};
+let c: Vec<sculptis.math.V3> = sculptis.rt.copy_of(points);
+let closed: bool = ((c.len() > 3u64) && (sculptis.math.V3.len(sculptis.math.V3.sub(c[0u64], c[(c.len() - 1u64)])) < 1e-6f64));
+if closed {
+let _ = sculptis.rt.vec_pop(mut c);
+};
+let c_2: Vec<sculptis.math.V3> = sculptis.mesh.spline(c, 16u64, closed);
+if closed {
+c_2.push(points[0u64]);
+};
+let p: Vec<(sculptis.math.V3, f64)> = Vec.new<(sculptis.math.V3, f64)>();
+let len: f64 = 0.0f64;
+for i_1 in 0u64..c_2.len() {
+let q: sculptis.math.V3 = c_2[i_1];
+let d: f64 = (match sculptis.rt.slice_last_c(p[..]) {
+.Some(o_2) => {
+let l: (sculptis.math.V3, f64) = o_2;
+sculptis.math.V3.len(sculptis.math.V3.sub(q, l.0))
+}
+.None => 1.0f64
+});
+if (d > 0.0f64) {
+len = if p.is_empty() {
+0.0f64
+} else {
+(len + d)
+};
+p.push((q, len));
+}
+};
+if (p.len() > 1u64) && (len).is_finite() {
+Option<sculptis.anim.Path>.Some(sculptis.anim.Path { p: p, len: len, closed: closed })
+} else {
+Option<sculptis.anim.Path>.None
+}
+}
+
+@overflow(wrap)
+pub fn Path.point(this: sculptis.anim.Path, d: f64) -> sculptis.math.V3 {
+let d_2: f64 = if this.closed {
+(d - (((d / this.len)).floor() * this.len))
+} else {
+d
+};
+let lo: u64 = 0u64;
+let hi: u64 = (this.p.len() - 1u64);
+while ((hi - lo) > 1u64) {
+let mid: u64 = ((lo + hi) / 2u64);
+if (this.p[mid].1 <= d_2) {
+lo = mid
+} else {
+hi = mid
+}
+};
+let p: sculptis.math.V3 = this.p[lo].0;
+let a: f64 = this.p[lo].1;
+let q: sculptis.math.V3 = this.p[hi].0;
+let b: f64 = this.p[hi].1;
+sculptis.math.V3.lerp(p, q, ((d_2 - a) / (b - a)))
+}
+
+@overflow(wrap)
+pub fn Path.heading(this: sculptis.anim.Path, d: f64) -> (f64, f64) {
+let h: f64 = (this.len * 0.005f64);
+let v: sculptis.math.V3 = sculptis.math.V3.norm(sculptis.math.V3.sub(sculptis.anim.Path.point(this, (d + h)), sculptis.anim.Path.point(this, (d - h))));
+(((sculptis.elementary.arc_of_asin(sculptis.math.clamp(v.z, (-1.0f64), 1.0f64)) * 180.0f64) / sculptis.math.PI), ((sculptis.elementary.arc_of_atan2(v.x, (-v.y)) * 180.0f64) / sculptis.math.PI))
+}
+
+@overflow(wrap)
+pub fn Path.place(this: sculptis.anim.Path, d: f64, bank: f64, level: bool) -> (sculptis.rig.Quat, sculptis.math.V3) {
+if this.p.is_empty() {
+return (sculptis.rig.Quat.one(), sculptis.math.v3(0.0f64, (-d), 0.0f64));
+};
+let t_1 = sculptis.anim.Path.heading(this, d);
+let up: f64 = t_1.0;
+let turn: f64 = t_1.1;
+let h: f64 = (this.len * 0.02f64);
+let bend: f64 = (((sculptis.anim.wrapped((sculptis.anim.Path.heading(this, (d + h)).1 - sculptis.anim.Path.heading(this, (d - h)).1)) * sculptis.math.PI) / 180.0f64) / (h * 2.0f64));
+let lean: f64 = ((sculptis.elementary.arc_of_atan((((bank * bank) * bend) / 9.81f64)) * 180.0f64) / sculptis.math.PI);
+let q: sculptis.rig.Quat = sculptis.rig.Quat.mul(sculptis.rig.Quat.euler(sculptis.math.v3(if level {
+0.0f64
+} else {
+(-up)
+}, 0.0f64, turn)), sculptis.rig.Quat.euler(sculptis.math.v3(0.0f64, lean, 0.0f64)));
+(q, sculptis.anim.Path.point(this, d))
+}
+
+@overflow(wrap)
+pub fn Spring.swing(this: sculptis.anim.Spring, mut r: sculptis.rig.Rig, mut s: sculptis.anim.Swing, h: f64, jump: bool, last: bool) {
+let w: f64 = ((this.hz * 2.0f64) * sculptis.math.PI);
+let a: f64 = (this.damp * w);
+let wd: f64 = (w * ((1.0f64 - (this.damp * this.damp))).sqrt());
+let e: f64 = sculptis.elementary.exp_of_exp(((-a) * h));
+let c: f64 = sculptis.elementary.trig_of_cos((wd * h));
+let n: f64 = sculptis.elementary.trig_of_sin((wd * h));
+for i_1 in 0u64..r.bones.len() {
+let i: u64 = i_1;
+let tip: sculptis.anim.Tip = s.b[i];
+let up: u64 = sculptis.rig.Rig.get(r, i).up;
+if (tip.does != 1u64) {
+if ((up == sculptis.rig.ROOT) || (s.b[up].does != 1u64)) {
+continue;
+};
+s.b[i].does = 1u64;
+tip.does = 1u64;
+};
+let head: sculptis.math.V3 = sculptis.rig.Rig.posed(r, i, 0.0f64);
+let to: sculptis.math.V3 = sculptis.rig.Rig.posed(r, i, 1.0f64);
+if (s.step > 0u64) && (!jump) && (h > 0.0f64) {
+tip.pace = sculptis.math.V3.mul(sculptis.math.V3.sub(to, tip.was), (1.0f64 / h));
+};
+let v: sculptis.math.V3 = if (s.step == 1u64) {
+sculptis.math.V3.zero()
+} else {
+sculptis.math.V3.sub(tip.v, tip.pace)
+};
+let y: sculptis.math.V3 = sculptis.math.V3.sub(tip.off, this.sag);
+let q: sculptis.math.V3 = sculptis.math.V3.mul(sculptis.math.V3.add(v, sculptis.math.V3.mul(y, a)), (1.0f64 / wd));
+let y1: sculptis.math.V3 = sculptis.math.V3.mul(sculptis.math.V3.add(sculptis.math.V3.mul(y, c), sculptis.math.V3.mul(q, n)), e);
+tip.v = sculptis.math.V3.add(sculptis.math.V3.sub(sculptis.math.V3.mul(sculptis.math.V3.sub(sculptis.math.V3.mul(q, c), sculptis.math.V3.mul(y, n)), (e * wd)), sculptis.math.V3.mul(y1, a)), tip.pace);
+let x: sculptis.math.V3 = sculptis.math.V3.add(sculptis.math.V3.add(to, y1), this.sag);
+for i_2 in 0u64..s.b.len() {
+let o: u64 = i_2;
+let b: sculptis.anim.Tip = s.b[i_2];
+if (b.does == 2u64) {
+let p: sculptis.math.V3 = sculptis.rig.Rig.posed(r, o, 0.0f64);
+let l: sculptis.math.V3 = sculptis.math.V3.sub(sculptis.rig.Rig.posed(r, o, 1.0f64), p);
+let near: sculptis.math.V3 = sculptis.math.V3.add(p, sculptis.math.V3.mul(l, sculptis.math.clamp((sculptis.math.V3.dot(sculptis.math.V3.sub(x, p), l) / sculptis.math.V3.len2(l)), 0.0f64, 1.0f64)));
+let d: sculptis.math.V3 = sculptis.math.V3.sub(x, near);
+if (sculptis.math.V3.len(d) < this.radius) {
+x = sculptis.math.V3.add(near, sculptis.math.V3.mul(sculptis.math.V3.norm(d), this.radius));
+}
+}
+};
+if (!this.slide) {
+x = sculptis.math.V3.add(head, sculptis.math.V3.mul(sculptis.math.V3.norm(sculptis.math.V3.sub(x, head)), sculptis.math.V3.len(sculptis.math.V3.sub(to, head))));
+};
+tip.was = to;
+tip.off = sculptis.math.V3.sub(x, to);
+if (!last) {
+s.b[i] = tip;
+};
+if (!this.slide) {
+let n_2: sculptis.math.V3 = sculptis.math.V3.norm(sculptis.math.V3.sub(to, head));
+let d_2: sculptis.math.V3 = sculptis.math.V3.norm(sculptis.math.V3.sub(x, head));
+let side: sculptis.math.V3 = sculptis.math.V3.sub(d_2, sculptis.math.V3.mul(n_2, sculptis.math.V3.dot(d_2, n_2)));
+let f: f64 = sculptis.elementary.arc_of_atan2(sculptis.math.V3.len(side), sculptis.math.V3.dot(d_2, n_2));
+let f1: f64 = (f / ((1.0f64 + ((f / this.bend) * (f / this.bend)))).sqrt());
+x = sculptis.math.V3.add(head, sculptis.math.V3.mul(sculptis.math.V3.add(sculptis.math.V3.mul(n_2, sculptis.elementary.trig_of_cos(f1)), sculptis.math.V3.mul(sculptis.math.V3.norm(side), sculptis.elementary.trig_of_sin(f1))), sculptis.math.V3.len(sculptis.math.V3.sub(to, head))));
+};
+sculptis.rig.Rig.aim(mut r, i, x, this.slide);
+let _ = sculptis.rig.Rig.settle(mut r);
+};
+s.step = (s.step + (if (!last) { 1u64 } else { 0u64 }));
+}
+
+@overflow(wrap)
+pub fn Moved.same(this: sculptis.anim.Moved, o: sculptis.anim.Moved) -> bool {
+(this == o)
+}
+
+@overflow(wrap)
+pub fn Moved.of(this: sculptis.anim.Moved, p: sculptis.math.V3) -> sculptis.math.V3 {
+sculptis.math.V3.add(sculptis.rig.Quat.turn(this.q, sculptis.math.V3.hadamard(p, this.s)), this.by)
+}
+
