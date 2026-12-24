@@ -97,3 +97,12 @@ t 'a=bevel_gear(20,1)' '"watertight":true'
 t 'a=conform([(-1,-1),(1,-1),(1,1),(-1,1)],box(4,4,2),t=0.5)' '"volume":2,'
 t 'a=box(10,10,2)|bevel(all,1,shape=0.25)' '"watertight":true'
 t 'a=box(1,1,1)|intent("seated")|decal_anchor("logo",size=(0.5,0.5))' '"ok":true'
+# Cuts in a row are taken off together, unless something looks at the part in between.
+c='box(1,1,3,at='; three="p=box(10,10,1)|cut(box(1,1,3))|cut(${c}(3,0,0)))"
+t "$three\np=p|cut(${c}(-3,0,0)))" '"watertight":true,"genus":3,"volume":97,'
+t "$three\nassert volume(p)==98\np=p|cut(${c}(-3,0,0)))" '"genus":3,"volume":97,'
+t "$three\np=p|cut(box(volume(p)/98,1,3,at=(-3,0,0)))" '"genus":3,"volume":97,'
+t "$three\np=p|cut(${c}(3.5,0,0)))" '"genus":2,"volume":97.5,'
+t "$three\nq=p|cut(${c}(-3,0,0)))\nassert volume(p)==98\nassert volume(q)==97" '"ok":true'
+t "p=box(1,1,1)|cut(${c}(5,0,0)))|cut(box(0.5,0.5,3))" 'line 1: cut misses the part'
+t "p=box(20,10,1)|cut(cyl(1,3),at=[(2*i,0,0) for i in range(4)])" '"watertight":true'

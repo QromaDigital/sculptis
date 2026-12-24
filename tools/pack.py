@@ -1,6 +1,7 @@
-"""pack.py IN OUT: the program with its code compressed. tools/unpack.c, which is inside the program, unpacks it at the start."""
-import lzma, struct, sys
-PARTS = 12  # at most the 16 of unpack.c
+"""pack.py IN OUT MAP: the program with its code compressed. tools/unpack.c, which is inside the program, unpacks it.
+MAP is the linker's map; order.txt beside it lists the functions that ordinary runs use, and those are unpacked first."""
+import lzma, re, struct, sys, zlib
+HOT, REST = 10, 5  # parts, together at most the 64 of unpack.c
 p = bytearray(open(sys.argv[1], 'rb').read())
 get = lambda f, o: struct.unpack_from('<' + f, p, o)
 pe, = get('I', 60); count, = get('H', pe + 6); opt = pe + 24; table = opt + get('H', pe + 20)[0]
@@ -15,7 +16,21 @@ while o < n:
     page, step = struct.unpack_from('<II', rel, o)
     for e in struct.unpack_from(f'<{(step - 8) // 2}H', rel, o + 8): assert not (e >> 12 and lo <= page + (e & 4095) < hi), 'code needs moving'
     o += step
-step = up(size // PARTS + 1, 16); cuts = [(i, min(i + step, size)) for i in range(0, size, step)]
+often = set(open(sys.argv[3].replace('map.txt', 'order.txt')).read().split() + open('tools/hot.txt').read().split()); start = get('Q', opt + 24)[0] + lo; PAGE = 4096
+found = sorted((int(m[2], 16) - start, m[1], m[3]) for m in re.finditer(r'^ 0001:[0-9a-f]{8} +(\S+) +([0-9a-f]{16}) +(\S+)', open(sys.argv[3], errors='replace').read(), re.M))
+hot = [False] * (up(size, PAGE) // PAGE)
+for (a, name, where_from), b in zip(found, [f[0] for f in found[1:]] + [size]):
+    if where_from == 'start.o' or name in often:
+        for k in range(a // PAGE, max(a, b - 1) // PAGE + 1): hot[k] = True
+def split(want, n):
+    step = hot.count(want) // n + 1; out = []
+    for k, h in enumerate(hot):
+        if h != want: continue
+        if out and out[-1][1] == k and k - out[-1][0] < step: out[-1][1] = k + 1
+        else: out.append([k, k + 1])
+    return [(a * PAGE, min(b * PAGE, size)) for a, b in out]
+cuts = split(True, HOT); hots = len(cuts); cuts += split(False, REST); assert len(cuts) <= 64
+print(f'{sum(hot) * PAGE} of {size} bytes of code unpacked at the start, in {hots} of {len(cuts)} parts')
 for a, b in cuts:
     i = a
     while i + 6 <= b:
@@ -26,12 +41,27 @@ for a, b in cuts:
         elif size - k <= far < size: v = (far - size) & 0xffffffff
         struct.pack_into('>I', code, k, v); i = k + 4
 kind = [{'id': lzma.FILTER_LZMA1, 'preset': 9 | lzma.PRESET_EXTREME, 'lc': 3, 'lp': 0, 'pb': 0, 'nice_len': 273}]
-packed = [lzma.compress(bytes(code[a:b]), lzma.FORMAT_RAW, filters=kind) for a, b in cuts]
-blob = b''.join(struct.pack('<II', len(c), b - a) for c, (a, b) in zip(packed, cuts)) + b''.join(packed)
+# So are the constants, up to the page with the tables that Windows reads. What Windows would move there is left to unpack.c.
+consts = named['.rdata']; tables = min(get('I', opt + 112 + 8 * i)[0] for i in (1, 9, 12)) & -PAGE; moves = []; o = 0
+assert consts[2] < tables < consts[2] + consts[1]
+rel = bytearray(data['.reloc'])
+while o < n:
+    page, step = struct.unpack_from('<II', rel, o)
+    for k in range(o + 8, o + step, 2):
+        e, = struct.unpack_from('<H', rel, k)
+        if e >> 12 and consts[2] <= page + (e & 4095) < tables: assert e >> 12 == 10; moves.append(page + (e & 4095)); struct.pack_into('<H', rel, k, 0)
+    o += step
+data['.reloc'] = bytes(rel); fixed = data['.rdata'][:tables - consts[2]]
+def deflate(b): c = zlib.compressobj(9, zlib.DEFLATED, -15, 9); r = c.compress(b) + c.flush(); return r
+packed = [deflate(bytes(code[a:b])) if i < hots else lzma.compress(bytes(code[a:b]), lzma.FORMAT_RAW, filters=kind) for i, (a, b) in enumerate(cuts)]
+packed.append(deflate(fixed)); cuts.append((consts[2] - text[2], tables - text[2]))
+blob = b''.join(struct.pack('<III', len(c), a, b - a) for c, (a, b) in zip(packed, cuts)) + struct.pack(f'<{len(moves) + 1}I', len(moves), *moves) + b''.join(packed)
 # The packed code goes in a section of its own at the end; .text keeps its place but nothing of it is in the file.
 last = max(s[2] + s[1] for s in secs); new = up(last, salign)
-where = bytearray(data['.where']); struct.pack_into('<4I', where, 0, text[2], size, new, len(cuts)); data['.where'] = bytes(where)
-data['.text'] = b''; data['.packed'] = blob + bytes(up(len(blob), falign) - len(blob))
+where = bytearray(data['.where']); struct.pack_into('<5I', where, 0, text[2], size, new, len(cuts) - 1, hots); data['.where'] = bytes(where)
+data['.text'] = b''; data['.rdata'] = data['.rdata'][len(fixed):]
+k = secs.index(consts); secs[k:k + 1] = [['.const', len(fixed), consts[2], 0, 0, consts[5]], ['.rdata', consts[1] - len(fixed), tables, 0, 0, consts[5]]]; data['.const'] = b''
+data['.packed'] = blob + bytes(up(len(blob), falign) - len(blob))
 secs.append(['.packed', len(blob), new, 0, 0, bytes(12) + struct.pack('<I', 0x40000040)])
 heads = get('I', opt + 60)[0]; assert table + 40 * len(secs) <= heads
 struct.pack_into('<H', p, pe + 6, len(secs)); struct.pack_into('<I', p, opt + 56, up(new + len(blob), salign)); struct.pack_into('<I', p, opt + 64, 0)

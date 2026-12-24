@@ -16,6 +16,7 @@ for f in glob.glob(src + '/*.ll'):
         if l.startswith('define ') and ' @fma(' in l:
             l = l.replace(' @fma(', ' @fma_slow(').replace('hidden ', '')
         if l.startswith('define '):
+            l = l.replace(') cold ', ') ')  # the linker would put it apart from what order.py puts first
             if TRAP.match(l):
                 lines += [l, '  call void @sculptis_stop()\n  unreachable\n}\n']
                 skip = True

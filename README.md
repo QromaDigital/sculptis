@@ -8,7 +8,7 @@ plate = box(60, 40, 5, z0=0) | bevel(vertical, 4, segs=6) | cut(cyl(2.5, 20), at
 assert section_loops(plate, 2.5) == 5, "four holes"
 ```
 
-Download `sculptis.exe` from the [latest release](https://github.com/GamerDubz/sculptis/releases/latest), or build it as shown below. `sculptis-small.exe` is the same program at half the size (1.0 MB): it unpacks itself at each start, which takes about 10 ms, and some virus scanners distrust programs that do that.
+Download `sculptis.exe` from the [latest release](https://github.com/GamerDubz/sculptis/releases/latest), or build it as shown below. It is 1.1 MB and needs nothing else. Its code is stored packed and unpacked at each start, which takes about 3 ms; some virus scanners distrust programs that do that.
 
 ## Use
 
@@ -51,7 +51,7 @@ Serve the folder over HTTP to open the page, for example `python -m http.server 
 
 ## Build and test
 
-`bash build.sh` writes `build/sculptis.exe` and `build/sculptis-small.exe`, and `bash build-web.sh` writes `web/sculptis.wasm`. They need Blood 0.0.21, clang and lld 17 or later and Python; the Windows program also needs the Windows SDK and Visual C++ libraries on `LIB`.
+`bash build.sh` writes `build/sculptis.exe`, and `bash build-web.sh` writes `web/sculptis.wasm`. They need Blood 0.0.21, clang and lld 17 or later and Python; the Windows program also needs the Windows SDK and Visual C++ libraries on `LIB`.
 
 ```
 bash tests/check.sh                          scripts with known sizes
@@ -68,6 +68,7 @@ node tests/web.mjs                           the web build gives the same answer
 - `--draft` shows glass as solid and leaves out the floor.
 - The web build runs on one thread, so path-traced pictures are slow there; use `draft`.
 - The engine is Blood; `tools/` holds a little C for start-up, memory, sockets and the browser.
+- `tools/hot.txt` lists the functions that ordinary runs use, which are unpacked first; `python tools/hot.py SCRIPT...` renews it.
 - `grep -rn "shortcut:" src tools` lists every known limit.
 
 ## Licence

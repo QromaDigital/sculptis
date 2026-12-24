@@ -534,6 +534,10 @@ pub struct Interp {
     pub chord: f64
     pub marks: Vec<(str, Vec<(str, sculptis.mesh.Mesh)>, Vec<(str, sculptis.lang.Value)>, str)>
     pub into: Option<(str, Option<sculptis.math.V3>)>
+    /// Cuts that hand their cutters on (chain.blood), the call being run, and what has been handed on so far, by who takes it.
+    pub joined: Vec<(u64, u64)>
+    pub call: u64
+    pub cutters: Vec<(u64, Vec<Vec<sculptis.mesh.Mesh>>)>
 }
 
 pub struct Args {
@@ -4756,7 +4760,7 @@ out
 
 @overflow(wrap)
 pub fn Interp.new() -> sculptis.lang.Interp {
-sculptis.lang.Interp { scene: sculptis.lang.Scene.new(), vars: Vec.new<(str, sculptis.lang.Value)>(), funcs: Vec.new<u64>(), whats: Vec.new<u64>(), anim: Vec.new<sculptis.lang.Stmt>(), depth: 0u64, eval_depth: 0u64, line: 0u64, loose: Option<sculptis.math.V3>.None, err_at: Option<sculptis.lang.Pos>.None, strict: true, assets: Vec.new<(str, sculptis.mesh.Mesh)>(), missing_assets: Vec.new<(str, u64)>(), time: [0.0f64, 1.0f64, 30.0f64], binds: Vec.new<Vec<sculptis.rig.Bind>>(), held: sculptis.lang.Held.new(), done: Vec.new<(str, u64)>(), moves: Vec.new<u64>(), defs: [1u64, 1u64], texts: Vec.new<(str, Vec<sculptis.lang.Stmt>)>(), moving: false, swings: Vec.new<sculptis.anim.Swing>(), pick: 0u64, clip: 0u64, again: 0u64, asked: Option<sculptis.lang.Value>.None, push: sculptis.math.V3.zero(), inst: false, keep: false, kept: Vec.new<(str, sculptis.mesh.Mesh)>(), kept_at: Vec.new<u64>(), timed: false, moved: "", read: "", slow: [], chord: 0.0f64, marks: [], into: .None }
+sculptis.lang.Interp { scene: sculptis.lang.Scene.new(), vars: Vec.new<(str, sculptis.lang.Value)>(), funcs: Vec.new<u64>(), whats: Vec.new<u64>(), anim: Vec.new<sculptis.lang.Stmt>(), depth: 0u64, eval_depth: 0u64, line: 0u64, loose: Option<sculptis.math.V3>.None, err_at: Option<sculptis.lang.Pos>.None, strict: true, assets: Vec.new<(str, sculptis.mesh.Mesh)>(), missing_assets: Vec.new<(str, u64)>(), time: [0.0f64, 1.0f64, 30.0f64], binds: Vec.new<Vec<sculptis.rig.Bind>>(), held: sculptis.lang.Held.new(), done: Vec.new<(str, u64)>(), moves: Vec.new<u64>(), defs: [1u64, 1u64], texts: Vec.new<(str, Vec<sculptis.lang.Stmt>)>(), moving: false, swings: Vec.new<sculptis.anim.Swing>(), pick: 0u64, clip: 0u64, again: 0u64, asked: Option<sculptis.lang.Value>.None, push: sculptis.math.V3.zero(), inst: false, keep: false, kept: Vec.new<(str, sculptis.mesh.Mesh)>(), kept_at: Vec.new<u64>(), timed: false, moved: "", read: "", slow: [], chord: 0.0f64, marks: [], into: .None, joined: [], call: 0, cutters: [] }
 }
 
 @overflow(wrap)
@@ -4992,6 +4996,8 @@ r
 
 @overflow(wrap)
 pub fn Interp.run(mut this: sculptis.lang.Interp, prog: Vec<sculptis.lang.Stmt>) -> Result<(), str> {
+this.joined = if this.keep { [] } else { sculptis.lang.joined(prog) };
+this.cutters.clear();
 for i_1 in 0u64..prog.len() {
 let n: u64 = i_1;
 let st: view sculptis.lang.Stmt = prog[i_1];
@@ -5538,6 +5544,7 @@ kw.push((sculptis.text.st("_n"), false, sculptis.lang.Value.Str(sculptis.text.st
 _ => {}
 };
 let a_9: sculptis.lang.Args = sculptis.lang.Args { pos: pos, kw: kw, fname: name, asked: sculptis.note.Note.new(), used: std.cell.Cell.new(0u64), npos: std.cell.Cell.new(0u64), twice: sculptis.note.Note.new(), bad: sculptis.note.Note.new() };
+this.call = what;
 let r_2: Result<sculptis.lang.Value, str> = sculptis.lang.Interp.call(mut this, prog, name, mut a_9, what);
 if (r_2).is_ok() {
 if move sculptis.lang.Args.unknown(a_9) is .Err(e_2) {
@@ -6632,19 +6639,30 @@ let tl: sculptis.math.V3 = t_5.0;
 let th: sculptis.math.V3 = t_5.1;
 hit = (hit || sculptis.csg.boxes_overlap(bl, bh, tl, th, 0.0f64));
 };
-if (base_2.faces.len() < 4096u64) {
-ts = [sculptis.csg.union_all(move ts)];
-};
-for i_6 in 0u64..ts.len() {
-let t_2: view sculptis.mesh.Mesh = ts[i_6];
-base_2 = sculptis.csg.boolean_in(move base_2, t_2, sculptis.csg.Op.Subtract);
-};
 if (!hit) {
 sculptis.lang.Interp.note(mut this, {
 let out_3: str = "";
 sculptis.text.Tight.piece_put_to("cut misses the part", mut out_3);
 out_3
 });
+};
+let groups: Vec<Vec<sculptis.mesh.Mesh>> = [];
+let id: u64 = this.call;
+if this.cutters.len() > 0 && this.cutters[this.cutters.len() - 1].0 == id { if move sculptis.rt.vec_pop(mut this.cutters) is .Some(handed) { groups = handed.1 } };
+groups.push(move ts);
+for i_7 in 0u64..this.joined.len() {
+if this.joined[i_7].0 == id && sculptis.text.same(name, "cut") {
+this.cutters.push((this.joined[i_7].1, move groups));
+return Result<sculptis.lang.Value, str>.Ok(sculptis.lang.mesh_val(move base_2));
+}
+};
+if (base_2.faces.len() < 4096u64) {
+let tools: Vec<(sculptis.mesh.Mesh, bool)> = sculptis.lang.together(move groups);
+for i_6 in 0u64..tools.len() { base_2 = sculptis.csg.boolean_of(move base_2, tools[i_6].0, sculptis.csg.Op.Subtract, tools[i_6].1) };
+} else {
+for i_8 in 0u64..groups.len() {
+for i_6 in 0u64..groups[i_8].len() { base_2 = sculptis.csg.boolean_in(move base_2, groups[i_8][i_6], sculptis.csg.Op.Subtract) }
+}
 };
 Result<sculptis.lang.Value, str>.Ok(sculptis.lang.mesh_val(move base_2))
 }

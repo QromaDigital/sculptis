@@ -1,0 +1,81 @@
+/// Cuts in a row. Where one cut only feeds the next, it hands its cutters on, and the last one takes all of them off
+/// together: every cut works through the whole part, so one for forty holes is far quicker than forty.
+namespace sculptis.lang
+
+/// True when this surely does not read the name; for a text or anything rare it says false.
+pub fn free_of(e: sculptis.lang.Expr, name: str) -> bool {
+    match e {
+        .Num(_) => true
+        .Name(n) => !sculptis.text.same(n, name)
+        .Neg(x) => free_of(x.view(), name)
+        .Bin(_, x, y, _) => free_of(x.view(), name) && free_of(y.view(), name)
+        .Index(x, y) => free_of(x.view(), name) && free_of(y.view(), name)
+        .Comp(x, _, y, .None) => free_of(x.view(), name) && free_of(y.view(), name)
+        .List(xs) => all_free(xs, name)
+        .Call(_, xs, kw, _, _) => {
+            for i in 0..kw.len() { if !free_of(kw[i].2, name) { return false } }
+            all_free(xs, name) }
+        _ => false
+    }
+}
+pub fn all_free(xs: Vec<sculptis.lang.Expr>, name: str) -> bool {
+    for i in 0..xs.len() { if !free_of(xs[i], name) { return false } }
+    true
+}
+
+/// The cuts of a script that hand their cutters on, as (number of the call, number of the call that takes them).
+pub fn joined(prog: Vec<sculptis.lang.Stmt>) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let before: Option<(str, u64)> = .None  // the last statement, when it was a cut: its name and number
+    let own = false
+    for i in 0..prog.len() { if prog[i] is .Def(_) { own = true } }
+    for i in 0..prog.len() {
+        let was = std.mem.take(mut before)
+        let .Assign(name, e, _) = prog[i] else { continue }
+        if e is .Call("cut", xs, kw, _, id) { if !xs.is_empty() { before = .Some((sculptis.text.st(name), id))
+            let first = cuts(xs[0], id, mut out)
+            // `p = p | cut(..)` after another cut of p, which nothing else looks at in between.
+            if was is .Some((last, from)) { if !own && sculptis.text.same(last, name) && first.1 && rest_free(e, name) { out.push((from, first.0)) } } } }
+    }
+    out
+}
+/// Follows a row of cuts down from what the cut `id` works on: the first cut of the row, and whether it starts from a name.
+pub fn cuts(e: sculptis.lang.Expr, id: u64, mut out: Vec<(u64, u64)>) -> (u64, bool) {
+    if e is .Call("cut", xs, _, _, inner) { if !xs.is_empty() { out.push((inner, id))
+        return cuts(xs[0], inner, mut out) } }
+    (id, e is .Name(_))
+}
+/// The row starts from the name itself, and none of its cutters read it.
+pub fn rest_free(e: sculptis.lang.Expr, name: str) -> bool {
+    match e {
+        .Name(n) => sculptis.text.same(n, name)
+        .Call("cut", xs, kw, _, _) => {
+            for i in 0..kw.len() { if !free_of(kw[i].2, name) { return false } }
+            for i in 1..xs.len() { if !free_of(xs[i], name) { return false } }
+            !xs.is_empty() && rest_free(xs[0], name) }
+        _ => false
+    }
+}
+
+/// Puts the cutters of several cuts together as far as they stay clear of each other. True marks those that do not.
+pub fn together(move groups: Vec<Vec<sculptis.mesh.Mesh>>) -> Vec<(sculptis.mesh.Mesh, bool)> {
+    let out: Vec<(sculptis.mesh.Mesh, bool)> = []
+    let now: Vec<sculptis.mesh.Mesh> = []
+    let groups = move groups
+    for i in 0..groups.len() {
+        let n = now.len()
+        sculptis.rt.vec_append(mut now, mut groups[i])
+        // shortcut: at most 64 at a time, as all_apart compares every pair; give it a grid if longer rows matter.
+        if n > 0 && (now.len() > 64 || !sculptis.csg.all_apart(now)) {
+            let next: Vec<sculptis.mesh.Mesh> = []
+            while now.len() > n { if move sculptis.rt.vec_pop(mut now) is .Some(m) { next.push(move m) } }
+            next.reverse()
+            out.push(one_cutter(move std.mem.replace(mut now, move next))) }
+    }
+    if !now.is_empty() { out.push(one_cutter(move now)) }
+    out
+}
+pub fn one_cutter(move all: Vec<sculptis.mesh.Mesh>) -> (sculptis.mesh.Mesh, bool) {
+    let touching = all.len() > 1 && !sculptis.csg.all_apart(all)
+    (sculptis.csg.union_of(move all, touching), touching)
+}

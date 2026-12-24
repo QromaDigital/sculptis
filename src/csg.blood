@@ -636,6 +636,12 @@ sculptis.csg.boolean_in(sculptis.mesh.Mesh.dup(a), b, op)
 
 @overflow(wrap)
 pub fn boolean_in(move a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, op: sculptis.csg.Op) -> sculptis.mesh.Mesh {
+sculptis.csg.boolean_of(move a, b, op, false)
+}
+
+/// `touching` says that b is made of cutters that touch or overlap each other.
+@overflow(wrap)
+pub fn boolean_of(move a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, op: sculptis.csg.Op, touching: bool) -> sculptis.mesh.Mesh {
 let a = move a;
 if (op == sculptis.csg.Op.Union) {
 sculptis.mesh.Mesh.uv_with(mut a, b);
@@ -644,7 +650,7 @@ let r: Result<(), bool> = sculptis.csg.near_or_moved(mut a, b, op);
 if (r).is_ok() {
 return a;
 };
-let o: sculptis.mesh.Mesh = sculptis.csg.boolean_try(a, b, op, true);
+let o: sculptis.mesh.Mesh = sculptis.csg.boolean_try(a, b, op, true, touching);
 o
 }
 
@@ -659,7 +665,7 @@ let s: f64 = (1e-5f64 * e);
 while (match r {
 .Err(true) => true
 _ => false
-}) && (a.faces.len() >= 4096u64) && (s < (2e-3f64 * e)) {
+}) && (a.faces.len() >= 400u64) && (s < (2e-3f64 * e)) {
 let t: sculptis.mesh.Mesh = sculptis.mesh.Mesh.transformed(b, sculptis.math.Mat.translate(sculptis.math.V3.mul(sculptis.math.vf(0.31f64, 0.57f64, 0.76f64), s)));
 r = sculptis.csg.boolean_near(mut a, t, [t], op, false);
 s *= 10.0f64;
@@ -1051,8 +1057,8 @@ pairs[q_5] = ((pairs[q_5] << 32u64) | sculptis.csg.uf_find(mut p, (e >> 32u64)))
 }
 
 @overflow(wrap)
-pub fn boolean_try(a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, op: sculptis.csg.Op, retry: bool) -> sculptis.mesh.Mesh {
-let t_1 = sculptis.csg.boolean_checked(a, b, op);
+pub fn boolean_try(a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, op: sculptis.csg.Op, retry: bool, touching: bool) -> sculptis.mesh.Mesh {
+let t_1 = sculptis.csg.boolean_checked(a, b, op, touching);
 let r: sculptis.mesh.Mesh = t_1.0;
 let closed: bool = t_1.1;
 sculptis.csg.split_nonmanifold(mut r);
@@ -1062,11 +1068,7 @@ if sculptis.mesh.is_watertight(local) {
 sculptis.csg.split_nonmanifold(mut local);
 return local;
 };
-let t_2 = sculptis.mesh.Mesh.bbox(b);
-let lo: sculptis.math.V3 = t_2.0;
-let hi: sculptis.math.V3 = t_2.1;
-let nudged: sculptis.mesh.Mesh = sculptis.mesh.Mesh.transformed(b, sculptis.math.Mat.translate(sculptis.math.V3.mul(sculptis.math.vf(0.31f64, 0.57f64, 0.76f64), (1e-5f64 * sculptis.math.V3.len(sculptis.math.V3.sub(hi, lo))))));
-let n: sculptis.mesh.Mesh = sculptis.csg.boolean_try(a, nudged, op, false);
+let n: sculptis.mesh.Mesh = sculptis.csg.boolean_try(a, sculptis.csg.nudged(b), op, false, false);
 if sculptis.mesh.is_watertight(n) {
 return n;
 };
@@ -1074,8 +1076,14 @@ return n;
 r
 }
 
+/// The same shape moved by a hair, out of line with anything it touched.
+pub fn nudged(b: sculptis.mesh.Mesh) -> sculptis.mesh.Mesh {
+let (lo, hi) = sculptis.mesh.Mesh.bbox(b);
+sculptis.mesh.Mesh.transformed(b, sculptis.math.Mat.translate(sculptis.math.V3.mul(sculptis.math.vf(0.31f64, 0.57f64, 0.76f64), (1e-5f64 * sculptis.math.V3.len(sculptis.math.V3.sub(hi, lo))))))
+}
+
 @overflow(wrap)
-pub fn boolean_checked(a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, op: sculptis.csg.Op) -> (sculptis.mesh.Mesh, bool) {
+pub fn boolean_checked(a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, op: sculptis.csg.Op, touching: bool) -> (sculptis.mesh.Mesh, bool) {
 if ((a.faces.is_empty() || b.faces.is_empty()) || (!sculptis.csg.bbox_overlap(a, b))) {
 return (sculptis.csg.boolean_impl(a, b, op), false);
 };
@@ -1090,6 +1098,13 @@ let tb: sculptis.mesh.Mesh = sculptis.csg.tri_copy(b);
 let r: sculptis.mesh.Mesh = sculptis.csg.boolean_local(ta, tb, op);
 if sculptis.mesh.is_watertight(r) {
 return (r, true);
+};
+};
+// Cutters that just touch each other defeat the exact cut. Moved by a hair they are far quicker than the thorough way below.
+if touching {
+let near_: sculptis.mesh.Mesh = sculptis.csg.boolean_local(a, sculptis.csg.nudged(b), op);
+if sculptis.mesh.is_watertight(near_) {
+return (near_, true);
 };
 };
 let bsp: sculptis.mesh.Mesh = sculptis.csg.boolean_impl(a, b, op);
@@ -2832,6 +2847,11 @@ true
 
 @overflow(wrap)
 pub fn union_all(move parts: Vec<sculptis.mesh.Mesh>) -> sculptis.mesh.Mesh {
+sculptis.csg.union_of(move parts, false)
+}
+
+@overflow(wrap)
+pub fn union_of(move parts: Vec<sculptis.mesh.Mesh>, cutters: bool) -> sculptis.mesh.Mesh {
 let parts = move parts;
 if parts.is_empty() {
 return sculptis.mesh.Mesh.new();
@@ -2849,8 +2869,7 @@ parts.reverse();
 while move sculptis.rt.vec_pop(mut parts) is .Some(a) {
 next.push(match move sculptis.rt.vec_pop(mut parts) {
 .Some(b) => {
-let r: sculptis.mesh.Mesh = sculptis.csg.boolean_in(move a, b, sculptis.csg.Op.Union);
-r
+sculptis.csg.boolean_of(move a, b, sculptis.csg.Op.Union, cutters)
 }
 .None => a
 });
@@ -4210,7 +4229,7 @@ i = (i + 1u64);
 };
 tris.truncate(k);
 let n: u64 = 1u64;
-while ((n * n) < (tris.len() / 2u64)) && (n < 128u64) {
+while ((n * n) < (tris.len() * 2u64)) && (n < 128u64) {
 n = (n + 1u64);
 };
 let ext: sculptis.math.V3 = sculptis.math.V3.max(sculptis.math.V3.sub(hi, lo), sculptis.math.V3.splat(1e-9f64));
@@ -4262,6 +4281,9 @@ k = (k + 1u64);
 let a: sculptis.math.V3 = this.tris[ti].0;
 let b: sculptis.math.V3 = this.tris[ti].1;
 let c: sculptis.math.V3 = this.tris[ti].2;
+if (sculptis.math.fmax(sculptis.math.fmax(a.x, b.x), c.x) < (p.x - this.off.0)) {
+continue;
+};
 let d1: f64 = (((p.y - b.y) * (a.z - b.z)) - ((a.y - b.y) * (p.z - b.z)));
 let d2: f64 = (((p.y - c.y) * (b.z - c.z)) - ((b.y - c.y) * (p.z - c.z)));
 if ((d1 * d2) < 0.0f64) {
