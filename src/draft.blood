@@ -1,0 +1,168 @@
+namespace sculptis.render
+
+// Pictures for --draft. The triangles are laid straight on the picture, four samples to a pixel, and each pixel is shaded
+// once for every surface in it.
+
+/// How many rows of the picture are drawn together.
+pub const STRIP: u64 = 16
+
+/// Each triangle's corners in half pixels, and how near they are (more is nearer), or none if the camera is among them.
+@overflow(wrap)
+pub fn flats(c: sculptis.render.Ctx, cam: sculptis.render.Cam, w: u64, h: u64, aspect: f64) -> Option<Vec<[f64; 9]>> {
+    let out: Vec<[f64; 9]> = Vec.with_capacity(c.bvh.tris.len())
+    let (fw, fh): (f64, f64) = (w.to_f64(), h.to_f64())
+    let wide: f64 = if cam.ortho { cam.ortho_h } else { cam.tan_half }
+    for i in 0..c.bvh.tris.len() { let t = c.bvh.tris[i]
+        let r: [f64; 9] = [0.0; 9]
+        for j in 0..3 { let p = t.p0.sub(cam.pos)
+            if j == 1 { p = p.add(t.e1) }
+            if j == 2 { p = p.add(t.e2) }
+            let z = p.dot(cam.fwd)
+            if !(z > 1e-9) { return .None }
+            let s = if cam.ortho { 1.0 / wide } else { 1.0 / (z * wide) }
+            r[j] = (p.dot(cam.right) * s / aspect + 1.0) * fw
+            r[j + 3] = (1.0 - p.dot(cam.up) * s) * fh
+            r[j + 6] = if cam.ortho { -z } else { 1.0 / z } }
+        out.push(r) }
+    .Some(move out)
+}
+
+/// The triangle nearest to the camera in each half pixel of the rows from y on, MAX where there is none.
+@overflow(wrap)
+pub fn nearest(flat: Vec<[f64; 9]>, bin: Vec<u32>, w: u64, y: u64) -> Vec<u32> {
+    let wide = w * 2
+    let ids: Vec<u32> = sculptis.math.filled(wide * STRIP * 2, std.u32.MAX)
+    let deep: Vec<f64> = sculptis.math.filled(wide * STRIP * 2, -1e300)
+    let first = (y * 2).to_f64()
+    for id in bin { let r = flat[id.to_u64()]
+        let (ax, ay): (f64, f64) = (r[0], r[3] - first)
+        let (bx, by): (f64, f64) = (r[1] - ax, r[4] - r[3])
+        let (cx, cy): (f64, f64) = (r[2] - ax, r[5] - r[3])
+        let area = bx * cy - cx * by
+        if !(area.abs() > 1e-12) { continue }
+        let s = 1.0 / area
+        let (du, dv): (f64, f64) = (cy * s, -by * s)
+        let dk = du * (r[7] - r[6]) + dv * (r[8] - r[6])
+        let low = (ay + by.min(cy).min(0.0) - 0.5).max(0.0).to_u64()
+        let high = (ay + by.max(cy).max(0.0) + 0.5).min((STRIP * 2).to_f64()).max(0.0).to_u64()
+        for j in low..high { let fy = j.to_f64() + 0.5 - ay
+            // The weights of the corners along this row, from its left end.
+            let u = (0.5 - ax) * du - cx * fy * s
+            let v = (0.5 - ax) * dv + bx * fy * s
+            let from: f64 = 0.0
+            let to: f64 = wide.to_f64() - 1.0
+            let ws: [(f64, f64); 3] = [(u, du), (v, dv), (1.0 - u - v, -du - dv)]
+            for q in ws { if q.1 > 0.0 { from = from.max((-1e-9 - q.0) / q.1) }
+                else if q.1 < 0.0 { to = to.min((-1e-9 - q.0) / q.1) }
+                else if q.0 < -1e-9 { to = -1.0 } }
+            if !(from <= to) { continue }
+            let x = from.to_u64()
+            if x.to_f64() < from { x += 1 }
+            let k = r[6] + u * (r[7] - r[6]) + v * (r[8] - r[6]) + dk * x.to_f64()
+            let at = j * wide + x
+            let end = j * wide + to.to_u64()
+            while at <= end { if k > deep[at] { deep[at] = k
+                    ids[at] = id }
+                k += dk
+                at += 1 } } }
+    ids
+}
+
+/// Where the ray meets a triangle that is known to be in its way.
+@overflow(wrap)
+pub fn struck(c: sculptis.render.Ctx, id: u32, o: sculptis.math.V3, d: sculptis.math.V3) -> Option<sculptis.render.Hit> {
+    if id == std.u32.MAX { return .None }
+    let t = c.bvh.tris[id.to_u64()]
+    let p = d.cross(t.e2)
+    let det = t.e1.dot(p)
+    if det == 0.0 { return .None }
+    let s = o.sub(t.p0)
+    let q = s.cross(t.e1)
+    .Some(sculptis.render.Hit { t: t.e2.dot(q) / det, tri: id.to_u64(), u: sculptis.math.clamp(s.dot(p) / det, 0.0, 1.0), v: sculptis.math.clamp(d.dot(q) / det, 0.0, 1.0) })
+}
+
+/// The rows from y on, as tone_row gives them.
+@overflow(wrap)
+pub fn draft_rows(c: sculptis.render.Ctx, cam: sculptis.render.Cam, flat: Vec<[f64; 9]>, bin: Vec<u32>, light: Vec<f32>, w: u64, h: u64, y: u64, aspect: f64, exp: f64) -> Vec<Vec<f32>> {
+    let ids = nearest(flat, bin, w, y)
+    let st: [(u32, u32, f64); 64] = [(0, 0, 0.0); 64]
+    let out: Vec<Vec<f32>> = []
+    let top = (light.len() - 1).to_f64()
+    for r in 0..STRIP { if y + r >= h { break }
+        let row: Vec<f32> = Vec.with_capacity(w * 3)
+        // A plain backdrop, a little darker towards the foot: the floor of a full picture would only hide the outline.
+        let far = sculptis.math.v3(0.82, 0.86, 0.93).mul(1.0 - 0.25 * (y + r).to_f64() / h.to_f64())
+        let bare: [f32; 3] = [light[(far.x.sqrt() * top).to_u64()], light[(far.y.sqrt() * top).to_u64()], light[(far.z.sqrt() * top).to_u64()]]
+        for x in 0..w { let seen: [u32; 4] = [0; 4]
+            let hue: [sculptis.math.V3; 4] = [sculptis.math.V3.zero(); 4]
+            let sum = sculptis.math.V3.zero()
+            let i0 = r * w * 4 + x * 2
+            if (ids[i0] & ids[i0 + 1] & ids[i0 + w * 2] & ids[i0 + w * 2 + 1]) == std.u32.MAX { for v in bare { row.push(v) }
+                continue }
+            for s in 0..4 { let (i, j) = (x * 2 + s % 2, r * 2 + s / 2)
+                seen[s] = ids[j * w * 2 + i]
+                let same: u64 = 0
+                while seen[same] != seen[s] { same += 1 }
+                if same == s { let (o, d) = sculptis.render.Cam.ray(cam, (i.to_f64() + 0.5) / w.to_f64() - 1.0, 1.0 - ((y * 2 + j).to_f64() + 0.5) / h.to_f64(), aspect)
+                    hue[s] = if seen[s] == std.u32.MAX { far.mul(1.0 / exp) } else { glance(c, d, surface(c, o, d, 1e30, mut st, struck(c, seen[s], o, d))) } }
+                else { hue[s] = hue[same] }
+                sum = sum.add(hue[s]) }
+            sum = sum.mul(exp * 0.25)
+            for v in [sum.x, sum.y, sum.z] { row.push(light[(sculptis.math.clamp(v, 0.0, 1.0).sqrt() * top).to_u64()]) } }
+        out.push(move row) }
+    out
+}
+
+/// The whole picture, three bytes a pixel.
+@overflow(wrap)
+pub fn draft(c: sculptis.render.Ctx, cam: sculptis.render.Cam, flat: Vec<[f64; 9]>, w: u64, h: u64, aspect: f64, exp: f64, threads: u64) -> Vec<u8> needs { sculptis.host.Sys, std.tasks.Tasks } {
+    let bins: Vec<Vec<u32>> = []
+    for _ in 0..h / STRIP + 1 { bins.push([]) }
+    let size = (STRIP * 2).to_f64()
+    for i in 0..flat.len() { let r = flat[i]
+        let low = r[3].min(r[4]).min(r[5])
+        let high = r[3].max(r[4]).max(r[5])
+        if high < 0.0 || low >= (h * 2).to_f64() { continue }
+        let last = sculptis.rt.min((high / size).to_u64(), bins.len() - 1)
+        for b in (low.max(0.0) / size).to_u64()..last + 1 { bins[b].push(i.to_u32()) } }
+    // The brightness on the screen, by the root of the light.
+    let light: Vec<f32> = []
+    for i in 0..4096 { let v = i.to_f64() / 4095.0
+        light.push((srgb(v * v) * 255.0 + 0.5).to_f32()) }
+    let rows = par_rows(h, STRIP, threads, { y => draft_rows(c, cam, flat, bins[y / STRIP], light, w, h, y, aspect, exp) })
+    let out: Vec<u8> = Vec.with_capacity(w * h * 3)
+    for r in rows { for v in r { out.push(v.to_u8()) } }
+    out
+}
+
+/// What a ray sees: the surface's own colour, lit from over the viewer's shoulder, with no shadows or reflections.
+/// shortcut: glass and see-through parts look solid; use a full picture for those.
+@overflow(wrap)
+pub fn glance(c: sculptis.render.Ctx, d: sculptis.math.V3, hit: Option<(f64, sculptis.render.Surf)>) -> sculptis.math.V3 {
+    if hit is .Some((t, s)) {
+        let raw: view sculptis.mesh.Material = c.mats[s.mat]
+        let n = s.n
+        let (base, rough, emit) = (raw.color, raw.roughness, raw.emissive.mul(raw.emission_strength))
+        // The finish of a plain surface is too fine for a draft; patterns, pictures and painted colours are looked up.
+        if s.on.0 >= sculptis.render.STRAND { let m = sculptis.render.Ctx.hair(c, s)
+            base = m.base
+            rough = m.rough
+            emit = m.emit }
+        else if raw.sk != 0 || raw.paint != 0 || raw.ti != [0; 5] { let (m, at) = sculptis.render.Ctx.material(c, s.mat, s.p, s.n, s.on, d, t * c.pix, t * c.pix)
+            base = m.base
+            rough = m.rough
+            emit = m.emit
+            n = at }
+        let key = sculptis.math.v3(-d.x - d.y * 0.6, -d.y + d.x * 0.6, 0.9 - d.z).norm()
+        let lit = 0.3 + 0.12 * n.z + 0.62 * sculptis.math.fmax(n.dot(key), 0.0)
+        let shine = sculptis.math.fmax(n.dot(key.sub(d).norm()), 0.0)
+        let s2 = shine * shine
+        let s8 = s2 * s2 * s2 * s2
+        let col = base.mul(lit).add(emit).add(sculptis.math.V3.splat(s8 * s8 * 0.25 * (1.0 - rough)))
+        if c.ground is .Some(g) { if g.1 == s.mat && c.world.sweep.z > 0.0 {
+                let p = s.p.sub(c.world.sweep)
+                let k = sculptis.mesh.smooth_step(0.5, 3.25, (p.x * p.x + p.y * p.y).sqrt() / c.world.sweep.z)
+                return col.lerp(sky(c.world, d).mul(c.world.strength), k) } }
+        return col }
+    sky(c.world, d).mul(c.world.strength)
+}

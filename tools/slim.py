@@ -3,7 +3,7 @@ safety check ends the program with one line in place of a trace (the checks them
 import glob, os, re, sys
 src, out = sys.argv[1:3]
 os.makedirs(out, exist_ok=True)
-HOT = re.compile(r'sculptis\.(csg|mesh|math|decimate|elementary)\.|sculptis\.render\.(?!render[_$]|par_rows|bloom|set_pixel|meter)|\$std\.(rt\.(buf|block|vec|cell|slice|mem)|sort|Vec|math|simd)|retain|_alloc')
+HOT = re.compile(r'sculptis\.(csg|mesh|math|decimate|elementary)\.|sculptis\.render\.(?!render[_$]|par_rows|bloom|set_pixel|meter)|sculptis\.export\.(deflate|png_|adler|crc|add\b|lit|BitWriter)|\$std\.(rt\.(buf|block|vec|cell|slice|mem)|sort|Vec|math|simd)|retain|_alloc')
 TRAP = re.compile(r'^define .*@__blood_(trap_\w+|rt_trap)\(')
 for f in glob.glob(src + '/*.ll'):
     skip = False

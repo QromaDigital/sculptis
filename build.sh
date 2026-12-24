@@ -8,6 +8,8 @@ export MSYS2_ARG_CONV_EXCL='/'; from="$ir"; lto=-flto; opt=3; cc="clang --target
 if [ -n "$QUICK" ]; then lto=; opt=1; else rm -rf "$ir/slim"; python tools/slim.py "$ir" "$ir/slim"; from="$ir/slim"; fi
 ls "$from"/*.ll | xargs -P "$(nproc)" -I{} sh -c "$cc -O$opt $lto"' -Wno-override-module -c "$1" -o "$2/$(basename "$1").obj"' _ {} "$ir/obj"
 $cc -O2 -fno-builtin -fno-stack-protector -c tools/start.c -o "$ir/start.o"
-lld-link /NOLOGO "/OUT:$out" "/MAP:$ir/map.txt" /ENTRY:start /INCLUDE:_tls_used /SUBSYSTEM:CONSOLE /OPT:REF /OPT:ICF /STACK:16777216 /MANIFEST:NO /DEBUG:NONE /LTCG /OPT:LLDLTO=3 \
-  "$ir/start.o" "$ir"/obj/*.obj "$ir"/*.res kernel32.lib synchronization.lib libvcruntime.lib bcrypt.lib
+clang --target=x86_64-pc-windows-msvc -O3 -march=x86-64-v3 -fno-builtin -fno-stack-protector -fno-vectorize -fno-slp-vectorize -c tools/unpack.c -o "$ir/unpack.o"
+lld-link /NOLOGO "/OUT:$out" "/MAP:$ir/map.txt" /ENTRY:boot /INCLUDE:_tls_used /SUBSYSTEM:CONSOLE /OPT:REF /OPT:ICF /STACK:16777216 /MANIFEST:NO /DEBUG:NONE /LTCG /OPT:LLDLTO=3 \
+  "$ir/start.o" "$ir/unpack.o" "$ir"/obj/*.obj "$ir"/*.res kernel32.lib synchronization.lib libvcruntime.lib bcrypt.lib
+python tools/pack.py "$out" "${out%.exe}-small.exe"
 ls -la "$out"

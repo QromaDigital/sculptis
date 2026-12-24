@@ -56,7 +56,7 @@ async function run() {
   busy(true);
   const code = $('code').value, report = await ask({ code, format: 'text' });
   say(report.ok ? text.decode(report.bytes).trim() : fault(report), !report.ok);
-  if (report.ok) { const r = await ask({ code, format: 'png', draft: true, size: [640, 480] }); if (r.ok) { URL.revokeObjectURL($('picture').src); $('picture').src = URL.createObjectURL(new Blob([r.bytes], { type: 'image/png' })); } else say(fault(r), true); }
+  if (report.ok) { const r = await ask({ code, format: 'png', draft: true, size: [960, 720] }); if (r.ok) { URL.revokeObjectURL($('picture').src); $('picture').src = URL.createObjectURL(new Blob([r.bytes], { type: 'image/png' })); } else say(fault(r), true); }
   busy(false);
 }
 async function save() {

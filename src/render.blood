@@ -1943,10 +1943,18 @@ return Option<(f64, sculptis.render.Surf)>.Some((t, sculptis.render.Surf { p: sc
 0.45f64
 }, 0.0f64) }));
 };
+let dummy: sculptis.math.V3 = sculptis.math.V3.zero();
+let hit = sculptis.render.Bvh.traverse(c.bvh, o, d, tmax, Option<(view Vec<bool>, view Vec<sculptis.mesh.Material>)>.None, mut dummy, mut st);
+sculptis.render.surface(c, o, d, tmax, mut st, move hit)
+}
+
+/// The surface at a hit on the parts, or the hair or the ground if that is nearer.
+@overflow(wrap)
+pub fn surface(c: sculptis.render.Ctx, o: sculptis.math.V3, d: sculptis.math.V3, tmax: f64, mut st: [(u32, u32, f64); 64], move hit: Option<sculptis.render.Hit>) -> Option<(f64, sculptis.render.Surf)> {
 let best_t: f64 = tmax;
 let surf: Option<sculptis.render.Surf> = Option<sculptis.render.Surf>.None;
 let dummy: sculptis.math.V3 = sculptis.math.V3.zero();
-if move sculptis.render.Bvh.traverse(c.bvh, o, d, tmax, Option<(view Vec<bool>, view Vec<sculptis.mesh.Material>)>.None, mut dummy, mut st) is .Some(h) {
+if move hit is .Some(h) {
 let t_2: sculptis.render.Tri = c.bvh.tris[h.tri];
 let at: sculptis.render.TriAttr = c.bvh.attrs[h.tri];
 let p: sculptis.math.V3 = sculptis.math.V3.add(o, sculptis.math.V3.mul(d, h.t));
@@ -2142,27 +2150,6 @@ d = sculptis.math.v3((r * sculptis.elementary.trig_of_cos(phi)), (r * sculptis.e
 i += 1i32;
 };
 Option<(sculptis.math.V3, sculptis.math.V3, sculptis.math.V3, sculptis.math.V3)>.None
-}
-
-/// One look along a ray: the surface's own colour, lit from over the viewer's shoulder, with no shadows or reflections.
-/// shortcut: glass and see-through parts look solid; use a full picture for those.
-pub fn glance(c: sculptis.render.Ctx, o: sculptis.math.V3, d: sculptis.math.V3, mut st: [(u32, u32, f64); 64]) -> (sculptis.math.V3, sculptis.math.V3, sculptis.math.V3, bool, f64) {
-    let none = sculptis.math.V3.zero()
-    let back = sculptis.render.sky(c.world, d).mul(c.world.strength)
-    if sculptis.render.intersect_scene(c, o, d, 1e30, mut st) is .Some((t, s)) {
-        let (m, n) = if s.on.0 < sculptis.render.STRAND { sculptis.render.Ctx.material(c, s.mat, s.p, s.n, s.on, d, t * c.pix, t * c.pix) } else { (sculptis.render.Ctx.hair(c, s), s.n) }
-        let key = sculptis.math.v3(-d.x - d.y * 0.6, -d.y + d.x * 0.6, 0.9 - d.z).norm()
-        let lit = 0.3 + 0.12 * n.z + 0.62 * sculptis.math.fmax(n.dot(key), 0.0)
-        let shine = sculptis.math.fmax(n.dot(key.sub(d).norm()), 0.0)
-        let s2 = shine * shine
-        let s8 = s2 * s2 * s2 * s2
-        let col = m.base.mul(lit).add(m.emit).add(sculptis.math.V3.splat(s8 * s8 * 0.25 * (1.0 - m.rough)))
-        if c.ground is .Some(g) { if g.1 == s.mat && c.world.sweep.z > 0.0 {
-                let p = s.p.sub(c.world.sweep)
-                let k = sculptis.mesh.smooth_step(0.5, 3.25, (p.x * p.x + p.y * p.y).sqrt() / c.world.sweep.z)
-                return (col.lerp(back, k), none, none, false, t) } }
-        return (col, none, none, false, t) }
-    (back, none, none, false, 1e30)
 }
 
 @overflow(wrap)
@@ -4407,6 +4394,12 @@ held.gain = sculptis.math.clamp(sculptis.elementary.power_of_powf((sculptis.math
 };
 let exp: f64 = (sculptis.elementary.power_of_powf(2.0f64, rs.exposure) * held.gain);
 ctx.part = (rs.transparent && (!(last && (moment == 0u64))));
+if rs.draft && last && (moment == 0u64) && (!rs.transparent) && (!(sc.air.much > 0.0f64)) && ctx.hair.tris.is_empty() {
+if sculptis.render.flats(ctx, cam, w, h, aspect) is .Some(flat) {
+let rgb = sculptis.render.draft(ctx, cam, flat, w, h, aspect, exp, threads);
+return sculptis.render.Image { w: w, h: h, rgb: rgb, a: Vec.new<u8>(), stats: "render ${w}x$h draft tris=$ntris threads=$threads" }
+}
+};
 if (sc.air.much > 0.0f64) {
 let open: f64 = (if (rs.shutter > 0.0f64) {
 rs.shutter
@@ -5309,7 +5302,9 @@ let phi: f64 = ((2.0f64 * sculptis.math.PI) * sculptis.math.Rng.f(mut p.rng));
 o = sculptis.math.V3.add(sculptis.math.V3.add(cam.pos, sculptis.math.V3.mul(cam.right, (r * sculptis.elementary.trig_of_cos(phi)))), sculptis.math.V3.mul(cam.up, (r * sculptis.elementary.trig_of_sin(phi))));
 d = sculptis.math.V3.norm(sculptis.math.V3.sub(fp, o));
 };
-let t_3 = if c.draft { sculptis.render.glance(c, o, d, mut st) } else { sculptis.render.trace(c, o, d, mut p.rng, mut st) };
+let t_3 = if c.draft { let hit = sculptis.render.intersect_scene(c, o, d, 1e30f64, mut st)
+let far: f64 = if hit is .Some(q) { q.0 } else { 1e30f64 }
+(sculptis.render.glance(c, d, hit), sculptis.math.V3.zero(), sculptis.math.V3.zero(), false, far) } else { sculptis.render.trace(c, o, d, mut p.rng, mut st) };
 let l: sculptis.math.V3 = t_3.0;
 let a: sculptis.math.V3 = t_3.1;
 let n: sculptis.math.V3 = t_3.2;

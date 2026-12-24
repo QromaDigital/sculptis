@@ -8,7 +8,7 @@ plate = box(60, 40, 5, z0=0) | bevel(vertical, 4, segs=6) | cut(cyl(2.5, 20), at
 assert section_loops(plate, 2.5) == 5, "four holes"
 ```
 
-Download `sculptis.exe` from the [latest release](https://github.com/GamerDubz/sculptis/releases/latest), or build it as shown below.
+Download `sculptis.exe` from the [latest release](https://github.com/GamerDubz/sculptis/releases/latest), or build it as shown below. `sculptis-small.exe` is the same program at half the size (1.0 MB): it unpacks itself at each start, which takes about 10 ms, and some virus scanners distrust programs that do that.
 
 ## Use
 
@@ -39,7 +39,7 @@ The server has no password and no encryption. It listens on this computer only u
 
 ## In the browser
 
-`web/` holds the engine as WebAssembly (787 KB compressed), a small module and a page to try it in:
+`web/` holds the engine as WebAssembly (about 800 KB compressed), a small module and a page to try it in:
 
 ```js
 import { load } from './sculptis.mjs';
@@ -51,7 +51,7 @@ Serve the folder over HTTP to open the page, for example `python -m http.server 
 
 ## Build and test
 
-`bash build.sh` writes `build/sculptis.exe`, and `bash build-web.sh` writes `web/sculptis.wasm`. They need Blood 0.0.21, clang and lld 17 or later and Python; the Windows program also needs the Windows SDK and Visual C++ libraries on `LIB`.
+`bash build.sh` writes `build/sculptis.exe` and `build/sculptis-small.exe`, and `bash build-web.sh` writes `web/sculptis.wasm`. They need Blood 0.0.21, clang and lld 17 or later and Python; the Windows program also needs the Windows SDK and Visual C++ libraries on `LIB`.
 
 ```
 bash tests/check.sh                          scripts with known sizes
@@ -65,7 +65,7 @@ node tests/web.mjs                           the web build gives the same answer
 - The program needs a processor with AVX2 (most since 2013).
 - STEP files hold round walls as flat facets.
 - Reading a GLB gives one part, without its textures or animation; `load_scene` keeps the parts apart.
-- `--draft` shows glass as solid.
+- `--draft` shows glass as solid and leaves out the floor.
 - The web build runs on one thread, so path-traced pictures are slow there; use `draft`.
 - The engine is Blood; `tools/` holds a little C for start-up, memory, sockets and the browser.
 - `grep -rn "shortcut:" src tools` lists every known limit.

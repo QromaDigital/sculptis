@@ -1,6 +1,6 @@
 namespace sculptis.cli
 
-pub const VERSION: str = "0.1.0"
+pub const VERSION: str = "0.1.1"
 
 pub const PROJECT_URL: str = "https://github.com/GamerDubz/sculptis"
 
@@ -1135,7 +1135,7 @@ if (n > 1u64) {
 f = sculptis.cli.numbered(path, k);
 };
 if img.a.is_empty() {
-sculptis.export.png(w, h, 3u64, px)
+sculptis.export.png_fast(w, h, 3u64, px)
 } else {
 let q: Vec<u8> = sculptis.math.room<u8>((img.a.len() * 4u64));
 let i: u64 = 0u64;
@@ -1148,7 +1148,7 @@ k_2 = (k_2 + 1u64);
 q.push(img.a[i]);
 i = (i + 1u64);
 };
-sculptis.export.png(w, h, 4u64, q)
+sculptis.export.png_fast(w, h, 4u64, q)
 }
 };
 let own: bool = (!sculptis.text.is_(f, path));

@@ -2463,9 +2463,13 @@ pub const DBASE: [u32; 30] = [1u32, 2u32, 3u32, 4u32, 5u32, 7u32, 9u32, 13u32, 1
 pub const DEXT: [u32; 30] = [0u32, 0u32, 0u32, 0u32, 1u32, 1u32, 2u32, 2u32, 3u32, 3u32, 4u32, 4u32, 5u32, 5u32, 6u32, 6u32, 7u32, 7u32, 8u32, 8u32, 9u32, 9u32, 10u32, 10u32, 11u32, 11u32, 12u32, 12u32, 13u32, 13u32]
 
 @overflow(wrap)
-pub fn deflate(data: [u8]) -> Vec<u8> {
+pub fn deflate(data: [u8]) -> Vec<u8> { sculptis.export.deflate_part(data, true) }
+
+/// One piece of a longer stream; all but the last end on a whole byte, so that pieces can be put together.
+@overflow(wrap)
+pub fn deflate_part(data: [u8], last: bool) -> Vec<u8> {
 let w: sculptis.export.BitWriter = sculptis.export.BitWriter { out: sculptis.math.room<u8>(((data.len() / 4u64) + 64u64)), acc: 0u64, n: 0u32 };
-sculptis.export.BitWriter.put(mut w, 1u32, 1u32);
+sculptis.export.BitWriter.put(mut w, if last { 1u32 } else { 0u32 }, 1u32);
 sculptis.export.BitWriter.put(mut w, 1u32, 2u32);
 let head: Vec<u64> = sculptis.math.filled((1u64 << sculptis.export.deflate_HB), std.u64.MAX);
 let prev: Vec<u64> = sculptis.math.filled(data.len(), std.u64.MAX);
@@ -2534,7 +2538,9 @@ i += 1u64;
 }
 };
 sculptis.export.lit(mut w, 256u32);
+if !last { sculptis.export.BitWriter.put(mut w, 0u32, 3u32) }
 sculptis.export.BitWriter.flush(mut w);
+if !last { sculptis.export.add(mut w.out, [0u8, 0u8, 255u8, 255u8]) }
 w.out
 }
 
@@ -2544,16 +2550,42 @@ pub const deflate_HB: u64 = 15u64
 pub fn adler(data: [u8]) -> u32 {
 let a: u32 = 1u32;
 let b: u32 = 0u32;
-for i_1 in 0u64..data.len() {
-let x: u8 = data[i_1];
-a = ((a + (x).to_u32()) % 65521u32);
-b = ((b + a) % 65521u32);
+// 5552 is the most bytes that cannot overflow 32 bits.
+let at: u64 = 0u64;
+while (at < data.len()) {
+let to: u64 = sculptis.rt.min((at + 5552u64), data.len());
+for i_1 in at..to {
+a = (a + (data[i_1]).to_u32());
+b = (b + a);
+};
+a = (a % 65521u32);
+b = (b % 65521u32);
+at = to;
 };
 ((b << 16u32) | a)
 }
 
 @overflow(wrap)
 pub fn png(w: u64, h: u64, channels: u64, px: Vec<u8>) -> Vec<u8> {
+let raw: Vec<u8> = sculptis.export.png_rows(w, h, channels, px);
+sculptis.export.png_of(w, h, channels, raw, sculptis.export.deflate(raw[..]))
+}
+
+/// A picture packed on all threads, in pieces; a small one comes out as png() makes it.
+pub fn png_fast(w: u64, h: u64, channels: u64, px: Vec<u8>) -> Vec<u8> needs { std.tasks.Tasks } {
+    let raw = sculptis.export.png_rows(w, h, channels, px)
+    let at: Vec<u64> = []
+    let i: u64 = 0
+    while i < raw.len() { at.push(i)
+        i += 262144 }
+    let parts: Vec<Vec<u8>> = std.tasks.par_map_dynamic(at, 1, { from => sculptis.export.deflate_part(raw[from..sculptis.rt.min(from + 262144, raw.len())], from + 262144 >= raw.len()) })
+    let packed: Vec<u8> = []
+    for p in parts { sculptis.export.add(mut packed, p[..]) }
+    sculptis.export.png_of(w, h, channels, raw, packed)
+}
+
+@overflow(wrap)
+pub fn png_rows(w: u64, h: u64, channels: u64, px: Vec<u8>) -> Vec<u8> {
 let raw: Vec<u8> = sculptis.math.room<u8>((((w * channels) + 1u64) * h));
 let stride: u64 = (w * channels);
 let y: u64 = 0u64;
@@ -2572,8 +2604,13 @@ x += 1u64;
 };
 y += 1u64;
 };
+raw
+}
+
+@overflow(wrap)
+pub fn png_of(w: u64, h: u64, channels: u64, raw: Vec<u8>, packed: Vec<u8>) -> Vec<u8> {
 let z: Vec<u8> = [120u8, 1u8];
-sculptis.export.add(mut z, sculptis.export.deflate(raw[..]));
+sculptis.export.add(mut z, packed[..]);
 sculptis.export.push_be(mut z, sculptis.export.adler(raw[..]));
 let t: Vec<u32> = sculptis.export.crc_table();
 let out: Vec<u8> = [137u8, 80u8, 78u8, 71u8, 13u8, 10u8, 26u8, 10u8];
