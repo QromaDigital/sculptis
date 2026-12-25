@@ -39,7 +39,7 @@ Sculptis 0.1.3 against [Bob](https://github.com/Bndrwe/bob) 1.3 and [Sculta](htt
 | Peak memory, small parts | 7.4 MB | **5.1 MB** | 6.3 MB |
 | Closed solids | 38 of 38 | 38 of 38 | 38 of 38 |
 
-A time is the whole run: start the program, build the model, save a GLB. On small parts most of that is Windows starting the program. Bob is faster there on all 32 parts because Sculptis has more to unpack at start; Sculptis is faster than Sculta on all 32.
+A time is the whole run: start the program, build the model, save a GLB. On small parts most of that is Windows starting the program. Bob is about 2 ms faster on each of them, and Sculptis is faster than Sculta on all 32.
 
 The larger models, in milliseconds:
 
@@ -60,7 +60,7 @@ Sculptis builds on Bob, and its pictures match Bob's. Of ten scenes, nine of the
 
 ### How it was measured
 
-On a Ryzen 5 2600 with 16 GB of memory and Windows 11. Times are the median of 12 runs (small parts) and 9 runs (larger models), with the programs taking turns in random order; averages are geometric means. The small parts are Bob's own benchmark set. The larger models were written for this test, so treat them as six examples and not as a verdict. Each GLB was read back to check that it is closed and that its volume agrees; the largest difference was 6%, on a smoothed part where Sculta divides the faces differently.
+On a Ryzen 5 2600 with 16 GB of memory and Windows 11. Times are the median of 12 runs (small parts) and 9 runs (larger models), with the programs taking turns in random order; averages are geometric means. The small parts are Bob's own benchmark set. The larger models were written for this test, so treat them as six examples and not as a verdict. Each GLB was read back to check that it is closed and that its volume agrees; the largest difference was 7%, on a smoothed part where Sculta divides the faces differently.
 
 Every number is in [`bench/`](bench). To run it yourself on Windows:
 
