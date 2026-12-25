@@ -50,7 +50,7 @@ The server has no password and no encryption. It listens on this computer only u
 
 ## In the browser
 
-`web/` holds the engine as WebAssembly (about 800 KB compressed), a small module and a page to try it in:
+`web/` holds the engine as WebAssembly (about 930 KB compressed), a small module and a page to try it in:
 
 ```js
 import { load } from './sculptis.mjs';
@@ -59,6 +59,28 @@ const { ok, bytes } = sculptis.eval({ code: 'a = box(1,1,1)', format: 'glb' });
 ```
 
 Serve the folder over HTTP to open the page, for example `python -m http.server -d web`.
+
+## Speed
+
+Time to run each job from start to finish, in milliseconds. This compares release 0.1.3 with the code in this repository, which is not in a release yet.
+
+| Job | 0.1.3 | Now | Faster |
+|---|---:|---:|---:|
+| Load a 250-part GLB assembly | 7634 | 128 | 60x |
+| 2D grille with 120 holes, offset and extruded | 4573 | 98 | 47x |
+| Emboss a badge on a dome of 81,920 triangles | 4305 | 94 | 46x |
+| Unwrap 1,600 bevelled tiles | 3628 | 180 | 20x |
+| Six moving-part clearance checks | 1826 | 115 | 16x |
+| Export five formats and read four back | 714 | 285 | 2.5x |
+| Decimate 81,920 triangles to 5% | 1280 | 615 | 2.1x |
+| MCP session of 81 messages | 1360 | 721 | 1.9x |
+| Lint 64 brackets | 261 | 194 | 1.3x |
+| Hollow cup and smooth joins | 440 | 332 | 1.3x |
+| Three-view drawing of a perforated plate | 138 | 118 | 1.2x |
+| Path-traced picture, 256 px, 16 samples | 377 | 350 | 1.1x |
+| Draft picture, 512 px | 75 | 71 | 1.1x |
+
+Each figure is the median of 7 runs on a Ryzen 5 2600 with Windows 11, with the two versions taking turns. Several of these jobs were picked because they were slow in 0.1.3, so do not expect the same gain on every script. The grille and the decimated ball come out with slightly different triangles than in 0.1.3, with the same volume. The other results match, apart from tiny rounding differences in the smooth joins and the unwrapped tiles.
 
 ## Build and test
 
@@ -69,6 +91,7 @@ bash tests/check.sh                          scripts with known sizes
 bash tests/files.sh                          every format, the other commands and the MCP server
 python tests/server.py build/sculptis.exe    the HTTP server
 node tests/web.mjs                           the web build gives the same answers as the program
+python benchmarks/bench.py --verify benchmarks/baseline.json    the timings, against saved ones from 0.1.3
 ```
 
 ## Good to know
