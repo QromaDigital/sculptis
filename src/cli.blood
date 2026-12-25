@@ -36,6 +36,7 @@ pub struct Opts {
     pub head: str
     pub tail: str
     pub held: bool
+    pub keep_session: bool
     pub local: bool
     pub res: u64
     pub compact: bool
@@ -43,7 +44,7 @@ pub struct Opts {
 
 pub const VIEWS: str = "front back left right top iso quad"
 
-pub fn bare() -> sculptis.cli.Opts { sculptis.cli.Opts { draft: false, json: false, outs: Vec.new<str>(), format: "", renders: Vec.new<str>(), scene: false, visibility: false, spp: 0u64, size: (0u64, 0u64), script: sculptis.text.st("-"), quiet: false, frames: 0u64, fps: 0u64, full: false, preview: false, strict: true, scripts: Vec.new<str>(), sets: Vec.new<str>(), variants: Vec.new<str>(), out_dir: "", exts: Vec.new<str>(), view_: 0u64, mode: 0u64, lint: 0u64, only: "", at: Option<f64>.None, notes: Vec.new<str>(), head: "", tail: "", held: false, local: false, res: 32u64, compact: false, units: ["", ""] } }
+pub fn bare() -> sculptis.cli.Opts { sculptis.cli.Opts { draft: false, json: false, outs: Vec.new<str>(), format: "", renders: Vec.new<str>(), scene: false, visibility: false, spp: 0u64, size: (0u64, 0u64), script: sculptis.text.st("-"), quiet: false, frames: 0u64, fps: 0u64, full: false, preview: false, strict: true, scripts: Vec.new<str>(), sets: Vec.new<str>(), variants: Vec.new<str>(), out_dir: "", exts: Vec.new<str>(), view_: 0u64, mode: 0u64, lint: 0u64, only: "", at: Option<f64>.None, notes: Vec.new<str>(), head: "", tail: "", held: false, keep_session: false, local: false, res: 32u64, compact: false, units: ["", ""] } }
 
 /// The options of a call from the server: the report is kept, not printed.
 pub fn plain() -> sculptis.cli.Opts {
@@ -758,7 +759,7 @@ if (f == 0.0f64) && o.scene {
 it.scene.glb_instances = Option<Vec<sculptis.lang.GlbInstances>>.Some(sculptis.rt.boxed(sculptis.lang.GlbInstances { groups: 0u64, placements: Vec.new<Option<Vec<sculptis.lang.GlbPlacement>>>() }));
 };
 it.time = [f, (n).to_f64(), (fps).to_f64()];
-it.keep = (((((n > 1u64) || sculptis.text.has(src, "frames")) || sculptis.text.has(src, "clips")) && (!(o.outs.is_empty() && o.renders.is_empty()))) && (!{
+it.keep = (o.keep_session || (((((n > 1u64) || sculptis.text.has(src, "frames")) || sculptis.text.has(src, "clips")) && (!(o.outs.is_empty() && o.renders.is_empty()))) && (!{
 let r_1: bool = false;
 for i_2 in 0u64..o.sets.len() {
 if {
@@ -768,7 +769,7 @@ sculptis.text.has(s, "\n")
 break }
 }
 r_1
-}));
+})));
 let prog: Vec<sculptis.lang.Stmt> = sculptis.lang.Interp.parsed(mut it, src, std.u64.MAX, o.sets)?;
 let r: Result<(), str> = sculptis.lang.Interp.run(mut it, prog);
 sculptis.lang.Interp.put_back(mut it, src, move prog);
@@ -1658,6 +1659,66 @@ chosen.push(i_2);
 } else if (!o.only.is_empty()) {
 return Result<(), str>.Err("no part named ${o.only}");
 };
+// Fast parallel multi-format export when multiple static output files are requested (`--out a.step --out b.3mf ...`).
+let par_outs: bool = o.outs.len() > 1u64 && n < 2u64 && it.scene.clips.is_empty() && !sculptis.lang.Scene.uv_maps(it.scene);
+if par_outs {
+    for oi in 0u64..o.outs.len() {
+        let ko = sculptis.forms.ext(o.outs[oi]);
+        if ko == "blend" || ko == "fbx" { par_outs = false; break }
+    };
+    if par_outs {
+        for ci in 0u64..chosen.len() {
+            if sculptis.mesh.Material.bind(it.scene.parts[chosen[ci]].1.mat[0]).is_some() {
+                par_outs = false;
+                break
+            }
+        }
+    }
+};
+if par_outs {
+    let sc_ro: view sculptis.lang.Scene = it.scene;
+    let out_idxs = sculptis.math.iota(o.outs.len());
+    let results: Vec<Result<Vec<u8>, str>> = std.tasks.par_map_dynamic(out_idxs, 1u64, |i_14| {
+        let path: view str = o.outs[i_14];
+        let name: str = if o.format.is_empty() { sculptis.text.st(path) } else { ".${o.format}" };
+        let kind_o: str = sculptis.forms.ext(name);
+        let to: u64 = if sculptis.text.which(kind_o, "gltf blend fbx") < 3 { 2u64 } else if (kind_o == "svg") && (o.at.is_some() || (!o.notes.is_empty())) { 100u64 } else { sculptis.cli.kind(name, sculptis.cli.WRITES) };
+        let res_data: Result<Vec<u8>, str> = if to == 0u64 {
+            let ms: Vec<view sculptis.mesh.Mesh> = [];
+            let pk = sculptis.cli.picked(sc_ro, chosen);
+            for pi in 0u64..pk.len() {
+                let m_v: view sculptis.mesh.Mesh = pk[pi].1;
+                ms.push(m_v);
+            };
+            .Ok(sculptis.export.stl(ms))
+        } else if to == 1u64 {
+            .Ok(sculptis.export.obj(sculptis.cli.picked(sc_ro, chosen)))
+        } else if to == 2u64 {
+            let takes: Vec<sculptis.export.Take> = [];
+            for ti in 0u64..(chosen.len() + 1u64) {
+                let nm = if ti < chosen.len() { sculptis.text.st(sc_ro.parts[chosen[ti]].0) } else { "" };
+                takes.push(sculptis.export.Take { name: move nm, rest: sculptis.mesh.Mesh.new(), poses: [], key: 0u64, path: [] });
+            };
+            let spans: Vec<sculptis.lang.Clip> = [sculptis.lang.Clip.new("", 0.0f64, false)];
+            spans[0u64].n = 1u64;
+            let raw = sculptis.export.glb(sculptis.cli.picked(sc_ro, chosen), Option<view sculptis.lang.Scene>.Some(sc_ro), takes, mut spans, fps);
+            let k_ext = sculptis.forms.ext(path);
+            .Ok(if k_ext == "gltf" { sculptis.formats.gltf(raw) } else { move raw })
+        } else if to < 99u64 {
+            sculptis.cli.written(to, sculptis.cli.picked(sc_ro, chosen), sc_ro.units)
+        } else if sculptis.forms.known(kind_o) {
+            sculptis.forms.write(kind_o, sculptis.cli.picked(sc_ro, chosen), sc_ro.units, o.at, o.notes, o.res)
+        } else {
+            .Err("unsupported output format: ${path}")
+        };
+        res_data
+    });
+    for i_14 in 0u64..o.outs.len() {
+        let data = (std.mem.replace(mut results[i_14], .Ok([])))?;
+        sculptis.cli.write_file(o.outs[i_14], data)?;
+        written.push(sculptis.text.st(o.outs[i_14]));
+    }
+} else {
 for i_14 in 0u64..o.outs.len() {
 let path: view str = o.outs[i_14];
 let name: str = if o.format.is_empty() {
@@ -1717,6 +1778,7 @@ sculptis.host.remove(mid);
 sculptis.cli.write_file(path, data)?;
 };
 written.push(sculptis.text.st(path));
+};
 };
 if (!o.scene) && (!o.outs.is_empty()) {
 sculptis.cli.left_out(mut it.scene, chosen);
@@ -2112,6 +2174,48 @@ sculptis.read.gltf(j, files, bin, mut f);
 }
 }
 
+/// Pure CPU mesh parser for parallel multi-file loading (returns `.None` if an external `.bin` sidecar needs disk I/O).
+@overflow(wrap)
+fn parse_loaded_bytes(move path: str, k: u64, data: Vec<u8>) -> Option<Result<sculptis.read.Loaded, str>> {
+    if k > 99u64 { return .None; };
+    let all_: sculptis.read.Loaded = sculptis.read.Loaded { path: path, parts: [], unit: "", bad: false, why: "", left: ((data.len() * 32u64) + (1u64 << 27u64)) };
+    let m: sculptis.mesh.Mesh = sculptis.mesh.Mesh.new();
+    match k {
+        0u64 | 1u64 => sculptis.cli.load_mesh(data, (k == 0u64), mut all_, mut m)
+        2u64 | 3u64 => sculptis.read.ply(data[..], mut all_, mut m)
+        4u64 => sculptis.read.mf3(data[..], mut all_)
+        _ => {
+            let (text, bin) = sculptis.read.gltf_text(data[..]);
+            let j: sculptis.read.Json = sculptis.read.Json.new(text);
+            let files: Vec<(str, Vec<u8>)> = sculptis.read.buffers(j, mut all_.why);
+            for bi in 0u64..files.len() {
+                if !files[bi].0.is_empty() { return .None; }
+            };
+            sculptis.text.piece_put_to_char(109u32, mut all_.unit);
+            if all_.why.is_empty() {
+                sculptis.read.gltf(j, files, bin, mut all_);
+            }
+        }
+    };
+    if k < 4u64 {
+        let b_2 = sculptis.cli.stem(all_.path);
+        all_.bad = (all_.bad || ((k > 1u64) && m.faces.is_empty()));
+        all_.parts.push((sculptis.text.st(b_2), m));
+    };
+    if (all_.bad || all_.parts.is_empty()) && all_.why.is_empty() {
+        sculptis.text.Tight.piece_put_to(": the file is empty, broken or cut short", mut all_.why);
+    };
+    for i_1 in 0u64..all_.parts.len() {
+        if k > 1u64 { sculptis.cli.finish(mut all_.parts[i_1].1, 0.0f64, mut all_.why); }
+    };
+    if all_.why.is_empty() {
+        .Some(.Ok(move all_))
+    } else {
+        let err_s = "${all_.path}${all_.why}";
+        .Some(.Err(move err_s))
+    }
+}
+
 @overflow(wrap)
 pub fn load_file(move path: str) -> Result<sculptis.read.Loaded, str> needs { sculptis.host.Sys, std.tasks.Tasks } {
 let k: u64 = sculptis.cli.kind(path, sculptis.cli.READS);
@@ -2231,14 +2335,52 @@ known
 }
 };
 let f_2: Vec<u32> = Vec.new<u32>();
+let tbytes = sculptis.rt.bytes_of(text);
+let tlen = tbytes.len();
 let i: u64 = 0u64;
-while (i < text.len()) {
-let end: u64 = (match sculptis.text.find(text, "\n", i) {
-.Some(o_2) => o_2
-.None => text.len()
-});
-let line: view str = text[i..end];
-i = (end + 1u64);
+while (i < tlen) {
+let start = i;
+while (i < tlen) && (tbytes[i] != 10u8) { i += 1u64; };
+let end = i;
+if (i < tlen) { i += 1u64; };
+let s0 = start;
+while (s0 < end) && ((tbytes[s0] == 32u8) || (tbytes[s0] == 9u8) || (tbytes[s0] == 13u8)) { s0 += 1u64; };
+if (s0 >= end) { continue; };
+let b0 = tbytes[s0];
+if (!stl) {
+    if (b0 == 118u8) && ((s0 + 1u64) < end) {
+        let b1 = tbytes[s0 + 1u64];
+        if (b1 == 32u8) || (b1 == 9u8) {
+            let t_3 = sculptis.cli.line_point(text[s0..end]);
+            if (t_3.1 >= 3u64) {
+                let _ = sculptis.mesh.Mesh.add_vert(mut m, t_3.0);
+            };
+            continue;
+        } else if (b1 == 116u8) && (((s0 + 2u64) >= end) || (tbytes[s0 + 2u64] == 32u8) || (tbytes[s0 + 2u64] == 9u8)) {
+            let p_2: sculptis.math.V3 = sculptis.cli.line_point(text[s0..end]).0;
+            vt.push(if (sculptis.math.V3.len2(p_2) < 1e18f64) {
+                sculptis.math.v3(p_2.x, p_2.y, 1.0f64)
+            } else {
+                sculptis.math.V3.zero()
+            });
+            continue;
+        }
+    } else if (b0 == 102u8) && ((s0 + 1u64) < end) && ((tbytes[s0 + 1u64] == 32u8) || (tbytes[s0 + 1u64] == 9u8)) {
+        let line: view str = text[s0..end];
+        let f_3: Vec<u32> = sculptis.cli.line_face(line, m.verts.len(), 0u64);
+        if (f_3.len() >= 3u64) {
+            if (!vt.is_empty()) {
+                let g: Vec<u32> = sculptis.cli.line_face(line, vt.len(), 1u64);
+                has = (has || (!g.is_empty()));
+                sculptis.uv.face(f_3, g, m.verts, vt, mut on);
+            };
+            m.faces.push(move f_3);
+        };
+        continue;
+    };
+    continue;
+};
+let line: view str = text[s0..end];
 let w: u64 = sculptis.text.which(sculptis.text.nth(line, 0u64), "v f vt vertex endloop");
 if ((stl != (w > 2u64)) || (w > 4u64)) {
 continue;
@@ -2255,24 +2397,6 @@ f_2.push(i_2);
 }
 } else if (w == 4u64) {
 m.faces.push(std.mem.take(mut f_2));
-} else if (w == 1u64) {
-let f_3: Vec<u32> = sculptis.cli.line_face(line, m.verts.len(), 0u64);
-if (f_3.len() >= 3u64) {
-if (!vt.is_empty()) {
-let g: Vec<u32> = sculptis.cli.line_face(line, vt.len(), 1u64);
-has = (has || (!g.is_empty()));
-sculptis.uv.face(f_3, g, m.verts, vt, mut on);
-};
-m.faces.push(move f_3);
-} else {
-}
-} else {
-let p_2: sculptis.math.V3 = sculptis.cli.line_point(line).0;
-vt.push(if (sculptis.math.V3.len2(p_2) < 1e18f64) {
-sculptis.math.v3(p_2.x, p_2.y, 1.0f64)
-} else {
-sculptis.math.V3.zero()
-});
 }
 };
 cut = (stl && (!sculptis.text.Word.within("endsolid", text)));
@@ -2297,44 +2421,93 @@ let res: Result<(), str> = sculptis.cli.eval_at(mut it, src, o, f, n, fps);
 while (!it.missing_assets.is_empty()) && (rounds < 1000i32) {
 let wanted: Vec<(str, u64)> = std.mem.take(mut it.missing_assets);
 let added: bool = false;
-{
-let a_2: Vec<(str, u64)> = move wanted;
-a_2.reverse();
-for i_1 in 0u64..a_2.len() {
-let w_3: (str, u64) = match move a_2.try_pop() { .Some(o_) => o_
-.None => break };
-let item: (str, u64) = move w_3;
-let path: str = item.0;
-let line: u64 = item.1;
-if ((!{
-let r_4: bool = false;
-for i_5 in 0u64..it.assets.len() {
-if {
-let f_2: view sculptis.read.Loaded = it.assets[i_5];
-(f_2.path == path)
-} { r_4 = true
-break }
-}
-r_4
-})) {
-if o.local && (!sculptis.mcp.near(path)) {
-return Result<(), str>.Err("line ${line}: ${path} is outside the folder this server may use");
+// Deduplicate missing asset requests and load independent mesh files in parallel across CPU cores!
+let batch: Vec<(str, u64)> = [];
+let has_glb_hash: bool = false;
+for wi in 0u64..wanted.len() {
+    let wpath: view str = wanted[wi].0;
+    let wline: u64 = wanted[wi].1;
+    let already = false;
+    for ai in 0u64..it.assets.len() { if it.assets[ai].path == wpath { already = true; break } };
+    if !already {
+        for bi in 0u64..batch.len() { if batch[bi].0 == wpath { already = true; break } };
+    };
+    if !already {
+        if o.local && (!sculptis.mcp.near(wpath)) {
+            return Result<(), str>.Err("line ${wline}: ${wpath} is outside the folder this server may use");
+        };
+        if sculptis.text.find(wpath, ".glb#", 0u64).is_some() { has_glb_hash = true; };
+        batch.push((sculptis.text.st(wpath), wline));
+    }
 };
+if batch.len() > 1u64 && !has_glb_hash {
+    // Read raw file bytes on the main thread (requires `Sys`), then parse all meshes in parallel!
+    let jobs: Vec<(str, u64, u64, Vec<u8>)> = Vec.with_capacity<(str, u64, u64, Vec<u8>)>(batch.len());
+    for bi in 0u64..batch.len() {
+        let (path, line) = std.mem.replace(mut batch[bi], ("", 0u64));
+        let k = sculptis.cli.kind(path, sculptis.cli.READS);
+        let raw = if k <= 99u64 {
+            match move sculptis.cli.read_bytes("reading ", path) {
+                .Ok(b) => b
+                .Err(e) => return Result<(), str>.Err("line ${line}: ${e}")
+            }
+        } else { [] };
+        jobs.push((move path, line, k, move raw));
+    };
+    let parsed: Vec<(str, u64, Option<Result<sculptis.read.Loaded, str>>)> = std.tasks.par_map_dynamic(jobs, 1u64, |job| {
+        let p_copy = sculptis.text.st(job.0);
+        let r = parse_loaded_bytes(sculptis.text.st(job.0), job.2, job.3);
+        (move p_copy, job.1, move r)
+    });
+    for li in 0u64..parsed.len() {
+        let (path, line, opt_r) = std.mem.replace(mut parsed[li], ("", 0u64, .None));
+        let one = match move opt_r {
+            .Some(.Ok(x)) => x
+            .Some(.Err(e)) => return Result<(), str>.Err("line ${line}: ${e}")
+            .None => match move sculptis.cli.load_file(move path) {
+                .Ok(x) => x
+                .Err(e) => return Result<(), str>.Err("line ${line}: ${e}")
+            }
+        };
+        it.assets.push(move one);
+        added = true;
+    }
+} else {
+for wi in 0u64..batch.len() {
+let (path, line) = std.mem.replace(mut batch[wi], ("", 0u64));
+// Re-check `it.assets` in case an earlier `.glb#N` entry already populated all parts of this GLB!
+let already_now = false;
+for ai in 0u64..it.assets.len() { if it.assets[ai].path == path { already_now = true; break } };
+if already_now { continue; };
+// Single-pass load_scene: when any part of a multi-part GLB (`file.glb#N`) is requested,
+// load `file.glb` ONCE and register every part `file.glb#0..#K` in `it.assets` immediately!
+if sculptis.text.find(path, ".glb#", 0u64) is .Some(k_hash) {
+let glb_file: str = sculptis.text.st(path[0u64..(k_hash + 4u64)]);
+let loaded_all = match move sculptis.cli.load_file(sculptis.text.st(glb_file)) {
+.Err(e) => return Result<(), str>.Err("line ${line}: ${e}")
+.Ok(x_) => x_
+};
+let n_parts = loaded_all.parts.len();
+let idx_req = (sculptis.num.parse_f64(path[(k_hash + 5u64)..path.len()]) ?? 1e9).to_u64();
+if idx_req >= n_parts {
+return Result<(), str>.Err("line ${line}: ${path}: no such part");
+};
+let p_idx: u64 = 0u64;
+loaded_all.parts.reverse();
+while move loaded_all.parts.try_pop() is .Some(part_pair) {
+let part_path = "${glb_file}#${p_idx}";
+let part_name = sculptis.text.st(sculptis.cli.base(part_path));
+it.assets.push(sculptis.read.Loaded { path: move part_path, parts: [(part_name, move part_pair.1)], unit: "m", bad: false, why: "", left: 0u64 });
+p_idx += 1u64;
+};
+} else {
 it.assets.push(move (match move sculptis.cli.load_file(move path) {
-.Err(o_6) => Result<sculptis.read.Loaded, str>.Err({
-let e: str = o_6;
-let out: str = "";
-sculptis.text.Word.piece_put_to("line ", mut out);
-sculptis.text.piece_put_to_u64(line, mut out);
-sculptis.text.Word.piece_put_to(": ", mut out);
-sculptis.text.piece_put_to_view_str(e, mut out);
-out
-})
+.Err(e) => Result<sculptis.read.Loaded, str>.Err("line ${line}: ${e}")
 .Ok(x_) => Result<sculptis.read.Loaded, str>.Ok(x_)
 })?);
+};
 added = true;
-}
-}
+};
 };
 if (!added) {
 break;
@@ -2623,25 +2796,6 @@ sculptis.host.exit(1i32);
 }
 
 @overflow(wrap)
-pub fn nth_piece(s: str, k: u64) -> Option<view str> {
-let b: [u8] = sculptis.rt.bytes_of(s);
-let from_: u64 = 0u64;
-let k_2: u64 = k;
-let i: u64 = 0u64;
-while (i <= b.len()) {
-if ((i == b.len()) || (b[i] == 47u8)) {
-if (k_2 == 0u64) {
-return Option<view str>.Some(s[from_..i]);
-};
-k_2 -= 1u64;
-from_ = (i + 1u64);
-};
-i += 1u64;
-};
-Option<view str>.None
-}
-
-@overflow(wrap)
 pub fn named(p: (str, sculptis.mesh.Mesh)) -> (view str, view sculptis.mesh.Mesh) {
 (p.0, p.1)
 }
@@ -2914,7 +3068,7 @@ pub fn pulled(src: str, local: bool, depth: u64) -> Result<str, str> needs { scu
             from_ = stop + 1
             continue }
         if k == 4 { let end = sculptis.text.find(src, ")", b) ?? src.len()
-            let ps = match move sculptis.host.read(path)? { d => match move sculptis.forms.opened(d) { .Some(h) => sculptis.forms.pieces(h.0, h.1) ?? []
+            let ps = match move sculptis.host.read(path)? { d => match move sculptis.forms.opened(d) { .Some(h) => sculptis.forms.piece_headers(h.0) ?? []
                     .None => [] } }
             if ps.is_empty() { return .Err("load_scene: $path is not a GLB file with parts in it") }
             out.push(src[from_..at])
@@ -2960,11 +3114,11 @@ pub fn reshapes(args: Vec<str>) -> bool {
 }
 
 /// Any other type. Of parts with colours on faces, ply, 3mf and amf hold them; the rest get a mesh for each material.
-pub fn written(to: u64, parts: Vec<(view str, view sculptis.mesh.Mesh)>, unit: str) -> Result<Vec<u8>, str> {
+pub fn written(to: u64, parts: Vec<(view str, view sculptis.mesh.Mesh)>, unit: str) -> Result<Vec<u8>, str> needs { std.tasks.Tasks } {
     let dyed = false
     for p in parts { if sculptis.paint.on(p.1) { dyed = true } }
     let kind = sculptis.text.nth(WRITES, to)
-    if !dyed || sculptis.text.which(kind, "3mf ply amf dae x3d wrl usda usdz") > 7 { return sculptis.files.write(to, parts, unit) }
+    if !dyed || sculptis.text.which(kind, "3mf ply amf dae x3d wrl usda usdz") > 7 { return sculptis.files.write_par(to, parts, unit) }
     if sculptis.text.which(kind, "3mf ply amf") < 3 { return sculptis.forms.write(kind, parts, unit, .None, [], 0) }
     let all: Vec<sculptis.mesh.Mesh> = []
     let named_: Vec<(str, sculptis.mesh.Mesh)> = []

@@ -133,31 +133,24 @@ pub fn round_wall(m: sculptis.mesh.Mesh, ns: Vec<sculptis.math.V3>, g: Vec<u32>,
     .Some(Bore { axis: ax, at: c, r: r, len: hi.axis(ax) - lo.axis(ax), hole: inward > 0.0 })
 }
 
-/// The thinnest wall: from the middle of faces straight in to the other side.
-/// shortcut: at most 256 faces are probed, evenly spread.
+/// The thinnest wall: from the middle of faces straight in to the other side, BVH-accelerated.
 pub fn wall(m: sculptis.mesh.Mesh) -> f64 {
     let (vs, ts) = m.tri_mesh()
+    let bvh = sculptis.spatial.TriBvh.build(vs, ts)
     let best = 1e300
     let step = ts.len() / 256 + 1
-    for i in 0..ts.len() { if i % step != 0 { continue }
-        let (a, b, c) = (vs[ts[i][0].to_u64()], vs[ts[i][1].to_u64()], vs[ts[i][2].to_u64()])
+    let i: u64 = 0
+    while i < ts.len() {
+        let t = ts[i]
+        let a = vs[t[0].to_u64()]
+        let b = vs[t[1].to_u64()]
+        let c = vs[t[2].to_u64()]
         let n = b.sub(a).cross(c.sub(a)).norm()
         let p = a.add(b).add(c).mul(1.0 / 3.0)
-        for t in ts {
-            let (q, r, s) = (vs[t[0].to_u64()], vs[t[1].to_u64()], vs[t[2].to_u64()])
-            let e = r.sub(q)
-            let f = s.sub(q)
-            // The ray p - n * d against the back of the triangle.
-            let h = f.cross(n)
-            let det = e.dot(h)
-            if det.abs() < 1e-30 { continue }
-            let w = p.sub(q)
-            let x = w.dot(h) / det
-            let g = w.cross(e)
-            let y = 0.0 - n.dot(g) / det
-            let d = 0.0 - f.dot(g) / det
-            if x >= -1e-9 && y >= -1e-9 && x + y <= 1.0 + 1e-9 && d > 1e-9 && d < best { best = d }
-        } }
+        let d = bvh.ray_hit_pos(p, n.neg(), 1e-9, best)
+        if d < best { best = d }
+        i += step
+    }
     best
 }
 
@@ -195,49 +188,149 @@ pub fn facts(m: sculptis.mesh.Mesh) -> str {
 /// What a careful maker would look at twice. how: 1 general, 2 machined, 3 printed.
 pub fn meant(a: str, b: str) -> str { if a.is_empty() && b.is_empty() { "" } else { " (intended: ${if a.is_empty() { b } else { a }})" } }
 
-pub fn lint(sc: sculptis.lang.Scene, how: u64) -> Vec<str> {
+struct LintPart {
+    active: bool
+    lo: sculptis.math.V3
+    hi: sculptis.math.V3
+    vol: f64
+    bvh: sculptis.spatial.TriBvh
+    warns: Vec<str>
+}
+
+fn lint_one_part(sc: sculptis.lang.Scene, idx: u64, k: u64) -> LintPart {
+    let p: view (str, sculptis.mesh.Mesh) = sc.parts[idx]
+    let vis = sc.shown(p.0)
+    let m: view sculptis.mesh.Mesh = p.1
+    let zero_v = sculptis.math.V3.zero()
+    let ws: Vec<str> = []
+    if !vis || m.verts.is_empty() {
+        if vis && m.faces.is_empty() {
+            ws.push("INVALID_SOLID ${p.0}: open, inside out or without volume")
+        }
+        return LintPart { active: false, lo: zero_v, hi: zero_v, vol: 0.0, bvh: sculptis.spatial.TriBvh.empty(), warns: move ws }
+    }
+    let (lo, hi) = m.bbox()
+    let d = hi.sub(lo)
+    let diag = d.len()
+    let (vs, ts) = m.tri_mesh()
+    let v: f64 = 0.0
+    let area: f64 = 0.0
+    let thin: u64 = 0
+    for ti in 0..ts.len() {
+        let t = ts[ti]
+        let a = vs[t[0].to_u64()]
+        let b = vs[t[1].to_u64()]
+        let c = vs[t[2].to_u64()]
+        let cr = b.sub(a).cross(c.sub(a))
+        let cr_len = cr.len()
+        area += cr_len * 0.5
+        v += a.dot(b.cross(c)) / 6.0
+        let long = a.to(b).max(b.to(c)).max(c.to(a))
+        if cr_len < long * long * 1e-4 { thin += 1 }
+    }
+    let wt = !ts.is_empty() && sculptis.mesh.paired(ts, vs.len())
+    let bvh = sculptis.spatial.TriBvh.build(vs, ts)
+    if m.faces.is_empty() || !wt || v <= 1e-9 * diag * diag * diag {
+        ws.push("INVALID_SOLID ${p.0}: open, inside out or without volume")
+        return LintPart { active: true, lo: lo, hi: hi, vol: v.abs(), bvh: move bvh, warns: move ws }
+    }
+    if !joined(m, diag * 1e-4) { ws.push("FLOATING_SHELL ${p.0}: ${sculptis.mesh.shells(m)} separate pieces") }
+    if thin * 200 > ts.len() { ws.push("DEGENERATE_FACES ${p.0}: $thin of ${ts.len()} triangles are slivers") }
+    let wall_t = v * 2.0 / area
+    if wall_t < diag * [0.005f64, 0.005, 0.01][k] { ws.push("THIN_WALL ${p.0}: walls about ${fx(wall_t)} on a part of ${fx(diag)}${meant(sculptis.shapes.aim(m), "")}") }
+    let (small, large) = (d.x.min(d.y).min(d.z), d.max_comp())
+    let mid = d.x + d.y + d.z - small - large
+    if large > small * (if mid >= small * 3.0 { [200.0f64, 100.0, 80.0][k] } else { [45.0f64, 25.0, 20.0][k] }) { ws.push("EXTREME_ASPECT ${p.0}: ${fx(large / small)} times as long as thin") }
+    LintPart { active: true, lo: lo, hi: hi, vol: v.abs(), bvh: move bvh, warns: move ws }
+}
+
+pub fn lint(sc: sculptis.lang.Scene, how: u64) -> Vec<str> needs { std.tasks.Tasks } {
     let out: Vec<str> = []
     let k = how - 1
-    if sc.parts.is_empty() { out.push("EMPTY_SCENE: no part to check") }
-    for p in sc.parts {
-        if !sc.shown(p.0) { continue }
-        let m: view sculptis.mesh.Mesh = p.1
-        let (lo, hi) = m.bbox()
-        let d = hi.sub(lo)
-        let diag = d.len()
-        let v = m.volume()
-        if m.faces.is_empty() || !sculptis.mesh.is_watertight(m) || v <= 1e-9 * diag * diag * diag { out.push("INVALID_SOLID ${p.0}: open, inside out or without volume")
-            continue }
-        if !joined(m, diag * 1e-4) { out.push("FLOATING_SHELL ${p.0}: ${sculptis.mesh.shells(m)} separate pieces") }
-        let thin: u64 = 0
-        let ts = sculptis.csg.tri_list(m)
-        for t in ts { let (a, b, c) = t
-            let long = a.to(b).max(b.to(c)).max(c.to(a))
-            if b.sub(a).cross(c.sub(a)).len() < long * long * 1e-4 { thin += 1 } }
-        if thin * 200 > ts.len() { out.push("DEGENERATE_FACES ${p.0}: $thin of ${ts.len()} triangles are slivers") }
-        let wall = v * 2.0 / m.area()
-        if wall < diag * [0.005f64, 0.005, 0.01][k] { out.push("THIN_WALL ${p.0}: walls about ${fx(wall)} on a part of ${fx(diag)}${meant(sculptis.shapes.aim(m), "")}") }
-        let (small, large) = (d.x.min(d.y).min(d.z), d.max_comp())
-        let mid = d.x + d.y + d.z - small - large
-        if large > small * (if mid >= small * 3.0 { [200.0f64, 100.0, 80.0][k] } else { [45.0f64, 25.0, 20.0][k] }) { out.push("EXTREME_ASPECT ${p.0}: ${fx(large / small)} times as long as thin") }
+    let np = sc.parts.len()
+    if np == 0 { out.push("EMPTY_SCENE: no part to check") }
+
+    // Evaluate per-part validity, metrics, and BVH construction in parallel across CPU cores.
+    let pids = sculptis.math.iota(np)
+    let pinfo: Vec<LintPart> = if np >= 4u64 {
+        std.tasks.par_map_dynamic(pids, 1u64, |idx| { lint_one_part(sc, idx, k) })
+    } else {
+        let v = Vec.with_capacity<LintPart>(np)
+        for idx in 0..np { v.push(lint_one_part(sc, idx, k)) }
+        v
     }
-    let pairs: u64 = 0
-    for i in 0..sc.parts.len() { for j in i + 1..sc.parts.len() {
-        let (a, b): (view (str, sculptis.mesh.Mesh), view (str, sculptis.mesh.Mesh)) = (sc.parts[i], sc.parts[j])
-        if !sc.shown(a.0) || !sc.shown(b.0) || a.1.verts.is_empty() || b.1.verts.is_empty() { continue }
-        let (al, ah) = a.1.bbox()
-        let (bl, bh) = b.1.bbox()
-        let gap = al.min(bl).to(ah.max(bh)) * [0.0003f64, 0.0005, 0.0005][k]
-        if !sculptis.csg.boxes_overlap(al, ah, bl, bh, gap) { continue }
-        pairs += 1
-        if pairs > 4096 { if pairs == 4097 { out.push("CONTACT_CHECK_INCOMPLETE: only the first 4096 close pairs were checked") }
-            continue }
-        let both = sculptis.csg.boolean_in(a.1.dup(), b.1, sculptis.csg.Op.Intersect).volume().abs()
-        if both > a.1.volume().abs().min(b.1.volume().abs()) * 1e-7 { out.push("PART_INTERSECTION ${a.0}, ${b.0}: overlap by ${fx(both)}${meant(sculptis.shapes.aim(a.1), sculptis.shapes.aim(b.1))}")
-            continue }
-        let d = sculptis.gauge.gap(a.1, b.1)
-        if d > gap * 1e-3 && d < gap { out.push("GRAZING_GAP ${a.0}, ${b.0}: ${fx(d)} apart, nearly touching${meant(sculptis.shapes.aim(a.1), sculptis.shapes.aim(b.1))}") }
-    } }
+    for idx in 0..np {
+        for wi in 0..pinfo[idx].warns.len() {
+            out.push(sculptis.text.st(pinfo[idx].warns[wi]))
+        }
+    }
+
+    // Collect close pairs by AABB overlap, then run exact BVH/CSG pair checks in parallel!
+    let gap_scale = [0.0003f64, 0.0005, 0.0005][k]
+    let close_pairs: Vec<(u64, u64, f64)> = []
+    let overflowed = false
+    for i in 0..np {
+        if !pinfo[i].active { continue }
+        let al = pinfo[i].lo
+        let ah = pinfo[i].hi
+        for j in i + 1..np {
+            if !pinfo[j].active { continue }
+            let bl = pinfo[j].lo
+            let bh = pinfo[j].hi
+            let gap_t = al.min(bl).to(ah.max(bh)) * gap_scale
+            if !sculptis.csg.boxes_overlap(al, ah, bl, bh, gap_t) { continue }
+            if close_pairs.len() < 4096u64 {
+                close_pairs.push((i, j, gap_t))
+            } else {
+                overflowed = true
+            }
+        }
+    }
+    let id = sculptis.math.Mat.ident()
+    let pair_msgs: Vec<str> = if close_pairs.len() >= 4u64 {
+        std.tasks.par_map_dynamic(close_pairs, 1u64, |pair| {
+            let (i, j, gap_t) = pair
+            let (a, b): (view (str, sculptis.mesh.Mesh), view (str, sculptis.mesh.Mesh)) = (sc.parts[i], sc.parts[j])
+            if sculptis.spatial.TriBvh.overlaps_transformed(pinfo[i].bvh, pinfo[j].bvh, id, id) {
+                let both = sculptis.csg.boolean_in(a.1.dup(), b.1, sculptis.csg.Op.Intersect).volume().abs()
+                if both > pinfo[i].vol.min(pinfo[j].vol) * 1e-7 {
+                    return "PART_INTERSECTION ${a.0}, ${b.0}: overlap by ${fx(both)}${meant(sculptis.shapes.aim(a.1), sculptis.shapes.aim(b.1))}"
+                }
+            }
+            let d = sculptis.spatial.TriBvh.min_dist_transformed(pinfo[i].bvh, pinfo[j].bvh, id, gap_t)
+            if d > gap_t * 1e-3 && d < gap_t {
+                return "GRAZING_GAP ${a.0}, ${b.0}: ${fx(d)} apart, nearly touching${meant(sculptis.shapes.aim(a.1), sculptis.shapes.aim(b.1))}"
+            }
+            ""
+        })
+    } else {
+        let msgs = Vec.with_capacity<str>(close_pairs.len())
+        for pi in 0..close_pairs.len() {
+            let (i, j, gap_t) = close_pairs[pi]
+            let (a, b): (view (str, sculptis.mesh.Mesh), view (str, sculptis.mesh.Mesh)) = (sc.parts[i], sc.parts[j])
+            let msg: str = ""
+            if sculptis.spatial.TriBvh.overlaps_transformed(pinfo[i].bvh, pinfo[j].bvh, id, id) {
+                let both = sculptis.csg.boolean_in(a.1.dup(), b.1, sculptis.csg.Op.Intersect).volume().abs()
+                if both > pinfo[i].vol.min(pinfo[j].vol) * 1e-7 {
+                    msg = "PART_INTERSECTION ${a.0}, ${b.0}: overlap by ${fx(both)}${meant(sculptis.shapes.aim(a.1), sculptis.shapes.aim(b.1))}"
+                }
+            }
+            if msg.is_empty() {
+                let d = sculptis.spatial.TriBvh.min_dist_transformed(pinfo[i].bvh, pinfo[j].bvh, id, gap_t)
+                if d > gap_t * 1e-3 && d < gap_t {
+                    msg = "GRAZING_GAP ${a.0}, ${b.0}: ${fx(d)} apart, nearly touching${meant(sculptis.shapes.aim(a.1), sculptis.shapes.aim(b.1))}"
+                }
+            }
+            msgs.push(move msg)
+        }
+        msgs
+    }
+    for pi in 0..pair_msgs.len() {
+        if !pair_msgs[pi].is_empty() { out.push(sculptis.text.st(pair_msgs[pi])) }
+    }
+    if overflowed {
+        out.push("CONTACT_CHECK_INCOMPLETE: only the first 4096 close pairs were checked")
+    }
     out
 }
 

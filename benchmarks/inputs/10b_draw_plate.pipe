@@ -1,0 +1,7 @@
+units("mm")
+plate = box(160, 120, 8, z0=0)
+  | bevel(vertical, 8, segs=12)
+  | cut(cyl(3, 20, segs=32), at=[(x, y, 0) for x in (-64, -48, -32, -16, 0, 16, 32, 48, 64) for y in (-44, -22, 0, 22, 44)])
+  | add(cyl(20, 18, z0=7, segs=64))
+  | cut(cyl(12, 60, segs=64))
+  | bevel(top_rim, 0.8, segs=3)

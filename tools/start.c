@@ -48,7 +48,8 @@ void free(void *p) {
     if (h.kind == BIG) { VirtualFree(b, 0, MEM_RELEASE); return; }
     *(void **)b = spare[h.kind]; spare[h.kind] = b;
 }
-void *calloc(size_t n, size_t z) { char *p = z && n > (size_t)-1 / z ? 0 : malloc(n * z); if (p) for (size_t i = 0; i < n * z; i++) ((volatile char *)p)[i] = 0; return p; }
+void *memset(void *, int, size_t);
+void *calloc(size_t n, size_t z) { char *p = z && n > (size_t)-1 / z ? 0 : malloc(n * z); if (p) memset(p, 0, n * z); return p; }
 void *_aligned_malloc(size_t n, size_t al) { return take(n, al < 16 ? 16 : al); }
 void _aligned_free(void *p) { free(p); }
 #include "host.c"

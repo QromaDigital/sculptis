@@ -48,6 +48,7 @@ pub const FIRST: u64 = 3u64
 
 pub struct Fill {
     pub texts: Vec<u8>
+    pub texts_str: str
     pub out: str
     pub parts: view Vec<(view str, view sculptis.mesh.Mesh)>
     pub part: u64
@@ -147,6 +148,24 @@ sculptis.files.Dot { f0: x, f1: 100.0f64, f2: false }
 @overflow(wrap)
 pub fn write(to: u64, parts: Vec<(view str, view sculptis.mesh.Mesh)>, unit: str) -> Result<Vec<u8>, str> {
     write_noted(to, parts, unit, [])
+}
+
+/// Parallelized writer entry point (runs the 3 orthographic SVG views concurrently on `to == 14`).
+pub fn write_par(to: u64, parts: Vec<(view str, view sculptis.mesh.Mesh)>, unit: str) -> Result<Vec<u8>, str> needs { std.tasks.Tasks } {
+    if to != 14u64 { return write_noted(to, parts, unit, []) }
+    let empty_all = true
+    for i in 0u64..parts.len() {
+        if !parts[i].1.faces.is_empty() { empty_all = false; break }
+    }
+    if empty_all { return .Err(sculptis.text.Tight.text("nothing to draw")) }
+    let f = sculptis.files.Fill.new(parts, to)
+    sculptis.files.Fill.draw_par(mut f, unit, [])
+    let out: str = std.mem.take(mut f.out)
+    let work: u64 = f.work
+    if sculptis.rt.max(out.len(), sculptis.rt.num_saturating_mul_u64(work, 8u64)) > (1u64 << 30u64) {
+        return .Err(sculptis.text.Tight.text("too large for this format"))
+    }
+    .Ok(sculptis.rt.bytes_of(out).to_vec())
 }
 
 @overflow(wrap)
@@ -267,17 +286,64 @@ sculptis.text.piece_put_to_char(39u32, mut out);
 };
 }
 
+/// Fast exact fixed-point decimal formatter for rounded coordinates (`round(x * fine) / fine`),
+/// avoiding 128-bit bignum `num.shortest` for all normal CAD coordinates (`|x * fine| < 1e15`).
+@inline
+fn put_rounded(x: f64, fine: f64, dot_req: bool, mut out: str) {
+    let sc = x * fine
+    if sc.is_finite() && sc.abs() < 1e15f64 {
+        let fine_u: u64 = if fine == 1e9f64 {
+            1000000000u64
+        } else if fine == 1e6f64 {
+            1000000u64
+        } else if fine == 1e4f64 {
+            10000u64
+        } else if fine == 1000.0f64 {
+            1000u64
+        } else if fine == 100.0f64 {
+            100u64
+        } else {
+            0u64
+        }
+        if fine_u > 0u64 {
+            let rv = sculptis.rt.round(sc) + 0.0f64
+            let neg = rv < 0.0f64
+            let u: u64 = (if neg { -rv } else { rv }).to_u64()
+            if neg && u > 0u64 { out.push("-") }
+            let whole = u / fine_u
+            let frac = u - whole * fine_u
+            sculptis.num.put_digits(whole, 1u64, mut out)
+            if frac == 0u64 {
+                if dot_req { out.push(".") }
+            } else {
+                out.push(".")
+                let width: u64 = if fine_u == 1000000000u64 { 9u64 } else if fine_u == 1000000u64 { 6u64 } else if fine_u == 10000u64 { 4u64 } else if fine_u == 1000u64 { 3u64 } else { 2u64 }
+                while frac % 10u64 == 0u64 {
+                    frac /= 10u64
+                    width -= 1u64
+                }
+                sculptis.num.put_digits(frac, width, mut out)
+            }
+            return
+        }
+    }
+    let at: u64 = out.len()
+    sculptis.text.piece_put_to_f64((sculptis.rt.round(sc) / fine) + 0.0f64, mut out)
+    if dot_req {
+        let has_dot: bool = false
+        for k in at..out.len() {
+            if out.byte(k) == 46u8 {
+                has_dot = true
+                break
+            }
+        }
+        if !has_dot { out.push(".") }
+    }
+}
+
 @overflow(wrap)
 pub fn Dot.piece_put_to(this: sculptis.files.Dot, mut out: str) {
-let at: u64 = out.len();
-{
-sculptis.text.piece_put_to_f64(((sculptis.rt.round((this.f0 * this.f1)) / this.f1) + 0.0f64), mut out);
-};
-if this.f2 && (sculptis.text.find(out, ".", at)).is_none() {
-{
-sculptis.text.piece_put_to_char(46u32, mut out);
-};
-}
+put_rounded(this.f0, this.f1, this.f2, mut out);
 }
 
 @overflow(wrap)
@@ -287,7 +353,12 @@ let end: u64 = if (to == 3u64) {
 } else {
 (sculptis.packed.STARTS.len() - 1u64)
 };
-sculptis.files.Fill { texts: sculptis.uv.inflate(sculptis.packed.DATA, (sculptis.packed.STARTS[end]).to_u64()), out: "", parts: parts, part: 0u64, at: sculptis.math.V3.zero(), lists: ["", ""], base: 0u64, ids: [0u64; 3], list: Vec.new<u64>(), word: "", label: "", work: 0u64, along: sculptis.math.V3.zero(), sh: sculptis.files.no_mesh(), from_: 0u64, known: Vec.new<u64>(), wide: 0u64, lots: Vec.new<Vec<u64>>(), all_: [0u64; 2], start: true, kind: 0u64, size: 1.0f64, mid: sculptis.math.V3.zero(), fine: 1e9f64 }
+let texts: Vec<u8> = sculptis.uv.inflate(sculptis.packed.data()[..], (sculptis.packed.STARTS[end]).to_u64());
+let texts_str: str = match try std.text.from_utf8_slice(texts[..]) {
+.Ok(s) => s
+.Err(_) => ""
+};
+sculptis.files.Fill { texts: texts, texts_str: texts_str, out: "", parts: parts, part: 0u64, at: sculptis.math.V3.zero(), lists: ["", ""], base: 0u64, ids: [0u64; 3], list: Vec.new<u64>(), word: "", label: "", work: 0u64, along: sculptis.math.V3.zero(), sh: sculptis.files.no_mesh(), from_: 0u64, known: Vec.new<u64>(), wide: 0u64, lots: Vec.new<Vec<u64>>(), all_: [0u64; 2], start: true, kind: 0u64, size: 1.0f64, mid: sculptis.math.V3.zero(), fine: 1e9f64 }
 }
 
 @overflow(wrap)
@@ -295,15 +366,33 @@ pub fn Fill.add(mut this: sculptis.files.Fill, k: u64) {
 let _ = sculptis.files.Fill.fill(mut this, (sculptis.packed.STARTS[k]).to_u64(), (sculptis.packed.STARTS[(k + 1u64)]).to_u64());
 }
 
+@inline
+fn push_sub(src: str, start: u64, end: u64, mut out: str) {
+out.push(src[start..end]);
+}
+
 @overflow(wrap)
 pub fn Fill.fill(mut this: sculptis.files.Fill, i: u64, end: u64) -> u64 {
 let i_2: u64 = i;
+let fast_str: bool = (this.texts_str.len() == this.texts.len());
 while (i_2 < end) {
-let c: u8 = this.texts[i_2];
-i_2 = (i_2 + 1u64);
-if (c == 126u8) {
+let start: u64 = i_2;
+while (i_2 < end) && (this.texts[i_2] != 126u8) {
+i_2 += 1u64;
+};
+if (i_2 > start) {
+if fast_str {
+push_sub(this.texts_str, start, i_2, mut this.out);
+} else {
+for k in start..i_2 {
+sculptis.text.piece_put_to_char((this.texts[k]).to_u32(), mut this.out);
+};
+};
+};
+if (i_2 < end) {
+i_2 += 1u64;
 let c_2: u8 = this.texts[i_2];
-i_2 = (i_2 + 1u64);
+i_2 += 1u64;
 if (c_2 == 41u8) {
 return i_2;
 };
@@ -311,10 +400,6 @@ i_2 = if c_2 is (112u8 | 118u8 | 110u8 | 116u8) {
 sculptis.files.Fill.rounds(mut this, c_2, i_2, end)
 } else {
 sculptis.files.Fill.one(mut this, c_2, i_2)
-};
-} else {
-{
-sculptis.text.piece_put_to_char((c).to_u32(), mut this.out);
 };
 };
 };
@@ -325,10 +410,8 @@ i_2
 pub fn Fill.one(mut this: sculptis.files.Fill, c: u8, i: u64) -> u64 {
 let i_2: u64 = i;
 if this.part >= this.parts.len() { return i_2 };
-let name: str = sculptis.text.st(this.parts[this.part].0);
 let m: view sculptis.mesh.Mesh = this.parts[this.part].1;
 let mt: view sculptis.mesh.Material = m.mat[0];
-let see: sculptis.math.V3 = sculptis.math.v3(mt.metallic, mt.roughness, (mt.alpha * (1.0f64 - (0.8f64 * mt.transmission))));
 match c {
 59u8 => {
 sculptis.text.piece_put_to_char(10u32, mut this.out);
@@ -436,19 +519,23 @@ this.at = sculptis.math.v3(sculptis.rt.round(c_3.x), sculptis.rt.round(c_3.y), s
 }
 76u8 => { this.at = sculptis.export.mean_color(mt) }
 69u8 => { this.at = sculptis.math.V3.mul(mt.emissive, mt.emission_strength) }
-77u8 => { this.at = see }
-85u8 => { this.at = sculptis.math.V3.sub(sculptis.math.V3.splat(1.0f64), see) }
+77u8 => { this.at = sculptis.math.v3(mt.metallic, mt.roughness, (mt.alpha * (1.0f64 - (0.8f64 * mt.transmission)))) }
+85u8 => { this.at = sculptis.math.V3.sub(sculptis.math.V3.splat(1.0f64), sculptis.math.v3(mt.metallic, mt.roughness, (mt.alpha * (1.0f64 - (0.8f64 * mt.transmission))))) }
 80u8 => { this.at = sculptis.math.V3.mul(sculptis.export.yup(this.mid), this.size) }
 83u8 => {
+let name: str = sculptis.text.st(this.parts[this.part].0);
 sculptis.files.Step.piece_put_to(sculptis.files.Step { f0: name }, mut this.out);
 }
 78u8 => {
+let name: str = sculptis.text.st(this.parts[this.part].0);
 sculptis.export.Xml.piece_put_to(sculptis.export.Xml { f0: name }, mut this.out);
 }
 81u8 => {
+let name: str = sculptis.text.st(this.parts[this.part].0);
 sculptis.text.Quoted.piece_put_to(sculptis.text.Quoted { f0: name, f1: true }, mut this.out);
 }
 73u8 => {
+let name: str = sculptis.text.st(this.parts[this.part].0);
 let s: str = sculptis.files.Fill.ident(this, name);
 {
 sculptis.text.piece_put_to_view_str(s, mut this.out);
@@ -764,11 +851,144 @@ pub fn Fill.rim(this: sculptis.files.Fill, s: u64) -> bool {
 (sculptis.files.Fill.of(this, sculptis.files.FLAT, sculptis.files.Fill.of(this, sculptis.files.TWIN, s)) != sculptis.files.Fill.of(this, sculptis.files.FLAT, s))
 }
 
+@inline
+fn put_step_dot(x: f64, fine: f64, mut out: str) {
+    put_rounded(x, fine, true, mut out)
+}
+
+@inline
+fn put_step_v3(v: sculptis.math.V3, fine: f64, mut out: str) {
+    put_step_dot(v.x, fine, mut out)
+    out.push(",")
+    put_step_dot(v.y, fine, mut out)
+    out.push(",")
+    put_step_dot(v.z, fine, mut out)
+}
+
+@inline
+fn put_step_id(id: u64, mut out: str) {
+    out.push("#")
+    sculptis.text.piece_put_to_u64(id, mut out)
+}
+
 @overflow(wrap)
 pub fn Fill.put(mut this: sculptis.files.Fill, k: u64, a: u64) -> u64 {
-this.ids[0u64] = a;
-sculptis.files.Fill.add(mut this, k);
-this.base
+    // Fast direct emitters for the 6 high-frequency STEP B-Rep entities (~99.99% of STEP output),
+    // bypassing the `~` bytecode template interpreter while producing byte-for-byte identical output.
+    if k == sculptis.files.VERTEX {
+        let id1 = this.base + 1u64
+        let id2 = this.base + 2u64
+        this.base = id2
+        put_step_id(id1, mut this.out)
+        this.out.push("=CARTESIAN_POINT('',(")
+        put_step_v3(this.at, this.fine, mut this.out)
+        this.out.push("));\n")
+        put_step_id(id2, mut this.out)
+        this.out.push("=VERTEX_POINT('',#")
+        sculptis.text.piece_put_to_u64(id1, mut this.out)
+        this.out.push(");\n")
+        return id2
+    }
+    if k == sculptis.files.EDGE {
+        let id1 = this.base + 1u64
+        let id2 = this.base + 2u64
+        let id3 = this.base + 3u64
+        let id4 = this.base + 4u64
+        this.base = id4
+        put_step_id(id1, mut this.out)
+        this.out.push("=DIRECTION('',(")
+        put_step_v3(this.at, this.fine, mut this.out)
+        this.out.push("));\n")
+        put_step_id(id2, mut this.out)
+        this.out.push("=VECTOR('',#")
+        sculptis.text.piece_put_to_u64(id1, mut this.out)
+        this.out.push(",1.);\n")
+        put_step_id(id3, mut this.out)
+        this.out.push("=LINE('',#")
+        sculptis.text.piece_put_to_u64(a, mut this.out)
+        this.out.push(",#")
+        sculptis.text.piece_put_to_u64(id2, mut this.out)
+        this.out.push(");\n")
+        put_step_id(id4, mut this.out)
+        this.out.push("=EDGE_CURVE('',#")
+        sculptis.text.piece_put_to_u64(this.ids[1u64], mut this.out)
+        this.out.push(",#")
+        sculptis.text.piece_put_to_u64(this.ids[2u64], mut this.out)
+        this.out.push(",#")
+        sculptis.text.piece_put_to_u64(id3, mut this.out)
+        this.out.push(",.T.);\n")
+        return id4
+    }
+    if k == sculptis.files.SIDE {
+        let id1 = this.base + 1u64
+        this.base = id1
+        put_step_id(id1, mut this.out)
+        this.out.push("=ORIENTED_EDGE('',*,*,#")
+        sculptis.text.piece_put_to_u64(a, mut this.out)
+        this.out.push(",.")
+        sculptis.text.piece_put_to_view_str(this.word, mut this.out)
+        this.out.push(".);\n")
+        return id1
+    }
+    if k == sculptis.files.LOOP {
+        let id1 = this.base + 1u64
+        let id2 = this.base + 2u64
+        this.base = id2
+        put_step_id(id1, mut this.out)
+        this.out.push("=EDGE_LOOP('',(")
+        for i in 0u64..this.list.len() {
+            if i > 0u64 { this.out.push(",#") } else { this.out.push("#") }
+            sculptis.text.piece_put_to_u64(this.list[i], mut this.out)
+        }
+        this.list.clear()
+        this.out.push("));\n")
+        put_step_id(id2, mut this.out)
+        this.out.push("=FACE_")
+        sculptis.text.piece_put_to_view_str(this.word, mut this.out)
+        this.out.push("BOUND('',#")
+        sculptis.text.piece_put_to_u64(id1, mut this.out)
+        this.out.push(",.T.);\n")
+        return id2
+    }
+    if k == sculptis.files.PLANE {
+        let id1 = this.base + 1u64
+        let id2 = this.base + 2u64
+        let id3 = this.base + 3u64
+        this.base = id3
+        put_step_id(id1, mut this.out)
+        this.out.push("=DIRECTION('',(")
+        put_step_v3(this.at, this.fine, mut this.out)
+        this.out.push("));\n")
+        put_step_id(id2, mut this.out)
+        this.out.push("=AXIS2_PLACEMENT_3D('',#")
+        sculptis.text.piece_put_to_u64(a, mut this.out)
+        this.out.push(",#")
+        sculptis.text.piece_put_to_u64(id1, mut this.out)
+        this.out.push(",$);\n")
+        put_step_id(id3, mut this.out)
+        this.out.push("=PLANE('',#")
+        sculptis.text.piece_put_to_u64(id2, mut this.out)
+        this.out.push(");\n")
+        return id3
+    }
+    if k == sculptis.files.FACE {
+        let id1 = this.base + 1u64
+        this.base = id1
+        put_step_id(id1, mut this.out)
+        this.out.push("=ADVANCED_FACE('',(")
+        for i in 0u64..this.list.len() {
+            if i > 0u64 { this.out.push(",#") } else { this.out.push("#") }
+            sculptis.text.piece_put_to_u64(this.list[i], mut this.out)
+        }
+        this.list.clear()
+        this.out.push("),#")
+        sculptis.text.piece_put_to_u64(a, mut this.out)
+        this.out.push(",.T.);\n")
+        return id1
+    }
+    this.ids[0u64] = a
+    sculptis.files.Fill.add(mut this, k)
+    this.base
 }
 
 @overflow(wrap)
@@ -1035,22 +1255,30 @@ return true;
 let p: sculptis.math.V3 = sculptis.math.V3.add(sculptis.math.V3.add(w.a, sculptis.math.V3.mul(w.way, t)), w.off);
 sculptis.csg.Grid.candidates(mut w.boxes, p, sculptis.math.v3(p.x, p.y, 1e3f64), 0.0f64, mut w.near);
 this.work = sculptis.rt.num_saturating_add_u64(this.work, w.near.len());
+let px = p.x;
+let py = p.y;
+let pz = p.z;
 for i_1 in 0u64..w.near.len() {
-let t_2: u32 = w.near[i_1];
-let a: sculptis.math.V3 = {
-let i: u64 = 0u64;
-w.pos[sculptis.files.Fill.start(this, (((t_2).to_u64() * 3u64) + i))]
-};
-let b: sculptis.math.V3 = {
-let i: u64 = 1u64;
-w.pos[sculptis.files.Fill.start(this, (((t_2).to_u64() * 3u64) + i))]
-};
-let c: sculptis.math.V3 = {
-let i: u64 = 2u64;
-w.pos[sculptis.files.Fill.start(this, (((t_2).to_u64() * 3u64) + i))]
-};
-let n: sculptis.math.V3 = sculptis.math.V3.cross(sculptis.math.V3.sub(b, a), sculptis.math.V3.sub(c, a));
-if ((n.z).abs() > 1e-9f64) && ((sculptis.math.V3.dot(sculptis.math.V3.sub(a, p), n) / n.z) > 0.0f64) && sculptis.mesh.point_in_tri(p, a, b, c, sculptis.math.v3(0.0f64, 0.0f64, n.z)) {
+let t_base: u64 = (w.near[i_1]).to_u64() * 3u64;
+let a: sculptis.math.V3 = w.pos[sculptis.files.Fill.start(this, t_base)];
+let b: sculptis.math.V3 = w.pos[sculptis.files.Fill.start(this, t_base + 1u64)];
+let c: sculptis.math.V3 = w.pos[sculptis.files.Fill.start(this, t_base + 2u64)];
+// Fast Z and 2D XY AABB reject before computing cross product / point_in_tri!
+if a.z <= pz && b.z <= pz && c.z <= pz { continue; };
+if (a.x < px && b.x < px && c.x < px) || (a.x > px && b.x > px && c.x > px) { continue; };
+if (a.y < py && b.y < py && c.y < py) || (a.y > py && b.y > py && c.y > py) { continue; };
+let abx = b.x - a.x;
+let aby = b.y - a.y;
+let acx = c.x - a.x;
+let acy = c.y - a.y;
+let nz = abx * acy - aby * acx;
+if nz.abs() <= 1e-9f64 { continue; };
+let abz = b.z - a.z;
+let acz = c.z - a.z;
+let nx = aby * acz - abz * acy;
+let ny = abz * acx - abx * acz;
+let hit_z = ((a.x - px) * nx + (a.y - py) * ny + (a.z - pz) * nz) / nz;
+if hit_z > 0.0f64 && sculptis.mesh.point_in_tri(p, a, b, c, sculptis.math.v3(0.0f64, 0.0f64, nz)) {
 return false;
 }
 };
@@ -1123,6 +1351,176 @@ sculptis.text.piece_put_to_char(32u32, mut this.label);
 sculptis.text.piece_put_to_view_str(unit, mut this.label);
 };
 sculptis.files.Fill.add(mut this, (sculptis.files.DRAWING + 2u64));
+}
+
+@overflow(wrap)
+fn seen_ro(f: sculptis.files.Fill, mut w: sculptis.files.View, t: f64, mut work: u64) -> bool {
+if (work > (1u64 << 27u64)) {
+return true;
+};
+let p: sculptis.math.V3 = sculptis.math.V3.add(sculptis.math.V3.add(w.a, sculptis.math.V3.mul(w.way, t)), w.off);
+sculptis.csg.Grid.candidates(mut w.boxes, p, sculptis.math.v3(p.x, p.y, 1e3f64), 0.0f64, mut w.near);
+work = sculptis.rt.num_saturating_add_u64(work, w.near.len());
+let px = p.x;
+let py = p.y;
+let pz = p.z;
+for i_1 in 0u64..w.near.len() {
+let t_base: u64 = (w.near[i_1]).to_u64() * 3u64;
+let a: sculptis.math.V3 = w.pos[sculptis.files.Fill.start(f, t_base)];
+let b: sculptis.math.V3 = w.pos[sculptis.files.Fill.start(f, t_base + 1u64)];
+let c: sculptis.math.V3 = w.pos[sculptis.files.Fill.start(f, t_base + 2u64)];
+if a.z <= pz && b.z <= pz && c.z <= pz { continue; };
+if (a.x < px && b.x < px && c.x < px) || (a.x > px && b.x > px && c.x > px) { continue; };
+if (a.y < py && b.y < py && c.y < py) || (a.y > py && b.y > py && c.y > py) { continue; };
+let abx = b.x - a.x;
+let aby = b.y - a.y;
+let acx = c.x - a.x;
+let acy = c.y - a.y;
+let nz = abx * acy - aby * acx;
+if nz.abs() <= 1e-9f64 { continue; };
+let abz = b.z - a.z;
+let acz = c.z - a.z;
+let nx = aby * acz - abz * acy;
+let ny = abz * acx - abx * acz;
+let hit_z = ((a.x - px) * nx + (a.y - py) * ny + (a.z - pz) * nz) / nz;
+if hit_z > 0.0f64 && sculptis.mesh.point_in_tri(p, a, b, c, sculptis.math.v3(0.0f64, 0.0f64, nz)) {
+return false;
+}
+};
+true
+}
+
+@overflow(wrap)
+fn draw_one_view(f: sculptis.files.Fill, lo: sculptis.math.V3, k: f64, i_2: u64) -> (str, str, u64) {
+let pos: Vec<sculptis.math.V3> = Vec.with_capacity<sculptis.math.V3>(f.sh.pos.len());
+for i_6 in 0u64..f.sh.pos.len() {
+    pos.push(sculptis.files.turned(sculptis.math.V3.mul(sculptis.math.V3.sub(f.sh.pos[i_6], lo), k), i_2));
+};
+let nt = f.sh.idx.len() / 3u64;
+let boxes: Vec<(sculptis.math.V3, sculptis.math.V3)> = Vec.with_capacity<(sculptis.math.V3, sculptis.math.V3)>(nt);
+for ti in 0u64..nt {
+    let base = ti * 3u64;
+    let p0 = pos[sculptis.files.Fill.start(f, base)];
+    let p1 = pos[sculptis.files.Fill.start(f, base + 1u64)];
+    let p2 = pos[sculptis.files.Fill.start(f, base + 2u64)];
+    boxes.push((p0.min(p1).min(p2), p0.max(p1).max(p2)));
+};
+let w: sculptis.files.View = sculptis.files.View { pos: pos, boxes: sculptis.csg.Grid.new(move boxes), near: Vec.new<u32>(), a: sculptis.math.V3.zero(), way: sculptis.math.V3.zero(), off: sculptis.math.V3.zero() };
+let hidden: str = "";
+let visible: str = "";
+let work: u64 = 0u64;
+for i_8 in 0u64..f.sh.idx.len() {
+    let s_3: u64 = i_8;
+    let t: u64 = sculptis.files.Fill.of(f, sculptis.files.TWIN, s_3);
+    if (t >= s_3) && sculptis.files.Fill.rim(f, s_3) {
+        let n_2: sculptis.math.V3 = sculptis.files.turned(f.sh.nrm[sculptis.files.Fill.of(f, sculptis.files.FLAT, s_3)], i_2);
+        let o: sculptis.math.V3 = if (t < std.u64.MAX) {
+            sculptis.files.turned(f.sh.nrm[sculptis.files.Fill.of(f, sculptis.files.FLAT, t)], i_2)
+        } else {
+            sculptis.math.V3.zero()
+        };
+        if ((sculptis.math.V3.dot(n_2, o) < 0.8f64) || ((n_2.z > 1e-6f64) != (o.z > 1e-6f64))) {
+            w.a = w.pos[sculptis.files.Fill.start(f, s_3)];
+            w.way = sculptis.files.turned(sculptis.math.V3.mul(sculptis.files.Fill.way(f, s_3), k), i_2);
+            w.off = sculptis.math.V3.mul(sculptis.math.V3.add(sculptis.math.V3.add(n_2, o), sculptis.math.v3(0.0f64, 0.0f64, 1.0f64)), 0.01f64);
+            let n: f64 = ((sculptis.math.V3.len(sculptis.math.v3(w.way.x, w.way.y, 0.0f64)) * 2.0f64)).ceil();
+            let from_: f64 = 0.0f64;
+            let t_s: f64 = 0.0f64;
+            let now: bool = false;
+            while (t_s <= n) {
+                let see: bool = if (t_s < n) { seen_ro(f, mut w, ((t_s + 0.5f64) / n), mut work) } else { (!now) };
+                if (see != now) {
+                    let to: f64 = (t_s / n);
+                    let step: f64 = (0.25f64 / n);
+                    while (t_s > 0.0f64) && (t_s < n) && (step > 1e-4f64) {
+                        to += if (seen_ro(f, mut w, to, mut work) == now) { step } else { (-step) };
+                        step = (step / 2.0f64);
+                    };
+                    if (to > from_) {
+                        let p: sculptis.math.V3 = sculptis.math.V3.add(w.a, sculptis.math.V3.mul(w.way, from_));
+                        let q: sculptis.math.V3 = sculptis.math.V3.add(w.a, sculptis.math.V3.mul(w.way, to));
+                        if now {
+                            sculptis.text.piece_put_to_char(77u32, mut visible);
+                            sculptis.files.Dot.piece_put_to(sculptis.files.paper(p.x), mut visible);
+                            sculptis.text.piece_put_to_char(32u32, mut visible);
+                            sculptis.files.Dot.piece_put_to(sculptis.files.paper((-p.y)), mut visible);
+                            sculptis.text.piece_put_to_char(76u32, mut visible);
+                            sculptis.files.Dot.piece_put_to(sculptis.files.paper(q.x), mut visible);
+                            sculptis.text.piece_put_to_char(32u32, mut visible);
+                            sculptis.files.Dot.piece_put_to(sculptis.files.paper((-q.y)), mut visible);
+                        } else {
+                            sculptis.text.piece_put_to_char(77u32, mut hidden);
+                            sculptis.files.Dot.piece_put_to(sculptis.files.paper(p.x), mut hidden);
+                            sculptis.text.piece_put_to_char(32u32, mut hidden);
+                            sculptis.files.Dot.piece_put_to(sculptis.files.paper((-p.y)), mut hidden);
+                            sculptis.text.piece_put_to_char(76u32, mut hidden);
+                            sculptis.files.Dot.piece_put_to(sculptis.files.paper(q.x), mut hidden);
+                            sculptis.text.piece_put_to_char(32u32, mut hidden);
+                            sculptis.files.Dot.piece_put_to(sculptis.files.paper((-q.y)), mut hidden);
+                        }
+                    };
+                    from_ = to;
+                    now = see;
+                };
+                t_s += 1.0f64;
+            }
+        }
+    }
+};
+(move hidden, move visible, work)
+}
+
+@overflow(wrap)
+pub fn Fill.draw_par(mut this: sculptis.files.Fill, unit: str, notes: Vec<str>) needs { std.tasks.Tasks } {
+let all_: sculptis.export.Shaded = sculptis.files.no_mesh();
+for i_1 in 0u64..this.parts.len() {
+    let m: view sculptis.mesh.Mesh = this.parts[i_1].1;
+    let mid: sculptis.math.V3 = sculptis.export.part_pivot(m, 0u8);
+    let sh: sculptis.export.Shaded = sculptis.files.shaded(this.kind, m);
+    sculptis.files.Fill.load(mut this, mid, move sh);
+    let n: u32 = sculptis.rt.u32_of((all_.pos.len()).to_i64());
+    for i_2 in 0u64..this.sh.pos.len() { all_.pos.push(this.sh.pos[i_2]); };
+    for i_3 in 0u64..this.sh.idx.len() { all_.idx.push((this.sh.idx[i_3] + n)); }
+};
+this.sh = all_;
+sculptis.files.Fill.flats(mut this);
+let t_4 = sculptis.mesh.extent(this.sh.pos);
+let lo: sculptis.math.V3 = t_4.0;
+let hi: sculptis.math.V3 = t_4.1;
+let size: sculptis.math.V3 = sculptis.math.V3.sub(hi, lo);
+let k: f64 = (120.0f64 / sculptis.math.fmax(size.x, sculptis.math.fmax(size.y, size.z)));
+let s: sculptis.math.V3 = sculptis.math.V3.mul(size, k);
+let x: f64 = (s.x + 35.0f64);
+let y: f64 = ((s.y + s.z) + 35.0f64);
+this.fine = 100.0f64;
+this.at = sculptis.math.v3(((x + s.y) + 15.0f64), (y + 15.0f64), 0.0f64);
+sculptis.files.Fill.add(mut this, sculptis.files.DRAWING);
+let bores: Vec<sculptis.extra.Bore> = [];
+if !notes.is_empty() {
+    for i in 0..this.parts.len() { for bore in sculptis.extra.bores(this.parts[i].1) { bores.push(bore) } }
+};
+let sides_v: Vec<u64> = [0u64, 1u64, 2u64];
+let views: Vec<(str, str, u64)> = std.tasks.par_map_dynamic(sides_v, 1u64, |side| {
+    draw_one_view(this, lo, k, side)
+});
+for i_2 in 0u64..3u64 {
+    let (hid, vis, wk) = std.mem.replace(mut views[i_2], ("", "", 0u64));
+    this.work = sculptis.rt.num_saturating_add_u64(this.work, wk);
+    this.lists[0u64] = move hid;
+    this.lists[1u64] = move vis;
+    this.at = sculptis.math.v3(if (i_2 == 1u64) { x } else { 25.0f64 }, if (i_2 == 2u64) { (s.y + 10.0f64) } else { (y - 10.0f64) }, 0.0f64);
+    sculptis.files.Fill.add(mut this, (sculptis.files.DRAWING + 1u64));
+    if !bores.is_empty() {
+        let axes: [(u64, u64, u64); 3] = [(0, 2, 1), (1, 2, 0), (0, 1, 2)];
+        let (u, up, depth) = axes[i_2];
+        let origin = this.at;
+        sculptis.forms.callouts(mut this.out, bores, notes, depth, u, up, origin.x - lo.axis(u) * k, origin.y + lo.axis(up) * k, k);
+    }
+};
+sculptis.files.Fill.measure(mut this, size.x, k, unit, sculptis.math.v3(25.0f64, y, 0.0f64));
+sculptis.files.Fill.measure(mut this, size.y, k, unit, sculptis.math.v3(x, y, 0.0f64));
+sculptis.files.Fill.measure(mut this, size.z, k, unit, sculptis.math.v3(15.0f64, (y - 10.0f64), (-90.0f64)));
+sculptis.text.Word.piece_put_to("</svg>\n", mut this.out);
 }
 
 @overflow(wrap)

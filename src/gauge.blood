@@ -1,90 +1,194 @@
 namespace sculptis.gauge
 
-@overflow(wrap)
+// Exact surface-to-surface clearance and kinematic sweep clearance (swing_clear / slide_clear).
+// Uses dual-BVH rigid-transform overlap & branch-and-bound minimum distance instead of
+// per-pose mesh cloning and full 3D CSG intersections.
+
+/// Minimum distance between two open 3D line segments (p, q) and (r, s), or 1e300 if closest
+/// points occur at segment endpoints (which vertex-triangle checks cover).
+@inline
 pub fn between(p: sculptis.math.V3, q: sculptis.math.V3, r: sculptis.math.V3, s: sculptis.math.V3) -> f64 {
-let d: sculptis.math.V3 = sculptis.math.V3.sub(q, p);
-let e: sculptis.math.V3 = sculptis.math.V3.sub(s, r);
-let w: sculptis.math.V3 = sculptis.math.V3.sub(p, r);
-let dd: f64 = sculptis.math.V3.len2(d);
-let ee: f64 = sculptis.math.V3.len2(e);
-let de: f64 = sculptis.math.V3.dot(d, e);
-let m: f64 = ((dd * ee) - (de * de));
-let t: f64 = (((de * sculptis.math.V3.dot(e, w)) - (ee * sculptis.math.V3.dot(d, w))) / m);
-let u: f64 = (((dd * sculptis.math.V3.dot(e, w)) - (de * sculptis.math.V3.dot(d, w))) / m);
-if (m > ((dd * ee) * 1e-12f64)) && (t > 0.0f64) && (t < 1.0f64) && (u > 0.0f64) && (u < 1.0f64) {
-sculptis.math.V3.len(sculptis.math.V3.sub(sculptis.math.V3.add(w, sculptis.math.V3.mul(d, t)), sculptis.math.V3.mul(e, u)))
-} else {
-1e300f64
-}
-}
-
-@overflow(wrap)
-pub fn rims(t: (sculptis.math.V3, sculptis.math.V3, sculptis.math.V3), u: (sculptis.math.V3, sculptis.math.V3, sculptis.math.V3)) -> f64 {
-let t_2: [sculptis.math.V3; 3] = [t.0, t.1, t.2];
-let u_2: [sculptis.math.V3; 3] = [u.0, u.1, u.2];
-let best: f64 = 1e300f64;
-let i: u64 = 0u64;
-while (i < 3u64) {
-let j: u64 = 0u64;
-while (j < 3u64) {
-best = sculptis.math.fmin(best, sculptis.gauge.between(t_2[i], t_2[((i + 1u64) % 3u64)], u_2[j], u_2[((j + 1u64) % 3u64)]));
-j = (j + 1u64);
-};
-i = (i + 1u64);
-};
-best
+    let d = q.sub(p)
+    let e = s.sub(r)
+    let w = p.sub(r)
+    let dd = d.len2()
+    let ee = e.len2()
+    let de = d.dot(e)
+    let m = dd * ee - de * de
+    if m <= dd * ee * 1e-12 { return 1e300 }
+    let ew = e.dot(w)
+    let dw = d.dot(w)
+    let t = (de * ew - ee * dw) / m
+    if t <= 0.0 || t >= 1.0 { return 1e300 }
+    let u = (dd * ew - de * dw) / m
+    if u <= 0.0 || u >= 1.0 { return 1e300 }
+    w.add(d.mul(t)).sub(e.mul(u)).len()
 }
 
-@overflow(wrap)
+/// Minimum edge-to-edge distance between two triangles.
+@inline
+pub fn rims(
+    t: (sculptis.math.V3, sculptis.math.V3, sculptis.math.V3),
+    u: (sculptis.math.V3, sculptis.math.V3, sculptis.math.V3)
+) -> f64 {
+    let t2: [sculptis.math.V3; 3] = [t.0, t.1, t.2]
+    let u2: [sculptis.math.V3; 3] = [u.0, u.1, u.2]
+    let best = 1e300
+    for i in 0u64..3u64 {
+        let a0 = t2[i]
+        let a1 = t2[(i + 1) % 3]
+        for j in 0u64..3u64 {
+            let d = between(a0, a1, u2[j], u2[(j + 1) % 3])
+            if d < best { best = d }
+        }
+    }
+    best
+}
+
+/// Exact clearance between two meshes: returns `-1e-6` if they intersect with positive volume,
+/// otherwise the exact minimum surface-to-surface distance.
 pub fn gap(a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh) -> f64 {
-let t_1 = sculptis.mesh.Mesh.bbox(a);
-let al: sculptis.math.V3 = t_1.0;
-let ah: sculptis.math.V3 = t_1.1;
-let t_2 = sculptis.mesh.Mesh.bbox(b);
-let bl: sculptis.math.V3 = t_2.0;
-let bh: sculptis.math.V3 = t_2.1;
-if sculptis.csg.boxes_overlap(al, ah, bl, bh, 0.0f64) {
-let both: sculptis.mesh.Mesh = sculptis.csg.boolean(a, b, sculptis.csg.Op.Intersect);
-let least: f64 = sculptis.math.fmin(sculptis.math.V3.to(al, ah), sculptis.math.V3.to(bl, bh));
-let v: f64 = sculptis.mesh.Mesh.volume(both);
-if (v > (((least * least) * least) * 1e-12f64)) {
-return (-1e-6f64);
-}
-};
-let p: (Vec<sculptis.math.V3>, Vec<[u32; 3]>) = sculptis.mesh.Mesh.tri_mesh(a);
-let q: (Vec<sculptis.math.V3>, Vec<[u32; 3]>) = sculptis.mesh.Mesh.tri_mesh(b);
-let d: f64 = sculptis.lang.clearance(p, q, 1e300f64, 0.0f64);
-d
+    let (al, ah) = a.bbox()
+    let (bl, bh) = b.bbox()
+    let (va, ta) = a.tri_mesh()
+    let (vb, tb) = b.tri_mesh()
+    let bvh_a = sculptis.spatial.TriBvh.build(va, ta)
+    let bvh_b = sculptis.spatial.TriBvh.build(vb, tb)
+    let id = sculptis.math.Mat.ident()
+    if sculptis.csg.boxes_overlap(al, ah, bl, bh, 0.0)
+        && sculptis.spatial.TriBvh.overlaps_transformed(bvh_a, bvh_b, id, id) {
+        let both = sculptis.csg.boolean(a, b, sculptis.csg.Op.Intersect)
+        let least = sculptis.math.fmin(al.to(ah), bl.to(bh))
+        if both.volume() > least * least * least * 1e-12 {
+            return -1e-6
+        }
+    }
+    sculptis.spatial.TriBvh.min_dist_transformed(bvh_a, bvh_b, id, 1e300)
 }
 
-@overflow(wrap)
-pub fn gap_on_way(a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, end: f64, steps: u64, more: f64, to: (sculptis.math.V3, f64) -> sculptis.math.V3) -> (f64, f64) {
-let more_2: f64 = if (end < 0.0f64) {
-(-more)
-} else {
-more
-};
-let best: (f64, f64) = (1e300f64, 0.0f64);
-for i_1 in 0u64..(steps + 3u64) {
-let i: u64 = i_1;
-let t: f64 = if (i == 0u64) {
-(-more_2)
-} else if (i > (steps + 1u64)) {
-(end + more_2)
-} else {
-((end * ((i - 1u64)).to_f64()) / (steps).to_f64())
-};
-let m: sculptis.mesh.Mesh = sculptis.mesh.Mesh.dup(a);
-for i_2 in 0u64..m.verts.len() {
-m.verts[i_2] = to(m.verts[i_2], t);
-};
-let d: f64 = sculptis.gauge.gap(m, b);
-if (d < best.0) {
-best = (d, t);
-};
-if (d <= 0.0f64) {
-break;
+/// Kinematic sweep clearance for rigid rotation (`turns = true`) or translation (`turns = false`).
+/// Builds both BVHs ONCE and uses exact rigid-body displacement triangle-inequality pruning:
+/// if `d(t_ref) - max_displacement(t_ref, t) >= best`, pose `t` mathematically cannot improve `best`!
+pub fn gap_on_rigid(
+    a: sculptis.mesh.Mesh,
+    b: sculptis.mesh.Mesh,
+    turns: bool,
+    origin: sculptis.math.V3,
+    axis_or_dir: sculptis.math.V3,
+    end: f64,
+    steps: u64,
+    more: f64
+) -> (f64, f64) {
+    let more2 = if end < 0.0 { -more } else { more }
+    let (va, ta) = a.tri_mesh()
+    let (vb, tb) = b.tri_mesh()
+    let bvh_a = sculptis.spatial.TriBvh.build(va, ta)
+    let bvh_b = sculptis.spatial.TriBvh.build(vb, tb)
+    let least = sculptis.math.fmin(bvh_a.diag, bvh_b.diag)
+    let vol_thresh = least * least * least * 1e-12
+
+    // Compute exact maximum radial distance of `a` from rotation axis (or |dir| for translation).
+    let ax_n = axis_or_dir.norm()
+    let max_r2 = 0.0f64
+    if turns {
+        for i in 0..va.len() {
+            let rel = va[i].sub(origin)
+            let proj = ax_n.mul(rel.dot(ax_n))
+            let r2 = rel.sub(proj).len2()
+            if r2 > max_r2 { max_r2 = r2 }
+        }
+    }
+    let max_r = max_r2.sqrt()
+    let dir_len = axis_or_dir.len()
+
+    let n_poses = steps + 3
+    let ts = Vec.with_capacity<f64>(n_poses)
+    for i in 0..n_poses {
+        let t = if i == 0 {
+            -more2
+        } else if i > steps + 1 {
+            end + more2
+        } else {
+            end * (i - 1).to_f64() / steps.to_f64()
+        }
+        ts.push(t)
+    }
+
+    // Pass 1 (O(steps * log T), ~0.2 ms): sample 8 spread vertices of `a` across all poses
+    // to immediately discover a tight upper bound `cap_ub` (keeping `best` strictly ordered!).
+    let sample_step = sculptis.rt.max(va.len() / 8, 1u64)
+    let cap_ub: f64 = 1e300
+    let work_a = bvh_a.clone_bvh()
+    let pq = sculptis.spatial.MinHeap.with_capacity(64)
+    for i in 0..n_poses {
+        let t = ts[i]
+        let (mat, _) = if turns {
+            sculptis.spatial.rigid_rot_mat(origin, axis_or_dir, t)
+        } else {
+            sculptis.spatial.rigid_trans_mat(axis_or_dir.mul(t))
+        }
+        let k: u64 = 0
+        while k < va.len() {
+            let d = bvh_b.closest_dist(mat.point(va[k]), cap_ub)
+            if d < cap_ub { cap_ub = d }
+            k += sample_step
+        }
+    }
+    let ub_margin = cap_ub * (1.0 + 1e-11) + 1e-11
+
+    // Pass 2: exact evaluation across all poses using refitted tight AABBs, pre-seeded `ub_margin`,
+    // and exact rigid-body displacement triangle-inequality pruning!
+    let best: (f64, f64) = (1e300, 0.0)
+    let ref_t: f64 = 0.0
+    let ref_d: f64 = -1.0
+    for i in 0..n_poses {
+        let t = ts[i]
+        let cur_cap = sculptis.math.fmin(best.0, ub_margin)
+        let delta = if ref_d > 0.0 {
+            let dt = (t - ref_t).abs()
+            if turns {
+                let rad = sculptis.math.deg(dt) * 0.5
+                2.0 * max_r * sculptis.elementary.trig_of_sin(sculptis.math.fmin(rad, sculptis.math.PI * 0.5)).abs()
+            } else {
+                dt * dir_len
+            }
+        } else {
+            1e300
+        }
+        let lb = ref_d - delta
+        if ref_d > 0.0 && lb > 0.0 && lb >= cur_cap {
+            continue
+        }
+
+        let mat = if turns {
+            let (m, _) = sculptis.spatial.rigid_rot_mat(origin, axis_or_dir, t)
+            sculptis.spatial.TriBvh.refit_transformed(bvh_a, m, mut work_a)
+            m
+        } else {
+            let delta_v = axis_or_dir.mul(t)
+            sculptis.spatial.TriBvh.refit_translated(bvh_a, delta_v, mut work_a)
+            sculptis.math.Mat.translate(delta_v)
+        }
+
+        let may_overlap = !(ref_d > 0.0 && lb > 0.0)
+        let d: f64 = if may_overlap && sculptis.spatial.TriBvh.overlaps_refitted(work_a, bvh_b) {
+            let m = a.transformed(mat)
+            let both = sculptis.csg.boolean(m, b, sculptis.csg.Op.Intersect)
+            if both.volume() > vol_thresh {
+                -1e-6
+            } else {
+                sculptis.spatial.TriBvh.min_dist_refitted(work_a, bvh_b, cur_cap, mut pq)
+            }
+        } else {
+            sculptis.spatial.TriBvh.min_dist_refitted(work_a, bvh_b, cur_cap, mut pq)
+        }
+        if d > 0.0 {
+            ref_t = t
+            ref_d = d
+        }
+        if d < best.0 { best = (d, t) }
+        if d <= 0.0 { break }
+    }
+    best
 }
-};
-best
-}
+

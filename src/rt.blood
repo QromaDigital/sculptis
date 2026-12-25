@@ -37,12 +37,6 @@ pub fn to_i64(x: f64) -> i64 {
 }
 
 @inline
-pub fn fmin(a: f64, b: f64) -> f64 { if b < a { b } else { a } }
-
-@inline
-pub fn fmax(a: f64, b: f64) -> f64 { if b > a { b } else { a } }
-
-@inline
 pub fn pow5(x: f64) -> f64 { let s = x * x
     x * (s * s) }
 
@@ -57,9 +51,6 @@ pub fn round(x: f64) -> f64 {
 pub fn signum(x: f64) -> f64 { if x != x { x } else if (x.to_bits() >> 63) == 1 { -1.0 } else { 1.0 } }
 
 @inline
-pub fn f64_copysign(x: f64, s: f64) -> f64 { std.f64.copysign(x, s) }
-
-@inline
 pub fn f64_is_sign_negative(x: f64) -> bool { (x.to_bits() >> 63) == 1 }
 
 @inline
@@ -67,9 +58,6 @@ pub fn f64_from_bits(b: u64) -> f64 { std.f64.from_bits(b) }
 
 @inline
 pub fn f32_from_bits(b: u32) -> f32 { std.f32.from_bits(b) }
-
-@inline
-pub fn f64_round_ties_even(x: f64) -> f64 { x.round_ties_even() }
 
 @inline
 pub fn num_saturating_sub_u64(a: u64, b: u64) -> u64 { if a > b { a - b } else { 0 } }
@@ -124,10 +112,6 @@ pub fn num_wrapping_neg_i32(a: i32) -> i32 { 0 - a }
 pub fn num_wrapping_neg_u32(a: u32) -> u32 { 0 - a }
 
 @inline
-@overflow(wrap)
-pub fn num_wrapping_neg_u64(a: u64) -> u64 { 0 - a }
-
-@inline
 pub fn slice_get<T>(v: [T], i: u64) -> Option<view T> { if i < v.len() { .Some(v[i]) } else { .None } }
 
 @inline
@@ -174,7 +158,11 @@ pub fn vec_resize<T: std.Clone>(mut v: Vec<T>, n: u64, x: T) {
     while v.len() < n { v.push(x.clone()) }
 }
 
-pub fn vec_extend_from_slice<T: std.Clone>(mut v: Vec<T>, xs: [T]) { for i in 0..xs.len() { v.push(xs[i].clone()) } }
+pub fn vec_extend_from_slice<T: std.Clone>(mut v: Vec<T>, xs: [T]) {
+    if xs.len() == 0 { return }
+    v.reserve(xs.len())
+    for i in 0..xs.len() { v.push(xs[i].clone()) }
+}
 
 @inline
 pub fn slice_copy_from_slice<T: std.Copy>(mut v: [T], xs: [T]) { for i in 0..xs.len() { v[i] = xs[i] } }
@@ -188,19 +176,6 @@ pub fn str_trim(s: str) -> view str {
     while a < b && is_space(s.byte(a)) { a += 1 }
     while b > a && is_space(s.byte(b - 1)) { b -= 1 }
     s[a..b]
-}
-
-pub fn str_trim_start_matches(s: str, c: u32) -> view str {
-    let a: u64 = 0
-    while a < s.len() && s.byte(a).to_u32() == c { a += 1 }
-    s[a..s.len()]
-}
-
-pub fn str_rfind(s: str, c: u32) -> Option<u64> {
-    let i = s.len()
-    while i > 0 { i -= 1
-        if s.byte(i).to_u32() == c { return .Some(i) } }
-    .None
 }
 
 pub fn char_to_ascii_lowercase(c: u32) -> u32 { if c >= 65 && c <= 90 { c + 32 } else { c } }

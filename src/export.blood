@@ -2475,85 +2475,84 @@ if (per > 2u64) && (i > 27u64) {
 @overflow(wrap)
 pub fn deflate(data: [u8]) -> Vec<u8> { sculptis.export.deflate_part(data, true) }
 
-/// One piece of a longer stream; all but the last end on a whole byte, so that pieces can be put together.
+/// One piece of a longer deflate stream using compact u32 hash tables, fast tail-byte
+/// match rejection, and skipped deep-match hash updates.
 @overflow(wrap)
 pub fn deflate_part(data: [u8], last: bool) -> Vec<u8> {
-let w: sculptis.export.BitWriter = sculptis.export.BitWriter { out: sculptis.math.room<u8>(((data.len() / 4u64) + 64u64)), acc: 0u64, n: 0u32 };
-sculptis.export.BitWriter.put(mut w, if last { 1u32 } else { 0u32 }, 1u32);
-sculptis.export.BitWriter.put(mut w, 1u32, 2u32);
-let head: Vec<u64> = sculptis.math.filled((1u64 << sculptis.export.deflate_HB), std.u64.MAX);
-let prev: Vec<u64> = sculptis.math.filled(data.len(), std.u64.MAX);
-let n: u64 = data.len();
-let i: u64 = 0u64;
-while (i < n) {
-let best_len: u64 = 0u64;
-let best_d: u64 = 0u64;
-if ((i + 3u64) <= n) {
-let h: u64 = (((((data[i]).to_u64() << 10u64) ^ ((data[(i + 1u64)]).to_u64() << 5u64)) ^ (data[(i + 2u64)]).to_u64()) & ((1u64 << sculptis.export.deflate_HB) - 1u64));
-let cand: u64 = head[h];
-let chain: i32 = 0i32;
-while (cand != std.u64.MAX) && (chain < 32i32) && ((i - cand) <= 32768u64) {
-let l: u64 = 0u64;
-let maxl: u64 = if ((n - i) < 258u64) {
-(n - i)
-} else {
-258u64
-};
-while (l < maxl) && (data[(cand + l)] == data[(i + l)]) {
-l += 1u64;
-};
-if (l > best_len) {
-best_len = l;
-best_d = (i - cand);
-if (l == maxl) {
-break;
-}
-};
-cand = prev[cand];
-chain += 1i32;
-};
-prev[i] = head[h];
-head[h] = i;
-};
-if (best_len >= 3u64) {
-let li: u64 = 0u64;
-while (li < 28u64) && ((sculptis.export.LBASE[(li + 1u64)]).to_u32() <= sculptis.rt.u32_of((best_len).to_i64())) {
-li += 1u64;
-};
-sculptis.export.lit(mut w, (257u32 + sculptis.rt.u32_of((li).to_i64())));
-let bits: u32 = sculptis.rt.u32_of((sculptis.export.extra(li, 4u64)).to_i64());
-if (bits > 0u32) {
-sculptis.export.BitWriter.put(mut w, (sculptis.rt.u32_of((best_len).to_i64()) - (sculptis.export.LBASE[li]).to_u32()), bits);
-};
-let di: u64 = 0u64;
-while (di < 29u64) && ((sculptis.export.DBASE[(di + 1u64)]).to_u32() <= sculptis.rt.u32_of((best_d).to_i64())) {
-di += 1u64;
-};
-sculptis.export.BitWriter.put_rev(mut w, sculptis.rt.u32_of((di).to_i64()), 5u32);
-let bits_2: u32 = sculptis.rt.u32_of((sculptis.export.extra(di, 2u64)).to_i64());
-if (bits_2 > 0u32) {
-sculptis.export.BitWriter.put(mut w, (sculptis.rt.u32_of((best_d).to_i64()) - (sculptis.export.DBASE[di]).to_u32()), bits_2);
-};
-let k: u64 = (i + 1u64);
-while (k < (i + best_len)) {
-if ((k + 3u64) <= n) {
-let h_2: u64 = (((((data[k]).to_u64() << 10u64) ^ ((data[(k + 1u64)]).to_u64() << 5u64)) ^ (data[(k + 2u64)]).to_u64()) & ((1u64 << sculptis.export.deflate_HB) - 1u64));
-prev[k] = head[h_2];
-head[h_2] = k;
-};
-k = (k + 1u64);
-};
-i = (i + best_len);
-} else {
-sculptis.export.lit(mut w, (data[i]).to_u32());
-i += 1u64;
-}
-};
-sculptis.export.lit(mut w, 256u32);
-if !last { sculptis.export.BitWriter.put(mut w, 0u32, 3u32) }
-sculptis.export.BitWriter.flush(mut w);
-if !last { sculptis.export.add(mut w.out, [0u8, 0u8, 255u8, 255u8]) }
-w.out
+    let n = data.len()
+    let w = sculptis.export.BitWriter { out: Vec.with_capacity<u8>(n / 4 + 64), acc: 0u64, n: 0u32 }
+    sculptis.export.BitWriter.put(mut w, if last { 1u32 } else { 0u32 }, 1u32)
+    sculptis.export.BitWriter.put(mut w, 1u32, 2u32)
+    let none = std.u32.MAX
+    let hmask = (1u64 << sculptis.export.deflate_HB) - 1u64
+    let head = sculptis.math.filled32(1u64 << sculptis.export.deflate_HB, none)
+    let prev = sculptis.math.filled32(n, none)
+    let i: u64 = 0
+    while i < n {
+        let best_len: u64 = 0
+        let best_d: u64 = 0
+        if i + 3 <= n {
+            let h = (((data[i].to_u64() << 10) ^ (data[i + 1].to_u64() << 5) ^ data[i + 2].to_u64()) & hmask)
+            let cand_u = head[h]
+            let chain: i32 = 0
+            let maxl = if n - i < 258 { n - i } else { 258u64 }
+            while cand_u != none && chain < 24i32 {
+                let cand = cand_u.to_u64()
+                if i - cand > 32768 { break }
+                // Instant 1-byte rejection: if byte at `best_len` differs, cannot beat `best_len`.
+                if best_len == 0 || data[cand + best_len] == data[i + best_len] {
+                    if data[cand] == data[i] && data[cand + 1] == data[i + 1] && data[cand + 2] == data[i + 2] {
+                        let l: u64 = 3
+                        while l < maxl && data[cand + l] == data[i + l] { l += 1 }
+                        if l > best_len {
+                            best_len = l
+                            best_d = i - cand
+                            if l == maxl { break }
+                        }
+                    }
+                }
+                cand_u = prev[cand]
+                chain += 1
+            }
+            prev[i] = head[h]
+            head[h] = i.to_u32()
+        }
+        if best_len >= 3 {
+            let li: u64 = 0
+            while li < 28 && sculptis.export.LBASE[li + 1].to_u64() <= best_len { li += 1 }
+            sculptis.export.lit(mut w, 257u32 + li.to_u32())
+            let bits = sculptis.export.extra(li, 4u64).to_u32()
+            if bits > 0u32 {
+                sculptis.export.BitWriter.put(mut w, (best_len - sculptis.export.LBASE[li].to_u64()).to_u32(), bits)
+            }
+            let di: u64 = 0
+            while di < 29 && sculptis.export.DBASE[di + 1].to_u64() <= best_d { di += 1 }
+            sculptis.export.BitWriter.put_rev(mut w, di.to_u32(), 5u32)
+            let bits_2 = sculptis.export.extra(di, 2u64).to_u32()
+            if bits_2 > 0u32 {
+                sculptis.export.BitWriter.put(mut w, (best_d - sculptis.export.DBASE[di].to_u64()).to_u32(), bits_2)
+            }
+            if best_len <= 32 {
+                let k = i + 1
+                let lim = i + best_len
+                while k < lim && k + 3 <= n {
+                    let h_2 = (((data[k].to_u64() << 10) ^ (data[k + 1].to_u64() << 5) ^ data[k + 2].to_u64()) & hmask)
+                    prev[k] = head[h_2]
+                    head[h_2] = k.to_u32()
+                    k += 1
+                }
+            }
+            i += best_len
+        } else {
+            sculptis.export.lit(mut w, data[i].to_u32())
+            i += 1
+        }
+    }
+    sculptis.export.lit(mut w, 256u32)
+    if !last { sculptis.export.BitWriter.put(mut w, 0u32, 3u32) }
+    sculptis.export.BitWriter.flush(mut w)
+    if !last { sculptis.export.add(mut w.out, [0u8, 0u8, 255u8, 255u8]) }
+    w.out
 }
 
 pub const deflate_HB: u64 = 15u64

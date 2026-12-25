@@ -1,0 +1,3 @@
+units("mm")
+cup = sphere(20, segs=96) | cut(box(50, 50, 30, z0=10)) | shell(2.0, open_top=true)
+blob = box(20, 20, 20) | smooth_add(sphere(12, segs=64), 2.0) | smooth_cut(cyl(5, 40, segs=48), 1.0)

@@ -1,0 +1,2 @@
+units("mm")
+tiles = join([box(3, 3, 3, at=(x * 5, y * 5, 0)) | bevel(all, 0.4, segs=2) for x in range(40) for y in range(40)]) | unwrap()

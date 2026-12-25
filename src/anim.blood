@@ -241,8 +241,6 @@ return Option<sculptis.anim.Moved>.None;
 Option<sculptis.anim.Moved>.Some(m)
 }
 
-pub const MOVES: [(str, f64, f64); 9] = [("walk", 1.1f64, 1.25f64), ("run", 0.7f64, 2.4f64), ("idle", 4.0f64, 0.0f64), ("flap", 0.5f64, 2.5f64), ("glide", 2.0f64, 5.0f64), ("jump", 1.3f64, 0.0f64), ("turn", 1.0f64, 0.0f64), ("wave", 2.0f64, 0.0f64), ("attack", 1.0f64, 0.0f64)]
-
 @overflow(wrap)
 pub fn Path.new(points: Vec<sculptis.math.V3>) -> Option<sculptis.anim.Path> {
 if points.is_empty() {

@@ -1,0 +1,4 @@
+units("mm")
+dome = icosphere(20, subdiv=6)
+ring = [(10 * cos(i * 2 * pi / 1440), 10 * sin(i * 2 * pi / 1440)) for i in range(1440)]
+badge = conform(ring, dome, t=1.0)

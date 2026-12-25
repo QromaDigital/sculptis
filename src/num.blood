@@ -119,22 +119,19 @@ p = p.wrapping_sub(1i32);
 }
 }
 
-@overflow(wrap)
+/// Writes unsigned decimal digits of `n` (zero-padded to `width`) directly into `out` with zero allocations.
 pub fn put_digits(n: u64, width: u64, mut out: str) {
-let buf_: [u8; 20] = [48u8; 20];
-let v: u64 = n;
-let i: u64 = 20u64;
-while ((v > 0u64) || (((20u64 - i) < width) && (i > 0u64))) {
-i = (i - 1u64);
-buf_[i] = (48u8 + ((v % 10u64)).to_u8());
-v /= 10u64;
-};
-if sculptis.rt.get_span(buf_, i, buf_.len()) is .Some(b) {
-out.push((match sculptis.rt.str_from_utf8(b) {
-.Ok(o_1) => o_1
-.Err(_) => ""
-}));
-}
+    let buf_: [u8; 20] = [48u8; 20]
+    let v = n
+    let i: u64 = 20
+    while v > 0 || (20 - i < width && i > 0) {
+        i -= 1
+        buf_[i] = (48u64 + (v % 10)).to_u8()
+        v /= 10
+    }
+    for k in i..20 {
+        out.push_scalar(buf_[k].to_u32())
+    }
 }
 
 @overflow(wrap)
@@ -343,101 +340,104 @@ let left: bool = t_1.1;
 sculptis.num.nearest(q, left, e.wrapping_sub((s).to_i32()))
 }
 
+/// Parses an ASCII floating-point string into `f64` with zero heap allocations on the fast path.
 @overflow(wrap)
 pub fn parse_f64(s: str) -> Option<f64> {
-let b: [u8] = sculptis.rt.bytes_of(s);
-let c: u8 = sculptis.num.byte(b, 0u64);
-let i: u64 = if ((c == 45u8) || (c == 43u8)) {
-1u64
-} else {
-0u64
-};
-let digits: Vec<u64> = Vec.new<u64>();
-let d: u64 = 0u64;
-let e: i32 = 0i32;
-let any: bool = false;
-let dot: bool = false;
-loop {
-let c_2: u8 = sculptis.num.byte(b, i);
-if (c_2 == 46u8) && (!dot) {
-dot = true;
-} else if (c_2 >= 48u8) && (c_2 <= 57u8) {
-any = true;
-let v: u64 = ((c_2 - 48u8)).to_u64();
-if (digits.len() < 800u64) {
-if ((v > 0u64) || (!digits.is_empty())) {
-digits.push(v);
-d = d.wrapping_mul(10u64).wrapping_add(v);
-};
-e = e.wrapping_sub((if dot { 1i32 } else { 0i32 }));
-} else {
-if (v > 0u64) {
-digits[799u64] = 1u64;
-};
-e = e.wrapping_add((if (!dot) { 1i32 } else { 0i32 }));
-}
-} else {
-break;
-};
-i = i.wrapping_add(1u64);
-};
-let x: f64 = 0.0f64;
-if any {
-if ((sculptis.num.byte(b, i) | 32u8) == 101u8) {
-i = i.wrapping_add(1u64);
-let c_3: u8 = sculptis.num.byte(b, i);
-if ((c_3 == 45u8) || (c_3 == 43u8)) {
-i = i.wrapping_add(1u64);
-};
-let from_: u64 = i;
-let n: i32 = 0i32;
-while (sculptis.num.byte(b, i) >= 48u8) && (sculptis.num.byte(b, i) <= 57u8) {
-if (n < 100000000i32) {
-n = n.wrapping_mul(10i32).wrapping_add(((sculptis.num.byte(b, i) & 15u8)).to_i32());
-};
-i = i.wrapping_add(1u64);
-};
-if (i == from_) {
-return Option<f64>.None;
-};
-e = if (c_3 == 45u8) {
-e.wrapping_sub(n)
-} else {
-e.wrapping_add(n)
-};
-};
-if (i != b.len()) {
-return Option<f64>.None;
-};
-let n_2: u64 = digits.len();
-let size: i32 = e.wrapping_add(((n_2 & 1023u64)).to_i32());
-if (n_2 > 0u64) && (size > 310i32) {
-x = sculptis.rt.INF;
-} else if (n_2 > 0u64) && (size > (-330i32)) {
-x = if (n_2 <= 19u64) && (e >= (-27i32)) && (e <= 27i32) {
-sculptis.num.scaled(d, e)
-} else {
-sculptis.num.exact(digits, e)
-};
-}
-} else {
-let w: str = sculptis.text.lower((match sculptis.rt.get_str(s, i, s.len()) {
-.Some(o_1) => o_1
-.None => sculptis.rt.vw("")
-}));
-x = if sculptis.text.is_(w, "nan") {
-sculptis.rt.NAN
-} else if (sculptis.text.is_(w, "inf") || sculptis.text.is_(w, "infinity")) {
-sculptis.rt.INF
-} else {
-return Option<f64>.None;
-};
-};
-Option<f64>.Some(if (c == 45u8) {
-(-x)
-} else {
-x
-})
+    let b: [u8] = sculptis.rt.bytes_of(s)
+    let blen = b.len()
+    let c: u8 = if blen > 0 { b[0] } else { 0u8 }
+    let i: u64 = if c == 45u8 || c == 43u8 { 1u64 } else { 0u64 }
+    let d: u64 = 0u64
+    let n_2: u64 = 0u64
+    let e: i32 = 0i32
+    let any = false
+    let dot = false
+    let start_i = i
+    while i < blen {
+        let c_2 = b[i]
+        if c_2 == 46u8 && !dot {
+            dot = true
+        } else if c_2 >= 48u8 && c_2 <= 57u8 {
+            any = true
+            let v = (c_2 - 48u8).to_u64()
+            if n_2 < 800u64 {
+                if v > 0u64 || n_2 > 0u64 {
+                    n_2 += 1u64
+                    if n_2 <= 19u64 {
+                        d = d.wrapping_mul(10u64).wrapping_add(v)
+                    }
+                }
+                if dot { e = e.wrapping_sub(1i32) }
+            } else {
+                if !dot { e = e.wrapping_add(1i32) }
+            }
+        } else {
+            break
+        }
+        i += 1u64
+    }
+    let x = 0.0f64
+    if any {
+        if i < blen && (b[i] | 32u8) == 101u8 {
+            i += 1u64
+            let c_3: u8 = if i < blen { b[i] } else { 0u8 }
+            if c_3 == 45u8 || c_3 == 43u8 { i += 1u64 }
+            let from_ = i
+            let n: i32 = 0i32
+            while i < blen && b[i] >= 48u8 && b[i] <= 57u8 {
+                if n < 100000000i32 {
+                    n = n.wrapping_mul(10i32).wrapping_add((b[i] & 15u8).to_i32())
+                }
+                i += 1u64
+            }
+            if i == from_ { return .None }
+            e = if c_3 == 45u8 { e.wrapping_sub(n) } else { e.wrapping_add(n) }
+        }
+        if i != blen { return .None }
+        let size = e.wrapping_add((n_2 & 1023u64).to_i32())
+        if n_2 > 0u64 && size > 310i32 {
+            x = sculptis.rt.INF
+        } else if n_2 > 0u64 && size > -330i32 {
+            if n_2 <= 19u64 && e >= -27i32 && e <= 27i32 {
+                x = sculptis.num.scaled(d, e)
+            } else {
+                // Rare slow path (>19 significant digits or extreme exponent): materialize digits.
+                let digits = Vec.with_capacity<u64>(sculptis.rt.min(n_2, 800u64))
+                let j = start_i
+                let seen_dot = false
+                while j < blen {
+                    let ch = b[j]
+                    if ch == 46u8 && !seen_dot {
+                        seen_dot = true
+                    } else if ch >= 48u8 && ch <= 57u8 {
+                        let v = (ch - 48u8).to_u64()
+                        if digits.len() < 800u64 {
+                            if v > 0u64 || !digits.is_empty() { digits.push(v) }
+                        } else if v > 0u64 {
+                            digits[799u64] = 1u64
+                        }
+                    } else {
+                        break
+                    }
+                    j += 1u64
+                }
+                x = sculptis.num.exact(digits, e)
+            }
+        }
+    } else {
+        let w = sculptis.text.lower(match sculptis.rt.get_str(s, i, s.len()) {
+            .Some(o_1) => o_1
+            .None => sculptis.rt.vw("")
+        })
+        x = if sculptis.text.is_(w, "nan") {
+            sculptis.rt.NAN
+        } else if sculptis.text.is_(w, "inf") || sculptis.text.is_(w, "infinity") {
+            sculptis.rt.INF
+        } else {
+            return .None
+        }
+    }
+    .Some(if c == 45u8 { -x } else { x })
 }
 
 @overflow(wrap)
@@ -472,14 +472,6 @@ sculptis.num.Big.scale(mut a, 2u64, 0u64);
 i_4 = (i_4 + 1i32);
 };
 sculptis.num.nearest(sculptis.w2.one(q), (!a.f0.is_empty()), (-63i32).wrapping_sub(k))
-}
-
-@overflow(wrap)
-pub fn byte(b: [u8], i: u64) -> u8 {
-match sculptis.rt.slice_get_c(b, i) {
-.Some(c) => c
-.None => 0u8
-}
 }
 
 @overflow(wrap)

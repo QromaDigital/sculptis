@@ -75,7 +75,12 @@ BOOT static int lz(const uint8_t *in, uint8_t *out, uint32_t n) {
     for (;;) {
         uint32_t t = *in++, l = rest(&in, t >> 5, 7);
         if (l > (uint32_t)(end - out)) return 0;
-        if (l <= 8 && end - out >= 8) *(uint64_t __unaligned *)out = *(const uint64_t __unaligned *)in; else for (uint32_t i = 0; i < l; i++) out[i] = in[i];
+        if (l <= 8 && end - out >= 8) *(uint64_t __unaligned *)out = *(const uint64_t __unaligned *)in;
+        else {
+            uint32_t i = 0;
+            for (; i + 8 <= l; i += 8) *(uint64_t __unaligned *)(out + i) = *(const uint64_t __unaligned *)(in + i);
+            for (; i < l; i++) out[i] = in[i];
+        }
         out += l; in += l;
         if (out == end) return 1;
         if (!(t & 16)) { d = in[0] | (in[1] & 127) << 8; if (in[1] & 128) d |= (uint32_t)*(in++ + 2) << 15; in += 2; }
@@ -112,9 +117,8 @@ BOOT static void part(uint32_t i) {
     FlushInstructionCache(GetCurrentProcess(), text + at, n);
     state[i] = 2;
 }
-BOOT static DWORD WINAPI work(void *left) {
-    // Each thread starts the next one, so that the first gets to work at once.
-    if (left) { HANDLE h = CreateThread(0, 65536, work, (char *)left - 1, STACK_SIZE_PARAM_IS_A_RESERVATION, 0); if (h) CloseHandle(h); }
+BOOT static DWORD WINAPI work(void *unused) {
+    (void)unused;
     for (LONG i; (i = InterlockedIncrement(&next) - 1) < (LONG)where[3];) part(i);
     return 0;
 }
@@ -133,7 +137,7 @@ BOOT void boot(void) {
         DWORD was; SYSTEM_INFO s; GetSystemInfo(&s); const uint32_t *fixed = (const uint32_t *)((uint8_t *)&__ImageBase + where[2]) + 3 * where[3];
         if (!VirtualProtect((uint8_t *)&__ImageBase + where[0], where[1], PAGE_READWRITE, &was) || !VirtualProtect((uint8_t *)&__ImageBase + where[0] + fixed[1], fixed[2], PAGE_READWRITE, &was) || !AddVectoredExceptionHandler(1, touched)) ExitProcess(102);
         DWORD more = s.dwNumberOfProcessors < where[3] ? s.dwNumberOfProcessors : where[3];
-        if (more > 1) { HANDLE h = CreateThread(0, 65536, work, (char *)0 + more - 2, STACK_SIZE_PARAM_IS_A_RESERVATION, 0); if (h) CloseHandle(h); }
+        for (DWORD t = 1; t < more; t++) { HANDLE h = CreateThread(0, 65536, work, 0, STACK_SIZE_PARAM_IS_A_RESERVATION, 0); if (h) CloseHandle(h); }
         part(where[3]);
         for (LONG i; next < (LONG)where[4] && (i = InterlockedIncrement(&next) - 1) < (LONG)where[3];) part(i);
     }

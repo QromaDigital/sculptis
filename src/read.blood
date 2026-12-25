@@ -85,36 +85,6 @@ pub struct Json {
 pub const KEYS: str = "accessors bufferViews nodes meshes materials scenes extensionsRequired buffers uri bufferView buffer componentType count byteStride byteOffset normalized pbrMetallicRoughness extensions name baseColorFactor emissiveFactor metallicFactor roughnessFactor emissiveStrength transmissionFactor ior clearcoatFactor POSITION indices mode translation rotation scale matrix primitives material scene mesh attributes children"
 
 @overflow(wrap)
-pub fn key(w: str) -> u64 {
-let l: [u8] = sculptis.rt.bytes_of(sculptis.read.KEYS);
-let w_2: [u8] = sculptis.rt.bytes_of(w);
-let n: u64 = 0u64;
-let i: u64 = 0u64;
-let k: u64 = 0u64;
-while (i < l.len()) {
-if (l[i] == 32u8) {
-if (k == w_2.len()) {
-return n;
-};
-{
-let lhs: u64 = n.wrapping_add(1u64);
-let lhs_2: u64 = 0u64;
-n = lhs;
-k = lhs_2;
-};
-} else {
-k = if (k < w_2.len()) && (l[i] == w_2[k]) {
-(k + 1u64)
-} else {
-(w_2.len() + 1u64)
-};
-};
-i += 1u64;
-};
-n
-}
-
-@overflow(wrap)
 pub fn gltf_text(b: [u8]) -> (str, [u8]) {
 let n: u64 = sculptis.read.word(b, 12u64);
 let glb: bool = std.bytes.starts_with(b, [103u8, 108u8, 84u8, 70u8]);
@@ -173,35 +143,40 @@ s
 out
 }
 
+/// Decodes base64 (skipping any `data:...,` header) in O(N) time with pre-reserved output.
 @overflow(wrap)
 pub fn base64(s: str) -> Vec<u8> {
-let out: Vec<u8> = Vec.new<u8>();
-let v: u32 = 0u32;
-let n: u32 = 0u32;
-for i_2 in 0u64..(s[(match sculptis.text.find(s, ",", 0u64) {
-.Some(o_1) => o_1
-.None => 0u64
-})..s.len()]).len() {
-let c: u8 = (s[(match sculptis.text.find(s, ",", 0u64) {
-.Some(o_1) => o_1
-.None => 0u64
-})..s.len()]).byte(i_2);
-let k: u8 = match c {
-w if (w >= 65u8) && (w <= 90u8) => (c - 65u8)
-w_2 if (w_2 >= 97u8) && (w_2 <= 122u8) => ((c - 97u8) + 26u8)
-w_3 if (w_3 >= 48u8) && (w_3 <= 57u8) => ((c - 48u8) + 52u8)
-43u8 => 62u8
-47u8 => 63u8
-_ => { continue }
-};
-v = (((v & 65535u32) << 6u32) | (k).to_u32());
-n = (n + 6u32);
-if (n >= 8u32) {
-n = (n - 8u32);
-out.push((((v >> n) & 255u32)).to_u8());
-}
-};
-out
+    let start: u64 = match sculptis.text.find(s, ",", 0u64) {
+        .Some(k) => k + 1
+        .None => 0u64
+    }
+    let tail: view str = s[start..s.len()]
+    let out = Vec.with_capacity<u8>((tail.len() * 3) / 4 + 4)
+    let v: u32 = 0u32
+    let n: u32 = 0u32
+    for i in 0..tail.len() {
+        let c = tail.byte(i)
+        let k: u8 = if c >= 65u8 && c <= 90u8 {
+            c - 65u8
+        } else if c >= 97u8 && c <= 122u8 {
+            c - 71u8
+        } else if c >= 48u8 && c <= 57u8 {
+            c + 4u8
+        } else if c == 43u8 {
+            62u8
+        } else if c == 47u8 {
+            63u8
+        } else {
+            continue
+        }
+        v = ((v & 65535u32) << 6u32) | k.to_u32()
+        n += 6u32
+        if n >= 8u32 {
+            n -= 8u32
+            out.push(((v >> n) & 255u32).to_u8())
+        }
+    }
+    out
 }
 
 pub struct Gltf {
@@ -744,16 +719,22 @@ sculptis.read.Json.items(this, sculptis.read.Json.get(this, o, key), sculptis.re
 
 @overflow(wrap)
 pub fn Json.get(this: sculptis.read.Json, o: u64, key: u64) -> u64 {
-let l: Vec<u64> = sculptis.read.Json.items(this, o, 128u64);
-let i: u64 = 0u64;
-while (i < l.len()) && (sculptis.text.which(sculptis.read.Json.text(this, l[i]), sculptis.read.KEYS) != key) {
-i = (i + 2u64);
-};
-let out: u64 = (match sculptis.rt.slice_get_c(l[..], (i + 1u64)) {
-.Some(o_2) => o_2
-.None => sculptis.read.NO
-});
-out
+    if o >= this.t.len() { return sculptis.read.NO; };
+    let b = sculptis.rt.bytes_of(sculptis.read.Json.text(this, o));
+    if b.is_empty() || (b[0u64] != 123u8 && b[0u64] != 91u8) { return sculptis.read.NO; };
+    let end = this.t[o].2;
+    let i = o + 1u64;
+    let steps: u64 = 0u64;
+    while i < end && steps < 64u64 {
+        let val = sculptis.rt.max(this.t[i].2, i + 1u64);
+        if val >= end { return sculptis.read.NO; };
+        if sculptis.text.which(sculptis.read.Json.text(this, i), sculptis.read.KEYS) == key {
+            return val;
+        };
+        i = sculptis.rt.max(this.t[val].2, val + 1u64);
+        steps += 1u64;
+    };
+    sculptis.read.NO
 }
 
 @overflow(wrap)
@@ -927,6 +908,18 @@ let top: f64 = if (t < 4u64) && (sculptis.text.Word.is_("true", sculptis.read.Js
 if (((t > 6u64) || (count > b.len())) || (sculptis.rt.num_saturating_add_u64(sculptis.rt.num_saturating_add_u64(i, sculptis.rt.num_saturating_mul_u64(step, sculptis.rt.num_saturating_sub_u64(count, 1u64))), size.wrapping_mul(n)) > b.len())) {
 return out;
 };
+out.reserve(count);
+// Fast path: tightly-packed or strided IEEE-754 f32 Vec3 (99% of glTF POSITION buffers).
+if (t == 6u64) && (n == 3u64) && (top == 1.0f64) {
+for _ in 0u64..count {
+let bx: u32 = ((b[i]).to_u32() | ((b[i + 1u64]).to_u32() << 8u32) | ((b[i + 2u64]).to_u32() << 16u32) | ((b[i + 3u64]).to_u32() << 24u32));
+let by: u32 = ((b[i + 4u64]).to_u32() | ((b[i + 5u64]).to_u32() << 8u32) | ((b[i + 6u64]).to_u32() << 16u32) | ((b[i + 7u64]).to_u32() << 24u32));
+let bz: u32 = ((b[i + 8u64]).to_u32() | ((b[i + 9u64]).to_u32() << 8u32) | ((b[i + 10u64]).to_u32() << 16u32) | ((b[i + 11u64]).to_u32() << 24u32));
+out.push(sculptis.math.v3(sculptis.cli.wide_f32(bx), sculptis.cli.wide_f32(by), sculptis.cli.wide_f32(bz)));
+i = i.wrapping_add(step);
+};
+return out;
+};
 while (out.len() < count) {
 out.push(sculptis.math.v3({
 let k_2: u64 = 0u64;
@@ -951,6 +944,61 @@ if (k_2 < n) {
 }
 }));
 i = i.wrapping_add(step);
+};
+out
+}
+
+/// Reads scalar triangle indices directly into `Vec<u32>` without boxing into `Vec<V3>`.
+@overflow(wrap)
+pub fn Gltf.indices(this: sculptis.read.Gltf, a: u64) -> Vec<u32> {
+let j: view sculptis.read.Json = this.j;
+let out: Vec<u32> = Vec.new<u32>();
+let a_2: u64 = sculptis.read.Gltf.item(this, 0u64, a);
+let v: u64 = sculptis.read.Gltf.item(this, 1u64, sculptis.read.Json.int(j, a_2, 9u64));
+let k: u64 = sculptis.read.Json.int(j, v, 10u64);
+let b: [u8] = (match sculptis.rt.slice_get(this.files[..], k) {
+.Some(o_1) => {
+let f: view (str, Vec<u8>) = o_1;
+f.1
+}
+.None => []
+});
+if (k == 0u64) && b.is_empty() {
+b = this.bin;
+};
+let t: u64 = sculptis.read.Json.int(j, a_2, 11u64).wrapping_sub(5120u64);
+let size: u64 = (sculptis.read.SIZES[(t & 7u64)]).to_u64();
+let count: u64 = sculptis.rt.min((sculptis.read.Json.real(j, a_2, 12u64, 0.0f64)).to_u64(), (1u64 << 40u64));
+let step: u64 = sculptis.rt.min((sculptis.read.Json.real(j, v, 13u64, 0.0f64)).to_u64(), (1u64 << 40u64));
+if (step == 0u64) { step = size; };
+let i: u64 = sculptis.rt.min((sculptis.read.Json.real(j, v, 14u64, 0.0f64)).to_u64(), (1u64 << 40u64)).wrapping_add(sculptis.rt.min((sculptis.read.Json.real(j, a_2, 14u64, 0.0f64)).to_u64(), (1u64 << 40u64)));
+if (((t > 6u64) || (count > b.len())) || (sculptis.rt.num_saturating_add_u64(sculptis.rt.num_saturating_add_u64(i, sculptis.rt.num_saturating_mul_u64(step, sculptis.rt.num_saturating_sub_u64(count, 1u64))), size) > b.len())) {
+return out;
+};
+out.reserve(count);
+if (t == 3u64) {
+// UNSIGNED_SHORT (5123)
+for _ in 0u64..count {
+out.push((b[i]).to_u32() | ((b[i + 1u64]).to_u32() << 8u32));
+i = i.wrapping_add(step);
+};
+} else if (t == 5u64) {
+// UNSIGNED_INT (5125)
+for _ in 0u64..count {
+out.push((b[i]).to_u32() | ((b[i + 1u64]).to_u32() << 8u32) | ((b[i + 2u64]).to_u32() << 16u32) | ((b[i + 3u64]).to_u32() << 24u32));
+i = i.wrapping_add(step);
+};
+} else if (t == 1u64) {
+// UNSIGNED_BYTE (5121)
+for _ in 0u64..count {
+out.push((b[i]).to_u32());
+i = i.wrapping_add(step);
+};
+} else {
+for _ in 0u64..count {
+out.push(sculptis.read.index(sculptis.read.number(b, i, t, false)));
+i = i.wrapping_add(step);
+};
 };
 out
 }
@@ -1039,6 +1087,7 @@ pub fn Gltf.primitive(this: sculptis.read.Gltf, p: u64, at: sculptis.math.Mat, m
 let j: view sculptis.read.Json = this.j;
 {
 let a_2 = sculptis.read.Gltf.values(this, sculptis.read.Json.int(j, sculptis.read.Json.get(j, p, 38u64), 27u64), 3u64);
+m.verts.reserve(a_2.len());
 for i_1 in 0u64..a_2.len() {
 let p_2: sculptis.math.V3 = a_2[i_1];
 let q: sculptis.math.V3 = sculptis.math.Mat.point(at, p_2);
@@ -1046,19 +1095,16 @@ m.verts.push(sculptis.math.v3(q.x, (-q.z), q.y));
 }
 };
 let k: u64 = sculptis.read.Json.int(j, p, 28u64);
-let ids: Vec<u32> = Vec.new<u32>();
-{
-let a_4 = sculptis.read.Gltf.values(this, k, 1u64);
-for i_3 in 0u64..a_4.len() {
-let x: sculptis.math.V3 = a_4[i_3];
-ids.push(sculptis.read.index(x.x));
-}
-};
-if (k == sculptis.read.NO) {
-ids = sculptis.math.iota32(sculptis.rt.u32_of((m.verts.len()).to_i64()));
+let ids: Vec<u32> = if (k == sculptis.read.NO) {
+sculptis.math.iota32(sculptis.rt.u32_of((m.verts.len()).to_i64()))
+} else {
+sculptis.read.Gltf.indices(this, k)
 };
 let mode: u64 = sculptis.read.Json.int(j, p, 29u64);
 let flip: bool = (sculptis.math.Mat.det(at) < 0.0f64);
+if (mode == 4u64) {
+m.faces.reserve(ids.len() / 3u64);
+};
 let i: u64 = 2u64;
 while (i < ids.len()) && (mode > 3u64) {
 let a: u32 = ids[if sculptis.math.ask((mode == 6u64)) {
@@ -1170,11 +1216,43 @@ return Option<(view str, view str)>.Some((sculptis.rt.get_str(name, p_2, name.le
 }
 }
 
+@inline
+fn attr_u32(a: str, key: str) -> u32 {
+    let s = sculptis.read.attr(a, key)
+    if s.is_empty() { return 0u32 }
+    let v: u64 = 0
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= 48u8 && c <= 57u8 {
+            v = v * 10 + (c - 48u8).to_u64()
+        } else {
+            return sculptis.read.index(sculptis.read.num(a, key))
+        }
+    }
+    v.to_u32()
+}
+
 @overflow(wrap)
 pub fn Model.tag(mut this: sculptis.read.Model, tag: str, a: str, mut got: sculptis.read.Loaded) {
+// Fast path for the 99.9% hot tags (`vertex` and `triangle`) — zero string allocations!
+if tag == "vertex" {
+    if !this.meshes.is_empty() {
+        let idx = this.meshes.len() - 1
+        this.meshes[idx].verts.push(sculptis.math.v3(sculptis.read.num(a, "x"), sculptis.read.num(a, "y"), sculptis.read.num(a, "z")))
+    }
+    return
+}
+if tag == "triangle" {
+    if !this.meshes.is_empty() {
+        let idx = this.meshes.len() - 1
+        sculptis.mesh.Mesh.tri(mut this.meshes[idx], attr_u32(a, "v1"), attr_u32(a, "v2"), attr_u32(a, "v3"))
+    }
+    return
+}
 let file: str = sculptis.text.st(this.file);
 let kind: u64 = sculptis.text.which(tag, "vertex triangle item component object basematerials base model file");
-let path: view str = (match sculptis.rt.get_str(sculptis.read.attr(a, "path"), 1u64, sculptis.read.attr(a, "path").len()) {
+let apath: view str = sculptis.read.attr(a, "path");
+let path: view str = (match sculptis.rt.get_str(apath, 1u64, apath.len()) {
 .Some(o_1) => o_1
 .None => sculptis.rt.vw("")
 });

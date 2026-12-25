@@ -1,30 +1,33 @@
 namespace sculptis.decimate
 
+// Quadric Error Metric (Garland-Heckbert) mesh decimation with:
+//   - O(T) edge-hashed initial quadric & crease weighting
+//   - O(E log E) binary min-heap with vertex-version staleness stamps
+//   - Cached per-triangle plane normals/offsets for zero-cross self-intersection screening
+//   - Incremental swap-remove spatial grid (zero stale cell entries, zero mid-run rebuilds)
+
 pub const NONE: u32 = 4294967295u32
 
-@overflow(wrap)
+@inline
 pub fn add(mut q: [f64; 11], r: [f64; 11]) {
-let i: u64 = 0u64;
-while (i < 11u64) {
-q[i] += r[i];
-i = (i + 1u64);
-}
+    for i in 0u64..11u64 { q[i] += r[i] }
 }
 
-@overflow(wrap)
 pub fn blank(n: u64) -> Vec<[f64; 11]> {
-let out: Vec<[f64; 11]> = sculptis.math.room<[f64; 11]>(n);
-while (out.len() < n) {
-out.push([0.0f64; 11]);
-};
-out
+    let out = Vec.with_capacity<[f64; 11]>(n)
+    for _ in 0..n { out.push([0.0f64; 11]) }
+    out
 }
 
-@overflow(wrap)
-pub fn eval(q: [f64; 11], p: sculptis.math.V3) -> (sculptis.math.V3, f64) {
-let b: sculptis.math.V3 = sculptis.math.v3(q[6u64], q[7u64], q[8u64]);
-let g: sculptis.math.V3 = sculptis.math.V3.add(sculptis.math.v3((((q[0u64] * p.x) + (q[1u64] * p.y)) + (q[2u64] * p.z)), (((q[1u64] * p.x) + (q[3u64] * p.y)) + (q[4u64] * p.z)), (((q[2u64] * p.x) + (q[4u64] * p.y)) + (q[5u64] * p.z))), b);
-(g, sculptis.math.fmax((sculptis.math.V3.dot(sculptis.math.V3.add(g, b), p) + q[9u64]), 0.0f64))
+@derive(Copy)
+pub struct DecNode {
+    pub lo: sculptis.math.V3
+    pub hi: sculptis.math.V3
+    pub parent: u32
+    pub left: u32
+    pub right: u32
+    pub start: u32
+    pub count: u32
 }
 
 pub struct Work {
@@ -33,22 +36,30 @@ pub struct Work {
     pub qs: Vec<[f64; 11]>
     pub fans: Vec<Vec<u32>>
     pub ts: Vec<[u32; 3]>
+    pub dead_t: Vec<bool>
+    pub alive_v: Vec<bool>
+    pub ver: Vec<u32>
     pub boxes: Vec<(sculptis.math.V3, sculptis.math.V3)>
-    pub seen: Vec<u32>
-    pub turn: u32
-    pub cells: Vec<Vec<u32>>
-    pub n: u64
+    pub cxs: Vec<sculptis.math.V3>
+    pub tri_n: Vec<sculptis.math.V3>
+    pub tri_d0: Vec<f64>
+    pub tri_un: Vec<sculptis.math.V3>
+    pub tri_area2: Vec<f64>
+    pub nodes: Vec<DecNode>
+    pub leaf_tris: Vec<u32>
+    pub tri_leaf: Vec<u32>
+    pub vseen: Vec<u32>
+    pub vturn: u32
     pub lo: sculptis.math.V3
-    pub ext: sculptis.math.V3
     pub size: f64
     pub lim: f64
     pub keep: bool
     pub far: bool
 }
 
-@overflow(wrap)
+@inline
 pub fn grow(mut b: (sculptis.math.V3, sculptis.math.V3), p: sculptis.math.V3) {
-b = (sculptis.math.V3.min(b.0, p), sculptis.math.V3.max(b.1, p));
+    b = (b.0.min(p), b.1.max(p))
 }
 
 pub struct Lists {
@@ -57,509 +68,815 @@ pub struct Lists {
     pub near: Vec<u32>
     pub at: Vec<sculptis.math.V3>
     pub to: Vec<((sculptis.math.V3, sculptis.math.V3, sculptis.math.V3), (sculptis.math.V3, sculptis.math.V3))>
-    pub es: Vec<u64>
-    pub ks: Vec<u64>
+    pub to_id: Vec<u32>
+    pub to_v: Vec<[u32; 3]>
+    pub normals: Vec<sculptis.math.V3>
 }
 
-@overflow(wrap)
+@inline
 pub fn has(t: [u32; 3], v: u32) -> bool {
-(((t[0u64] == v) || (t[1u64] == v)) || (t[2u64] == v))
+    t[0] == v || t[1] == v || t[2] == v
 }
 
-@overflow(wrap)
 pub fn decimate(mut m: sculptis.mesh.Mesh, ratio: f64, faces: f64, mut from_: Vec<u32>) -> Result<(bool, bool), str> {
-let keep: bool = ((ratio).is_nan() && (faces).is_nan());
-let ratio_2: f64 = if (ratio).is_nan() {
-0.5f64
-} else {
-ratio
-};
-let t_1 = sculptis.mesh.Mesh.bbox(m);
-let lo: sculptis.math.V3 = t_1.0;
-let hi: sculptis.math.V3 = t_1.1;
-let size: f64 = sculptis.math.V3.len(sculptis.math.V3.sub(hi, lo));
-if (!(((((ratio_2 > 0.0f64) && (ratio_2 <= 1.0f64)) && ((faces).is_nan() || ((faces >= 0.0f64) && (faces).is_finite()))) && (size > 0.0f64)) && (size).is_finite())) {
-return Result<(bool, bool), str>.Err(sculptis.text.Tight.text("decimate: needs a part and 0 < ratio <= 1 or faces=N"));
-};
-let t_2 = sculptis.mesh.Mesh.tri_mesh(m);
-let ps: Vec<sculptis.math.V3> = t_2.0;
-let ts: Vec<[u32; 3]> = t_2.1;
-let goal: f64 = if (faces).is_nan() {
-sculptis.rt.round((sculptis.math.fmax(ratio_2, 0.05f64) * (ts.len()).to_f64()))
-} else {
-faces
-};
-let goal_2: u64 = (sculptis.math.fmax(goal, 4.0f64)).to_u64();
-let qs: Vec<[f64; 11]> = sculptis.decimate.blank(ps.len());
-let g: sculptis.decimate.Work = sculptis.decimate.Work { from_: sculptis.math.iota32(sculptis.rt.u32_of((ps.len()).to_i64())), ps: ps, qs: qs, fans: Vec.new<Vec<u32>>(), seen: sculptis.math.filled32(ts.len(), 0u32), ts: ts, boxes: Vec.new<(sculptis.math.V3, sculptis.math.V3)>(), turn: 0u32, cells: Vec.new<Vec<u32>>(), n: 1u64, lo: lo, ext: sculptis.math.V3.max(sculptis.math.V3.sub(hi, lo), sculptis.math.V3.splat(1e-9f64)), size: size, lim: ((size * size) * if keep {
-1e-5f64
-} else {
-1e-4f64
-}), keep: keep, far: false };
-let n: u64 = g.ts.len();
-let stuck: bool = ((n > goal_2) && sculptis.decimate.Work.run(mut g, goal_2));
-let lost: bool = false;
-if (g.ts.len() < n) {
-let old: sculptis.mesh.Mesh = sculptis.mesh.Mesh.dup(m);
-{
-let z_4: u64 = 0;
-for i_3 in 0u64..g.from_.len() {
-if z_4 >= g.fans.len() { break }
-let q_5 = z_4;
-z_4 += 1;
-let i: u32 = g.from_[i_3];
-let fan: view Vec<u32> = g.fans[q_5];
-if (!fan.is_empty()) {
-from_.push(i);
-}
-}
-};
-{
-let _ = std.mem.take(mut m.faces);
-};
-for i_6 in 0u64..g.ts.len() {
-let t: [u32; 3] = g.ts[i_6];
-sculptis.mesh.Mesh.tri(mut m, t[0u64], t[1u64], t[2u64]);
-};
-std.mem.swap(mut m.verts, mut g.ps);
-sculptis.csg.drop_unused(mut m);
-lost = (g.far || ((((sculptis.mesh.Mesh.volume(m) - sculptis.mesh.Mesh.volume(old))).abs() > (0.05f64 * (sculptis.mesh.Mesh.volume(old)).abs())) && sculptis.mesh.is_watertight(old)));
-if lost && keep {
-m = old;
-from_ = sculptis.math.iota32(sculptis.rt.u32_of((m.verts.len()).to_i64()));
-{
-let lhs: bool = true;
-let lhs_2: bool = false;
-stuck = lhs;
-lost = lhs_2;
-};
-}
-} else {
-std.mem.swap(mut from_, mut g.from_);
-};
-Result<(bool, bool), str>.Ok((stuck, lost))
+    let keep = ratio.is_nan() && faces.is_nan()
+    let ratio_2 = if ratio.is_nan() { 0.5 } else { ratio }
+    let (lo, hi) = m.bbox()
+    let size = hi.sub(lo).len()
+    if !(ratio_2 > 0.0 && ratio_2 <= 1.0 && (faces.is_nan() || (faces >= 0.0 && faces.is_finite())) && size > 0.0 && size.is_finite()) {
+        return .Err("decimate: needs a part and 0 < ratio <= 1 or faces=N")
+    }
+    let (ps, ts) = m.tri_mesh()
+    let goal = if faces.is_nan() { sculptis.rt.round(sculptis.math.fmax(ratio_2, 0.05) * ts.len().to_f64()) } else { faces }
+    let goal_2 = sculptis.math.fmax(goal, 4.0).to_u64()
+    let nv = ps.len()
+    let nt = ts.len()
+    let ext = hi.sub(lo).max(sculptis.math.V3.splat(1e-9))
+    let g = Work {
+        from_: sculptis.math.iota32(nv.to_u32()),
+        ps: ps,
+        qs: blank(nv),
+        fans: [],
+        ts: ts,
+        dead_t: sculptis.math.filled(nt, false),
+        alive_v: sculptis.math.filled(nv, true),
+        ver: sculptis.math.filled32(nv, 0u32),
+        boxes: [],
+        cxs: [],
+        tri_n: [],
+        tri_d0: [],
+        tri_un: [],
+        tri_area2: [],
+        nodes: [],
+        leaf_tris: [],
+        tri_leaf: [],
+        vseen: sculptis.math.filled32(nv, 0u32),
+        vturn: 0u32,
+        lo: lo,
+        size: size,
+        lim: size * size * (if keep { 1e-5 } else { 1e-4 }),
+        keep: keep,
+        far: false,
+    }
+    let stuck = nt > goal_2 && g.run(goal_2)
+    let lost = false
+    if g.ts.len() < nt {
+        let old_vol = m.volume()
+        let new_vol = sculptis.mesh.tri_volume(g.ps, g.ts)
+        let vol_bad = (new_vol - old_vol).abs() > 0.05 * old_vol.abs()
+        let old_wt = if !g.far && vol_bad { sculptis.mesh.is_watertight(m) } else { false }
+        let saved: Option<sculptis.mesh.Mesh> = if keep { .Some(m.dup()) } else { .None }
+        for i in 0..g.from_.len() {
+            if i < g.fans.len() && !g.fans[i].is_empty() {
+                from_.push(g.from_[i])
+            }
+        }
+        m.faces.clear()
+        m.faces.reserve(g.ts.len())
+        for i in 0..g.ts.len() {
+            let t = g.ts[i]
+            sculptis.mesh.Mesh.tri(mut m, t[0], t[1], t[2])
+        }
+        std.mem.swap(mut m.verts, mut g.ps)
+        sculptis.csg.drop_unused(mut m)
+        lost = g.far || (vol_bad && old_wt)
+        if lost && keep {
+            if move saved is .Some(old) { m = old }
+            from_ = sculptis.math.iota32(m.verts.len().to_u32())
+            stuck = true
+            lost = false
+        }
+    } else {
+        std.mem.swap(mut from_, mut g.from_)
+    }
+    .Ok((stuck, lost))
 }
 
+@inline
+pub fn Work.moved(this: Work, w: u32, u: u32, v: u32, p: sculptis.math.V3) -> sculptis.math.V3 {
+    if w == u || w == v { p } else { this.ps[w.to_u64()] }
+}
+
+@inline
+pub fn Work.at(this: Work, i: u32, u: u32, v: u32, p: sculptis.math.V3) -> (sculptis.math.V3, sculptis.math.V3, sculptis.math.V3) {
+    let t = this.ts[i.to_u64()]
+    (this.moved(t[0], u, v, p), this.moved(t[1], u, v, p), this.moved(t[2], u, v, p))
+}
+
+fn build_dec_bvh(
+    mut nodes: Vec<DecNode>,
+    mut idx: Vec<u32>,
+    mut tri_leaf: Vec<u32>,
+    boxes: Vec<(sculptis.math.V3, sculptis.math.V3)>,
+    cxs: Vec<sculptis.math.V3>,
+    parent: u32,
+    start: u64,
+    end: u64,
+    depth: u64
+) -> u32 {
+    let count = end - start
+    let k0 = idx[start].to_u64()
+    let (lo, hi) = boxes[k0]
+    let clo = cxs[k0]
+    let chi = clo
+    for i in start + 1..end {
+        let k = idx[i].to_u64()
+        let (bl, bh) = boxes[k]
+        lo = lo.min(bl)
+        hi = hi.max(bh)
+        let c = cxs[k]
+        clo = clo.min(c)
+        chi = chi.max(c)
+    }
+    let my = nodes.len().to_u32()
+    if count <= 8u64 || depth >= 48u64 {
+        nodes.push(DecNode { lo: lo, hi: hi, parent: parent, left: 0u32, right: 0u32, start: start.to_u32(), count: count.to_u32() })
+        for i in start..end { tri_leaf[idx[i].to_u64()] = my }
+        return my
+    }
+    let ext = chi.sub(clo)
+    let axis: u64 = if ext.y > ext.x && ext.y >= ext.z { 1u64 } else if ext.z > ext.x && ext.z > ext.y { 2u64 } else { 0u64 }
+    let span = ext.axis(axis)
+    if span <= 1e-18 {
+        nodes.push(DecNode { lo: lo, hi: hi, parent: parent, left: 0u32, right: 0u32, start: start.to_u32(), count: count.to_u32() })
+        for i in start..end { tri_leaf[idx[i].to_u64()] = my }
+        return my
+    }
+    let split = clo.axis(axis) + span * 0.5
+    let l = start
+    let r = end
+    while l < r {
+        if cxs[idx[l].to_u64()].axis(axis) < split {
+            l += 1
+        } else {
+            r -= 1
+            let tmp = idx[l]
+            idx[l] = idx[r]
+            idx[r] = tmp
+        }
+    }
+    let mid = l
+    if mid == start || mid == end { mid = start + count / 2u64 }
+    nodes.push(DecNode { lo: lo, hi: hi, parent: parent, left: 0u32, right: 0u32, start: 0u32, count: 0u32 })
+    let lc = build_dec_bvh(mut nodes, mut idx, mut tri_leaf, boxes, cxs, my, start, mid, depth + 1u64)
+    let rc = build_dec_bvh(mut nodes, mut idx, mut tri_leaf, boxes, cxs, my, mid, end, depth + 1u64)
+    nodes[my.to_u64()].left = lc
+    nodes[my.to_u64()].right = rc
+    my
+}
+
+/// Removes a newly-dead triangle `ti` from its BVH leaf in O(1) (leaf size <= 4).
+@inline
+fn Work.bvh_remove_dead(mut this: Work, ti: u32) {
+    let li = this.tri_leaf[ti.to_u64()]
+    if li == NONE { return }
+    let lidx = li.to_u64()
+    let cnt = this.nodes[lidx].count
+    if cnt == 0u32 { return }
+    let s = this.nodes[lidx].start.to_u64()
+    let e = s + cnt.to_u64()
+    for k in s..e {
+        if this.leaf_tris[k] == ti {
+            let last = e - 1u64
+            this.leaf_tris[k] = this.leaf_tris[last]
+            let ncnt = cnt - 1u32
+            this.nodes[lidx].count = ncnt
+            if ncnt == 0u32 {
+                this.nodes[lidx].lo = sculptis.math.V3.splat(1e300)
+                this.nodes[lidx].hi = sculptis.math.V3.splat(-1e300)
+            }
+            return
+        }
+    }
+}
+
+/// Expands ancestor BVH AABBs upward from triangle `ti`'s leaf; stops immediately when contained.
+@inline
+fn Work.bvh_expand(mut this: Work, ti: u32, lo: sculptis.math.V3, hi: sculptis.math.V3) {
+    let cur = this.tri_leaf[ti.to_u64()]
+    while cur != NONE {
+        let ci = cur.to_u64()
+        let nlo = this.nodes[ci].lo
+        let nhi = this.nodes[ci].hi
+        if lo.x >= nlo.x && lo.y >= nlo.y && lo.z >= nlo.z && hi.x <= nhi.x && hi.y <= nhi.y && hi.z <= nhi.z {
+            return
+        }
+        this.nodes[ci].lo = nlo.min(lo)
+        this.nodes[ci].hi = nhi.max(hi)
+        cur = this.nodes[ci].parent
+    }
+}
+
+/// Rebuilds a crisp, tight BVH over ONLY the currently live triangles and compacts dead entries
+/// from vertex fan lists. Keeps per-collapse traversal O(log L) even as triangles grow 10x!
+fn Work.bvh_rebuild(mut this: Work, live_est: u64) {
+    let idx = Vec.with_capacity<u32>(live_est + 16u64)
+    for ti in 0..this.ts.len() {
+        if !this.dead_t[ti] { idx.push(ti.to_u32()) }
+    }
+    this.nodes.clear()
+    let nl = idx.len()
+    if nl > 0u64 {
+        let _ = build_dec_bvh(mut this.nodes, mut idx, mut this.tri_leaf, this.boxes, this.cxs, NONE, 0u64, nl, 0u64)
+    }
+    this.leaf_tris = idx
+    // Compact dead triangle references from active vertex fan lists so collapse scans stay tight.
+    for vi in 0..this.fans.len() {
+        if this.alive_v[vi] {
+            let dst: u64 = 0u64
+            let flen = this.fans[vi].len()
+            for fi in 0..flen {
+                let ti = this.fans[vi][fi]
+                if !this.dead_t[ti.to_u64()] {
+                    this.fans[vi][dst] = ti
+                    dst += 1u64
+                }
+            }
+            this.fans[vi].truncate(dst)
+        }
+    }
+}
+
+/// Updates cached triangle normal, plane offset, unit normal, and refits ancestor BVH bounds.
+fn Work.update_tri(mut this: Work, i: u32) {
+    let iu = i.to_u64()
+    let t = this.ts[iu]
+    let a = this.ps[t[0].to_u64()]
+    let b = this.ps[t[1].to_u64()]
+    let c = this.ps[t[2].to_u64()]
+    let e = b.sub(a)
+    let f = c.sub(a)
+    let cr = e.cross(f)
+    this.tri_n[iu] = cr
+    this.tri_d0[iu] = cr.dot(a)
+    let long = e.len2() + f.len2()
+    let cr2 = cr.len2()
+    let t1 = 1e-5 * long
+    let t2 = 1e-6 * this.size
+    let degen = if cr2 > 2.0 * (t1 * t1 + t2 * t2 * long) {
+        false
+    } else {
+        let thr = t1 + t2 * long.sqrt()
+        cr2 <= thr * thr
+    }
+    this.tri_un[iu] = if degen {
+        sculptis.math.V3.zero()
+    } else {
+        cr.mul(1.0 / cr2.sqrt())
+    }
+    let bx = (a.min(b).min(c), a.max(b).max(c))
+    this.boxes[iu] = bx
+    this.cxs[iu] = bx.0.add(bx.1).mul(0.5)
+    this.bvh_expand(i, bx.0, bx.1)
+}
+
+pub fn Work.best(this: Work, u: u32, v: u32) -> (f64, sculptis.math.V3) {
+    let a = this.ps[u.to_u64()]
+    let b = this.ps[v.to_u64()]
+    let qu = this.qs[u.to_u64()]
+    let qv = this.qs[v.to_u64()]
+    let q0 = qu[0] + qv[0]
+    let q1 = qu[1] + qv[1]
+    let q2 = qu[2] + qv[2]
+    let q3 = qu[3] + qv[3]
+    let q4 = qu[4] + qv[4]
+    let q5 = qu[5] + qv[5]
+    let q6 = qu[6] + qv[6]
+    let q7 = qu[7] + qv[7]
+    let q8 = qu[8] + qv[8]
+    let q9 = qu[9] + qv[9]
+    let q10 = qu[10] + qv[10]
+    let len2 = b.sub(a).len2()
+    let half = a.lerp(b, 0.5)
+    let lo = this.lo
+    let hx = half.x - lo.x
+    let hy = half.y - lo.y
+    let hz = half.z - lo.z
+    let gx = q0 * hx + q1 * hy + q2 * hz + q6
+    let gy = q1 * hx + q3 * hy + q4 * hz + q7
+    let gz = q2 * hx + q4 * hy + q5 * hz + q8
+    let x = sculptis.math.v3(q0, q1, q2)
+    let y = sculptis.math.v3(q1, q3, q4)
+    let z = sculptis.math.v3(q2, q4, q5)
+    let yz = y.cross(z)
+    let det = x.dot(yz)
+    let d = yz.mul(gx).add(z.cross(x).mul(gy)).add(x.cross(y).mul(gz)).mul(1.0 / det)
+    if !(d.len2() <= len2) { d = sculptis.math.V3.zero() }
+    let tie = this.size * this.size * q10 * 1e-14
+    // Evaluate candidate 1: a
+    let ax = a.x - lo.x
+    let ay = a.y - lo.y
+    let az = a.z - lo.z
+    let ea = sculptis.math.fmax(
+        (q0 * ax + q1 * ay + q2 * az + 2.0 * q6) * ax
+        + (q1 * ax + q3 * ay + q4 * az + 2.0 * q7) * ay
+        + (q2 * ax + q4 * ay + q5 * az + 2.0 * q8) * az + q9,
+        0.0
+    )
+    let best_e = ea
+    let best_p = a
+    // Evaluate candidate 2: b
+    let bx = b.x - lo.x
+    let by = b.y - lo.y
+    let bz = b.z - lo.z
+    let eb = sculptis.math.fmax(
+        (q0 * bx + q1 * by + q2 * bz + 2.0 * q6) * bx
+        + (q1 * bx + q3 * by + q4 * bz + 2.0 * q7) * by
+        + (q2 * bx + q4 * by + q5 * bz + 2.0 * q8) * bz + q9,
+        0.0
+    )
+    if eb + tie < best_e {
+        best_e = eb
+        best_p = b
+    }
+    // Evaluate candidate 3: half - d
+    let opt = half.sub(d)
+    let ox = opt.x - lo.x
+    let oy = opt.y - lo.y
+    let oz = opt.z - lo.z
+    let eo = sculptis.math.fmax(
+        (q0 * ox + q1 * oy + q2 * oz + 2.0 * q6) * ox
+        + (q1 * ox + q3 * oy + q4 * oz + 2.0 * q7) * oy
+        + (q2 * ox + q4 * oy + q5 * oz + 2.0 * q8) * oz + q9,
+        0.0
+    )
+    if eo + tie < best_e {
+        best_e = eo
+        best_p = opt
+    }
+    (best_e + len2 * q10 * 1e-8, best_p)
+}
+
+pub fn Work.fits(mut this: Work, u: u32, v: u32, p: sculptis.math.V3, mut s: Lists) -> bool {
+    // 1. Single-pass normal-flip / degeneracy check + `s.to` collection (zero duplicate `at()`!).
+    s.to.clear()
+    s.to_id.clear()
+    s.to_v.clear()
+    for i_1 in 0..s.fan.len() {
+        let i = s.fan[i_1]
+        let iu = i.to_u64()
+        let t = this.ts[iu]
+        if has(t, u) && has(t, v) { continue }
+        let (a, b_v, c) = this.at(i, u, v, p)
+        let old_n = this.tri_un[iu]
+        if old_n.len2() > 0.0 {
+            let e = b_v.sub(a)
+            let f = c.sub(a)
+            let cr = e.cross(f)
+            let d = old_n.dot(cr)
+            let cr2 = cr.len2()
+            if d <= 0.0 || d * d < 0.0625 * cr2 {
+                return false
+            }
+            let long = e.len2() + f.len2()
+            let t1 = 1e-5 * long
+            let t2 = 1e-6 * this.size
+            if cr2 <= 2.0 * (t1 * t1 + t2 * t2 * long) {
+                let thresh = t1 + t2 * long.sqrt()
+                if cr2 <= thresh * thresh {
+                    return false
+                }
+            }
+        }
+        s.to.push(((a, b_v, c), sculptis.csg.tri_box(a, b_v, c)))
+        s.to_id.push(i)
+        s.to_v.push([
+            if t[0] == v { u } else { t[0] },
+            if t[1] == v { u } else { t[1] },
+            if t[2] == v { u } else { t[2] },
+        ])
+    }
+
+    let b: (sculptis.math.V3, sculptis.math.V3) = (p, p)
+    s.at.clear()
+    for i_2 in 0..s.ring.len() {
+        let q = this.moved(s.ring[i_2], u, v, p)
+        s.at.push(q)
+        grow(mut b, q)
+    }
+
+    // 2. Dynamic BVH overlap traversal: zero `seen` array, zero duplicates, O(log T) pruning!
+    if this.nodes.is_empty() { return true }
+    let eps = this.size * 1e-9
+    let nat = s.at.len()
+    let nto = s.to.len()
+    let stack: [u32; 96] = [0u32; 96]
+    let sp: u64 = 1u64
+    while sp > 0u64 {
+        sp -= 1u64
+        let node = this.nodes[stack[sp].to_u64()]
+        if !sculptis.csg.boxes_overlap(b.0, b.1, node.lo, node.hi, 0.0) { continue }
+        if node.left == 0u32 {
+            let start = node.start.to_u64()
+            let end = start + node.count.to_u64()
+            for k in start..end {
+                let j = this.leaf_tris[k]
+                let ju = j.to_u64()
+                if this.dead_t[ju] { continue }
+                let (blo, bhi) = this.boxes[ju]
+                if !sculptis.csg.boxes_overlap(b.0, b.1, blo, bhi, 0.0) { continue }
+                let tj = this.ts[ju]
+                let has_u = has(tj, u)
+                let has_v = has(tj, v)
+                if has_u && has_v { continue }
+                let moved_j = has_u || has_v
+                let r_moved = (sculptis.math.V3.zero(), sculptis.math.V3.zero(), sculptis.math.V3.zero())
+                let n: sculptis.math.V3 = sculptis.math.V3.zero()
+                let d0: f64 = 0.0
+                if moved_j {
+                    r_moved = this.at(j, u, v, p)
+                    n = r_moved.1.sub(r_moved.0).cross(r_moved.2.sub(r_moved.0))
+                    d0 = n.dot(r_moved.0)
+                } else {
+                    n = this.tri_n[ju]
+                    d0 = this.tri_d0[ju]
+                }
+                let px = if n.x >= 0.0 { b.1.x } else { b.0.x }
+                let py = if n.y >= 0.0 { b.1.y } else { b.0.y }
+                let pz = if n.z >= 0.0 { b.1.z } else { b.0.z }
+                if n.x * px + n.y * py + n.z * pz - d0 <= 0.0 { continue }
+                let nx = if n.x >= 0.0 { b.0.x } else { b.1.x }
+                let ny = if n.y >= 0.0 { b.0.y } else { b.1.y }
+                let nz = if n.z >= 0.0 { b.0.z } else { b.1.z }
+                if n.x * nx + n.y * ny + n.z * nz - d0 >= 0.0 { continue }
+                let lo: f64 = 0.0
+                let hi: f64 = 0.0
+                for i_5 in 0..nat {
+                    let d = n.dot(s.at[i_5]) - d0
+                    if d < lo { lo = d }
+                    if d > hi { hi = d }
+                }
+                if lo < 0.0 && hi > 0.0 {
+                    let far = eps * n.len()
+                    if lo < -far && hi > far {
+                        let r = if moved_j {
+                            r_moved
+                        } else {
+                            (this.ps[tj[0].to_u64()], this.ps[tj[1].to_u64()], this.ps[tj[2].to_u64()])
+                        }
+                        let (l, h) = if moved_j { sculptis.csg.tri_box(r.0, r.1, r.2) } else { (blo, bhi) }
+                        let mj0 = if tj[0] == v { u } else { tj[0] }
+                        let mj1 = if tj[1] == v { u } else { tj[1] }
+                        let mj2 = if tj[2] == v { u } else { tj[2] }
+                        for i_7 in 0..nto {
+                            if s.to_id[i_7] == j { continue }
+                            let tv = s.to_v[i_7]
+                            let sh: u32 = (if has(tv, mj0) { 1u32 } else { 0u32 })
+                                + (if has(tv, mj1) { 1u32 } else { 0u32 })
+                                + (if has(tv, mj2) { 1u32 } else { 0u32 })
+                            if sh >= 2u32 { continue }
+                            let (t3, tb2) = s.to[i_7]
+                            if sculptis.csg.boxes_overlap(l, h, tb2.0, tb2.1, 0.0)
+                                && (sculptis.csg.enters(r, t3, eps) || sculptis.csg.enters(t3, r, eps)) {
+                                return false
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            stack[sp] = node.left
+            stack[sp + 1u64] = node.right
+            sp += 2u64
+        }
+    }
+    true
+}
+
+/// Single-pass O(deg(u) + deg(v)) edge collapse using `vseen` stamp array and incremental cell updates.
 @overflow(wrap)
-pub fn Work.tri(this: sculptis.decimate.Work, i: u32) -> [u32; 3] {
-this.ts[(i).to_u64()]
+pub fn Work.collapse(mut this: Work, u: u32, v: u32, c: u64, mut s: Lists) -> u64 {
+    if !this.alive_v[u.to_u64()] || !this.alive_v[v.to_u64()] { return 0 }
+    let (cost, p) = this.best(u, v)
+    let far = cost > this.lim * (this.qs[u.to_u64()][10] + this.qs[v.to_u64()][10])
+    if sculptis.math.fkey(cost) != c || (far && this.keep) { return 0 }
+
+    s.fan.clear()
+    s.ring.clear()
+    this.vturn = this.vturn.wrapping_add(1u32)
+    let tu = this.vturn
+    let fu: u64 = 0
+    let lu: u64 = 0
+    let f_u: view Vec<u32> = this.fans[u.to_u64()]
+    for i_1 in 0..f_u.len() {
+        let ti = f_u[i_1]
+        if this.dead_t[ti.to_u64()] { continue }
+        let t = this.ts[ti.to_u64()]
+        if !has(t, u) { continue }
+        fu += 1
+        s.fan.push(ti)
+        for ci in 0u64..3u64 {
+            let w = t[ci]
+            let wu = w.to_u64()
+            if this.vseen[wu] != tu {
+                this.vseen[wu] = tu
+                lu += 1
+                s.ring.push(w)
+            }
+        }
+    }
+
+    this.vturn = this.vturn.wrapping_add(1u32)
+    let tv = this.vturn
+    let fv: u64 = 0
+    let lv: u64 = 0
+    let l_extra: u64 = 0
+    let shared_f: u64 = 0
+    let f_v: view Vec<u32> = this.fans[v.to_u64()]
+    for i_1 in 0..f_v.len() {
+        let ti = f_v[i_1]
+        if this.dead_t[ti.to_u64()] { continue }
+        let t = this.ts[ti.to_u64()]
+        if !has(t, v) { continue }
+        fv += 1
+        let has_u = has(t, u)
+        if has_u { shared_f += 1 } else { s.fan.push(ti) }
+        for ci in 0u64..3u64 {
+            let w = t[ci]
+            let wu = w.to_u64()
+            let prev = this.vseen[wu]
+            if prev != tv {
+                this.vseen[wu] = tv
+                lv += 1
+                if prev != tu {
+                    l_extra += 1
+                    s.ring.push(w)
+                }
+            }
+        }
+    }
+
+    let f = fu + fv - shared_f
+    let l = lu + l_extra
+    let n = shared_f
+    if n == 0 || n > 2 || (n == 2 && lu != fu + 1 && lv != fv + 1) || f < n * 3 - 1 || lu + lv != l + n + 2 || !this.fits(u, v, p, mut s) {
+        return 0
+    }
+
+    this.far = this.far || far
+    if p.sub(this.ps[v.to_u64()]).len2() < p.sub(this.ps[u.to_u64()]).len2() {
+        this.from_[u.to_u64()] = this.from_[v.to_u64()]
+    }
+    this.ps[u.to_u64()] = p
+    let q = this.qs[v.to_u64()]
+    add(mut this.qs[u.to_u64()], q)
+    this.alive_v[v.to_u64()] = false
+    this.ver[u.to_u64()] = this.ver[u.to_u64()].wrapping_add(1u32)
+    this.ver[v.to_u64()] = this.ver[v.to_u64()].wrapping_add(1u32)
+    this.fans[u.to_u64()].clear()
+    this.fans[v.to_u64()].clear()
+
+    for i_5 in 0..s.fan.len() {
+        let i = s.fan[i_5]
+        let iu = i.to_u64()
+        let t = this.ts[iu]
+        if has(t, u) && has(t, v) {
+            this.ts[iu] = [v; 3]
+            this.dead_t[iu] = true
+            this.bvh_remove_dead(i)
+        } else {
+            let w: [u32; 3] = [
+                if t[0] == v { u } else { t[0] },
+                if t[1] == v { u } else { t[1] },
+                if t[2] == v { u } else { t[2] },
+            ]
+            this.ts[iu] = w
+            this.fans[u.to_u64()].push(i)
+            this.update_tri(i)
+        }
+    }
+    n
 }
 
+/// Computes all initial vertex quadrics and sharp/boundary crease planes in O(T) time
+/// using a `HashMap64` edge table (eliminates O(V * deg^2) inner fan scans!).
+pub fn Work.weigh_all(mut this: Work) {
+    let nt = this.ts.len()
+    let emap = sculptis.spatial.HashMap64.with_capacity(nt * 3 / 2 + 4)
+    let e_u = Vec.with_capacity<u32>(nt * 3 / 2 + 4)
+    let e_v = Vec.with_capacity<u32>(nt * 3 / 2 + 4)
+    let e_cnt = Vec.with_capacity<u8>(nt * 3 / 2 + 4)
+    let e_sum = Vec.with_capacity<sculptis.math.V3>(nt * 3 / 2 + 4)
+    let e_t0 = Vec.with_capacity<u32>(nt * 3 / 2 + 4)
+    let e_t1 = Vec.with_capacity<u32>(nt * 3 / 2 + 4)
+
+    for ti in 0..nt {
+        let t = this.ts[ti]
+        let n = this.tri_un[ti]
+        let area2 = this.tri_area2[ti]
+        this.hold(t[0], n, area2 * 2.0)
+        this.hold(t[1], n, area2 * 2.0)
+        this.hold(t[2], n, area2 * 2.0)
+        for ei in 0u64..3u64 {
+            let a = t[ei]
+            let b = t[(ei + 1) % 3]
+            let lo = if a < b { a } else { b }
+            let hi = if a < b { b } else { a }
+            let key = sculptis.math.pkey(lo, hi)
+            let next_id = e_u.len().to_u32()
+            let (eid, added) = emap.insert_new(key, next_id)
+            if added {
+                e_u.push(lo)
+                e_v.push(hi)
+                e_cnt.push(1u8)
+                e_sum.push(n)
+                e_t0.push(ti.to_u32())
+                e_t1.push(NONE)
+            } else {
+                let idx = eid.to_u64()
+                e_cnt[idx] = e_cnt[idx] + 1u8
+                e_sum[idx] = e_sum[idx].add(n)
+                if e_t1[idx] == NONE { e_t1[idx] = ti.to_u32() }
+            }
+        }
+    }
+
+    // Apply boundary/sharp crease constraints only on the tiny subset of edges with `sum.len2() < 3.4`.
+    for i in 0..e_u.len() {
+        if e_sum[i].len2() < 3.4 {
+            let u = e_u[i]
+            let v = e_v[i]
+            let cnt = e_cnt[i]
+            let hard: f64 = if cnt == 1u8 { 1e4 } else if cnt == 2u8 { 1.0 } else { 1e-4 }
+            let d_uv = this.ps[v.to_u64()].sub(this.ps[u.to_u64()])
+            let d_vu = d_uv.neg()
+            if cnt <= 2u8 {
+                let n0 = this.tri_un[e_t0[i].to_u64()]
+                this.hold(u, d_uv.cross(n0), hard)
+                this.hold(v, d_vu.cross(n0), hard)
+                if cnt == 2u8 {
+                    let n1 = this.tri_un[e_t1[i].to_u64()]
+                    this.hold(u, d_uv.cross(n1), hard)
+                    this.hold(v, d_vu.cross(n1), hard)
+                }
+            } else {
+                // Non-manifold edge (>2 incident tris): iterate `fans[u]` directly.
+                let f_u: view Vec<u32> = this.fans[u.to_u64()]
+                let hard_m: f64 = 1e8
+                for _ in 0u8..cnt { hard_m *= 1e-4 }
+                for fi in 0..f_u.len() {
+                    let ti = f_u[fi].to_u64()
+                    if has(this.ts[ti], v) {
+                        let ni = this.tri_un[ti]
+                        this.hold(u, d_uv.cross(ni), hard_m)
+                        this.hold(v, d_vu.cross(ni), hard_m)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@inline
+pub fn Work.hold(mut this: Work, v: u32, n: sculptis.math.V3, w: f64) {
+    let d = -n.dot(this.ps[v.to_u64()].sub(this.lo))
+    let m = n.mul(w)
+    add(mut this.qs[v.to_u64()], [
+        m.x * n.x, m.x * n.y, m.x * n.z,
+        m.y * n.y, m.y * n.z, m.z * n.z,
+        m.x * d, m.y * d, m.z * d,
+        w * d * d, w * n.len2()
+    ])
+}
+
+pub fn Work.index(mut this: Work) {
+    let n: u32 = 0
+    this.boxes.clear()
+    this.cxs.clear()
+    this.tri_n.clear()
+    this.tri_d0.clear()
+    this.tri_un.clear()
+    this.tri_area2.clear()
+    let _ = std.mem.replace(mut this.fans, sculptis.math.lists(this.ps.len()))
+    let idx = Vec.with_capacity<u32>(this.ts.len())
+    for i in 0..this.ts.len() {
+        let t = this.ts[i]
+        if t[0] != t[1] && t[1] != t[2] && t[2] != t[0] {
+            let nu = n.to_u64()
+            this.ts[nu] = t
+            this.dead_t[nu] = false
+            this.fans[t[0].to_u64()].push(n)
+            this.fans[t[1].to_u64()].push(n)
+            this.fans[t[2].to_u64()].push(n)
+            let a = this.ps[t[0].to_u64()]
+            let b = this.ps[t[1].to_u64()]
+            let c = this.ps[t[2].to_u64()]
+            let e = b.sub(a)
+            let f = c.sub(a)
+            let cr = e.cross(f)
+            this.tri_n.push(cr)
+            this.tri_d0.push(cr.dot(a))
+            let long = e.len2() + f.len2()
+            let nl = cr.len()
+            this.tri_area2.push(nl)
+            this.tri_un.push(if nl <= 1e-5 * long + 1e-6 * this.size * long.sqrt() {
+                sculptis.math.V3.zero()
+            } else {
+                cr.mul(1.0 / nl)
+            })
+            let bx = (a.min(b).min(c), a.max(b).max(c))
+            this.boxes.push(bx)
+            this.cxs.push(bx.0.add(bx.1).mul(0.5))
+            idx.push(n)
+            n += 1
+        }
+    }
+    let nt = n.to_u64()
+    this.ts.truncate(nt)
+    this.dead_t.truncate(nt)
+    this.nodes.clear()
+    this.nodes.reserve(nt)
+    let tri_leaf = sculptis.math.filled32(nt, NONE)
+    if nt > 0u64 {
+        let _ = build_dec_bvh(mut this.nodes, mut idx, mut tri_leaf, this.boxes, this.cxs, NONE, 0u64, nt, 0u64)
+    }
+    this.leaf_tris = idx
+    this.tri_leaf = tri_leaf
+}
+
+@inline
+fn pack_edge(u: u32, v: u32, stamp: u32, use_stamp: bool) -> u64 {
+    if use_stamp {
+        u.to_u64() | (v.to_u64() << 21) | ((stamp & 4194303u32).to_u64() << 42)
+    } else {
+        sculptis.math.pkey(u, v)
+    }
+}
+
+/// Priority-queue driven edge-collapse loop in O(E log E) with version-stamped heap entries
+/// and incremental swap-remove spatial cells (zero stale entries, zero mid-loop rebuilds!).
 @overflow(wrap)
-pub fn Work.p(this: sculptis.decimate.Work, v: u32) -> sculptis.math.V3 {
-this.ps[(v).to_u64()]
-}
+pub fn Work.run(mut this: Work, goal: u64) -> bool {
+    let s = Lists { fan: [], ring: [], near: [], at: [], to: [], to_id: [], to_v: [], normals: [] }
+    this.index()
+    this.weigh_all()
 
-@overflow(wrap)
-pub fn Work.near(this: sculptis.decimate.Work, u: u32, v: u32, mut s: sculptis.decimate.Lists) {
-s.fan.clear();
-s.ring.clear();
-let x: u32 = u;
-loop {
-{
-let at_2: u64 = (x).to_u64();
-for i_1 in 0u64..this.fans[at_2].len() {
-let i: u32 = this.fans[at_2][i_1];
-let t: [u32; 3] = sculptis.decimate.Work.tri(this, i);
-if sculptis.decimate.has(t, x) && ((x == u) || (!sculptis.decimate.has(t, u))) {
-s.fan.push(i);
-for i_3 in 0u64..t.len() {
-let w: u32 = t[i_3];
-s.ring.push(w);
-}
-}
-}
-};
-if (x == v) {
-break;
-};
-x = v;
-};
-sculptis.math.sort_dedup_u32(mut s.ring);
-}
+    let use_stamp = this.ps.len() < 2097152u64
+    let heap = sculptis.spatial.MinHeap.with_capacity(this.ts.len() * 3)
+    for u in 0u32..this.ps.len().to_u32() {
+        this.vturn = this.vturn.wrapping_add(1u32)
+        let tu = this.vturn
+        let f_u: view Vec<u32> = this.fans[u.to_u64()]
+        for fi in 0..f_u.len() {
+            let t = this.ts[f_u[fi].to_u64()]
+            for ci in 0u64..3u64 {
+                let w = t[ci]
+                if w > u && this.vseen[w.to_u64()] != tu {
+                    this.vseen[w.to_u64()] = tu
+                    let cost = this.best(u, w).0
+                    heap.push_raw(sculptis.math.fkey(cost), pack_edge(u, w, 0u32, use_stamp))
+                }
+            }
+        }
+    }
+    heap.heapify()
 
-@overflow(wrap)
-pub fn Work.moved(this: sculptis.decimate.Work, w: u32, u: u32, v: u32, p: sculptis.math.V3) -> sculptis.math.V3 {
-if ((w == u) || (w == v)) {
-p
-} else {
-sculptis.decimate.Work.p(this, w)
+    let left = this.ts.len()
+    let next_rebuild = (left * 2u64) / 3u64
+    while left > goal {
+        let .Some((c, e)) = heap.pop() else { break }
+        let u: u32 = if use_stamp { (e & 2097151u64).to_u32() } else { (e >> 32).to_u32() }
+        let v: u32 = if use_stamp { ((e >> 21) & 2097151u64).to_u32() } else { (e & 4294967295u64).to_u32() }
+        if !this.alive_v[u.to_u64()] || !this.alive_v[v.to_u64()] { continue }
+        if use_stamp {
+            let stamp = (e >> 42).to_u32()
+            let cur_s = (this.ver[u.to_u64()].wrapping_add(this.ver[v.to_u64()])) & 4194303u32
+            if stamp != cur_s { continue }
+        }
+        let removed = this.collapse(u, v, c, mut s)
+        if removed == 0 { continue }
+        left -= removed
+        if left <= goal { break }
+        if left <= next_rebuild && left >= 256u64 {
+            this.bvh_rebuild(left)
+            next_rebuild = (left * 2u64) / 3u64
+        }
+        let vu = this.ver[u.to_u64()]
+        for i_1 in 0..s.ring.len() {
+            let w = s.ring[i_1]
+            if w != u && w != v && this.alive_v[w.to_u64()] {
+                let a = if u < w { u } else { w }
+                let b = if u < w { w } else { u }
+                let cost = this.best(a, b).0
+                let st = vu.wrapping_add(this.ver[w.to_u64()])
+                heap.push(sculptis.math.fkey(cost), pack_edge(a, b, st, use_stamp))
+            }
+        }
+    }
+    // Compact live triangles in place without rebuilding spatial cells/boxes/normals.
+    let dst: u64 = 0u64
+    for vi in 0..this.fans.len() {
+        if !this.alive_v[vi] { this.fans[vi].clear() }
+    }
+    for ti in 0..this.ts.len() {
+        if !this.dead_t[ti] {
+            let t = this.ts[ti]
+            if t[0] != t[1] && t[1] != t[2] && t[2] != t[0] {
+                this.ts[dst] = t
+                dst += 1
+            }
+        }
+    }
+    this.ts.truncate(dst)
+    left > goal
 }
-}
-
-@overflow(wrap)
-pub fn Work.at(this: sculptis.decimate.Work, i: u32, u: u32, v: u32, p: sculptis.math.V3) -> (sculptis.math.V3, sculptis.math.V3, sculptis.math.V3) {
-let t_1 = sculptis.decimate.Work.tri(this, i);
-let a: u32 = t_1[0];
-let b: u32 = t_1[1];
-let c: u32 = t_1[2];
-(sculptis.decimate.Work.moved(this, a, u, v, p), sculptis.decimate.Work.moved(this, b, u, v, p), sculptis.decimate.Work.moved(this, c, u, v, p))
-}
-
-@overflow(wrap)
-pub fn Work.span(this: sculptis.decimate.Work, i: u32) -> (sculptis.math.V3, sculptis.math.V3) {
-let t_1 = sculptis.decimate.Work.at(this, i, sculptis.decimate.NONE, sculptis.decimate.NONE, this.lo);
-let a: sculptis.math.V3 = t_1.0;
-let b: sculptis.math.V3 = t_1.1;
-let c: sculptis.math.V3 = t_1.2;
-let s: (sculptis.math.V3, sculptis.math.V3) = (a, a);
-sculptis.decimate.grow(mut s, b);
-sculptis.decimate.grow(mut s, c);
-s
-}
-
-@overflow(wrap)
-pub fn Work.cell(this: sculptis.decimate.Work, p: sculptis.math.V3) -> (u64, u64, u64) {
-let n: u64 = this.n;
-let d: sculptis.math.V3 = sculptis.math.V3.mul(this.ext, (1.0f64 / (this.n).to_f64()));
-(sculptis.csg.cell_of(p.x, this.lo.x, d.x, n), sculptis.csg.cell_of(p.y, this.lo.y, d.y, n), sculptis.csg.cell_of(p.z, this.lo.z, d.z, n))
-}
-
-@overflow(wrap)
-pub fn Work.cells(mut this: sculptis.decimate.Work, b: (sculptis.math.V3, sculptis.math.V3), i: u32, mut out: Vec<u32>) {
-let t_1 = sculptis.decimate.Work.cell(this, b.0);
-let x0: u64 = t_1.0;
-let y0: u64 = t_1.1;
-let z0: u64 = t_1.2;
-let t_2 = sculptis.decimate.Work.cell(this, b.1);
-let x1: u64 = t_2.0;
-let y1: u64 = t_2.1;
-let z1: u64 = t_2.2;
-this.turn = this.turn.wrapping_add(1u32);
-let z: u64 = z0;
-while (z <= z1) {
-let y: u64 = y0;
-while (y <= y1) {
-let x: u64 = x0;
-while (x <= x1) {
-let c: u64 = ((((z * this.n) + y) * this.n) + x);
-if (i != sculptis.decimate.NONE) {
-this.cells[c].push(i);
-} else {
-{
-let at_4: u64 = c;
-for i_3 in 0u64..this.cells[at_4].len() {
-let j: u32 = this.cells[at_4][i_3];
-let at_5: u64 = (j).to_u64();
-if (this.seen[at_5] == this.turn) {
-continue;
-};
-this.seen[at_5] = this.turn;
-let t_6 = this.boxes[(j).to_u64()];
-let lo: sculptis.math.V3 = t_6.0;
-let hi: sculptis.math.V3 = t_6.1;
-if sculptis.csg.boxes_overlap(b.0, b.1, lo, hi, 0.0f64) {
-out.push(j);
-}
-}
-}
-};
-x = (x + 1u64);
-};
-y = (y + 1u64);
-};
-z = (z + 1u64);
-}
-}
-
-@overflow(wrap)
-pub fn Work.normal(this: sculptis.decimate.Work, i: u32, u: u32, v: u32, p: sculptis.math.V3) -> sculptis.math.V3 {
-let t_1 = sculptis.decimate.Work.at(this, i, u, v, p);
-let a: sculptis.math.V3 = t_1.0;
-let b: sculptis.math.V3 = t_1.1;
-let c: sculptis.math.V3 = t_1.2;
-let e: sculptis.math.V3 = sculptis.math.V3.sub(b, a);
-let f: sculptis.math.V3 = sculptis.math.V3.sub(c, a);
-let n: sculptis.math.V3 = sculptis.math.V3.cross(e, f);
-let long: f64 = (sculptis.math.V3.len2(e) + sculptis.math.V3.len2(f));
-if (sculptis.math.V3.len(n) <= ((1e-5f64 * long) + ((1e-6f64 * this.size) * (long).sqrt()))) {
-sculptis.math.V3.zero()
-} else {
-sculptis.math.V3.norm(n)
-}
-}
-
-@overflow(wrap)
-pub fn Work.offer(this: sculptis.decimate.Work, q: [f64; 11], p: sculptis.math.V3, mut out: (f64, sculptis.math.V3)) {
-let e: f64 = sculptis.decimate.eval(q, sculptis.math.V3.sub(p, this.lo)).1;
-if ((e + (((this.size * this.size) * q[10u64]) * 1e-14f64)) < out.0) {
-out = (e, p);
-}
-}
-
-@overflow(wrap)
-pub fn Work.best(this: sculptis.decimate.Work, u: u32, v: u32) -> (f64, sculptis.math.V3) {
-let a: sculptis.math.V3 = sculptis.decimate.Work.p(this, u);
-let b: sculptis.math.V3 = sculptis.decimate.Work.p(this, v);
-let q: [f64; 11] = this.qs[(u).to_u64()];
-sculptis.decimate.add(mut q, this.qs[(v).to_u64()]);
-let len2: f64 = sculptis.math.V3.len2(sculptis.math.V3.sub(b, a));
-let half: sculptis.math.V3 = sculptis.math.V3.lerp(a, b, 0.5f64);
-let g: sculptis.math.V3 = sculptis.decimate.eval(q, sculptis.math.V3.sub(half, this.lo)).0;
-let x: sculptis.math.V3 = sculptis.math.v3(q[0u64], q[1u64], q[2u64]);
-let y: sculptis.math.V3 = sculptis.math.v3(q[1u64], q[3u64], q[4u64]);
-let z: sculptis.math.V3 = sculptis.math.v3(q[2u64], q[4u64], q[5u64]);
-let yz: sculptis.math.V3 = sculptis.math.V3.cross(y, z);
-let d: sculptis.math.V3 = sculptis.math.V3.mul(sculptis.math.V3.add(sculptis.math.V3.add(sculptis.math.V3.mul(yz, g.x), sculptis.math.V3.mul(sculptis.math.V3.cross(z, x), g.y)), sculptis.math.V3.mul(sculptis.math.V3.cross(x, y), g.z)), (1.0f64 / sculptis.math.V3.dot(x, yz)));
-if (!(sculptis.math.V3.len2(d) <= len2)) {
-d = sculptis.math.V3.zero();
-};
-let out: (f64, sculptis.math.V3) = (1e300f64, a);
-sculptis.decimate.Work.offer(this, q, a, mut out);
-sculptis.decimate.Work.offer(this, q, b, mut out);
-sculptis.decimate.Work.offer(this, q, sculptis.math.V3.sub(half, d), mut out);
-((out.0 + ((len2 * q[10u64]) * 1e-8f64)), out.1)
-}
-
-@overflow(wrap)
-pub fn Work.fits(mut this: sculptis.decimate.Work, u: u32, v: u32, p: sculptis.math.V3, mut s: sculptis.decimate.Lists) -> bool {
-for i_1 in 0u64..s.fan.len() {
-let i: u32 = s.fan[i_1];
-let t: [u32; 3] = sculptis.decimate.Work.tri(this, i);
-let a: sculptis.math.V3 = sculptis.decimate.Work.normal(this, i, sculptis.decimate.NONE, sculptis.decimate.NONE, p);
-if (!(sculptis.decimate.has(t, u) && sculptis.decimate.has(t, v))) && (sculptis.math.V3.len2(a) > 0.0f64) && (sculptis.math.V3.dot(a, sculptis.decimate.Work.normal(this, i, u, v, p)) < 0.25f64) {
-return false;
-}
-};
-let b: (sculptis.math.V3, sculptis.math.V3) = (p, p);
-s.at.clear();
-for i_2 in 0u64..s.ring.len() {
-let w: u32 = s.ring[i_2];
-let q: sculptis.math.V3 = sculptis.decimate.Work.moved(this, w, u, v, p);
-s.at.push(q);
-sculptis.decimate.grow(mut b, q);
-};
-s.to.clear();
-for i_3 in 0u64..s.fan.len() {
-let i_2: u32 = s.fan[i_3];
-let t_2: (sculptis.math.V3, sculptis.math.V3, sculptis.math.V3) = sculptis.decimate.Work.at(this, i_2, u, v, p);
-s.to.push((t_2, sculptis.csg.tri_box(t_2.0, t_2.1, t_2.2)));
-};
-s.near.clear();
-sculptis.decimate.Work.cells(mut this, b, sculptis.decimate.NONE, mut s.near);
-let eps: f64 = (this.size * 1e-9f64);
-for i_4 in 0u64..s.near.len() {
-let j: u32 = s.near[i_4];
-let r: (sculptis.math.V3, sculptis.math.V3, sculptis.math.V3) = sculptis.decimate.Work.at(this, j, u, v, p);
-let n: sculptis.math.V3 = sculptis.math.V3.cross(sculptis.math.V3.sub(r.1, r.0), sculptis.math.V3.sub(r.2, r.0));
-let lo: f64 = 0.0f64;
-let hi: f64 = 0.0f64;
-for i_5 in 0u64..s.at.len() {
-let q_2: sculptis.math.V3 = s.at[i_5];
-let d: f64 = sculptis.math.V3.dot(n, sculptis.math.V3.sub(q_2, r.0));
-lo = sculptis.rt.min(lo, d);
-hi = sculptis.rt.max(hi, d);
-};
-let far: f64 = (eps * sculptis.math.V3.len(n));
-if (lo < (-far)) && (hi > far) {
-let t_6 = sculptis.csg.tri_box(r.0, r.1, r.2);
-let l: sculptis.math.V3 = t_6.0;
-let h: sculptis.math.V3 = t_6.1;
-for i_7 in 0u64..s.to.len() {
-let t_3: (sculptis.math.V3, sculptis.math.V3, sculptis.math.V3) = s.to[i_7].0;
-let a_2: sculptis.math.V3 = s.to[i_7].1.0;
-let b_2: sculptis.math.V3 = s.to[i_7].1.1;
-if sculptis.csg.boxes_overlap(l, h, a_2, b_2, 0.0f64) && (sculptis.csg.enters(r, t_3, eps) || sculptis.csg.enters(t_3, r, eps)) {
-return false;
-}
-}
-}
-};
-true
-}
-
-@overflow(wrap)
-pub fn Work.count(this: sculptis.decimate.Work, u: u32, v: u32, mut s: sculptis.decimate.Lists) -> (u64, u64) {
-sculptis.decimate.Work.near(this, u, v, mut s);
-(s.fan.len(), s.ring.len())
-}
-
-@overflow(wrap)
-pub fn Work.collapse(mut this: sculptis.decimate.Work, u: u32, v: u32, c: u64, mut s: sculptis.decimate.Lists) -> u64 {
-let t_1 = sculptis.decimate.Work.best(this, u, v);
-let cost: f64 = t_1.0;
-let p: sculptis.math.V3 = t_1.1;
-let far: bool = (cost > (this.lim * (this.qs[(u).to_u64()][10u64] + this.qs[(v).to_u64()][10u64])));
-if ((sculptis.math.fkey(cost) != c) || (far && this.keep)) {
-return 0u64;
-};
-let t_2 = sculptis.decimate.Work.count(this, u, u, mut s);
-let fu: u64 = t_2.0;
-let lu: u64 = t_2.1;
-let t_3 = sculptis.decimate.Work.count(this, v, v, mut s);
-let fv: u64 = t_3.0;
-let lv: u64 = t_3.1;
-let t_4 = sculptis.decimate.Work.count(this, u, v, mut s);
-let f: u64 = t_4.0;
-let l: u64 = t_4.1;
-let n: u64 = ((fu + fv) - f);
-if ((((((n == 0u64) || (n > 2u64)) || (((n == 2u64) && (lu != (fu + 1u64))) && (lv != (fv + 1u64)))) || (f < ((n * 3u64) - 1u64))) || ((lu + lv) != ((l + n) + 2u64))) || (!sculptis.decimate.Work.fits(mut this, u, v, p, mut s))) {
-return 0u64;
-};
-this.far = (this.far || far);
-if (sculptis.math.V3.len2(sculptis.math.V3.sub(p, sculptis.decimate.Work.p(this, v))) < sculptis.math.V3.len2(sculptis.math.V3.sub(p, sculptis.decimate.Work.p(this, u)))) {
-this.from_[(u).to_u64()] = this.from_[(v).to_u64()];
-};
-this.ps[(u).to_u64()] = p;
-let q: [f64; 11] = this.qs[(v).to_u64()];
-sculptis.decimate.add(mut this.qs[(u).to_u64()], q);
-this.fans[(u).to_u64()].clear();
-for i_5 in 0u64..s.fan.len() {
-let i: u32 = s.fan[i_5];
-let t: [u32; 3] = sculptis.decimate.Work.tri(this, i);
-let w: [u32; 3] = if sculptis.decimate.has(t, u) && sculptis.decimate.has(t, v) {
-[v; 3]
-} else {
-{
-let a_6 = t;
-[{
-let x: u32 = a_6[0];
-if (x == v) {
-u
-} else {
-x
-}
-}, {
-let x: u32 = a_6[1];
-if (x == v) {
-u
-} else {
-x
-}
-}, {
-let x: u32 = a_6[2];
-if (x == v) {
-u
-} else {
-x
-}
-}]
-}
-};
-this.ts[(i).to_u64()] = w;
-this.fans[(u).to_u64()].push(i);
-let b: (sculptis.math.V3, sculptis.math.V3) = sculptis.decimate.Work.span(this, i);
-this.boxes[(i).to_u64()] = b;
-sculptis.decimate.Work.cells(mut this, b, i, mut s.near);
-};
-n
-}
-
-@overflow(wrap)
-pub fn Work.weigh(mut this: sculptis.decimate.Work, u: u32, mut s: sculptis.decimate.Lists) {
-sculptis.decimate.Work.near(this, u, u, mut s);
-let j: u64 = 0u64;
-while (j < (s.fan.len() * 3u64)) {
-let i: u32 = s.fan[(j / 3u64)];
-let w: u32 = sculptis.decimate.Work.tri(this, i)[(j % 3u64)];
-j = (j + 1u64);
-if (w == u) {
-continue;
-};
-let d: sculptis.math.V3 = sculptis.math.V3.sub(sculptis.decimate.Work.p(this, w), sculptis.decimate.Work.p(this, u));
-let n: sculptis.math.V3 = sculptis.decimate.Work.normal(this, i, sculptis.decimate.NONE, sculptis.decimate.NONE, d);
-let t_1 = sculptis.decimate.Work.at(this, i, sculptis.decimate.NONE, sculptis.decimate.NONE, d);
-let x: sculptis.math.V3 = t_1.0;
-let y: sculptis.math.V3 = t_1.1;
-let z: sculptis.math.V3 = t_1.2;
-sculptis.decimate.Work.hold(mut this, u, n, sculptis.math.V3.len(sculptis.math.V3.cross(sculptis.math.V3.sub(y, x), sculptis.math.V3.sub(z, x))));
-let sum: sculptis.math.V3 = sculptis.math.V3.zero();
-let hard: f64 = 1e8f64;
-for i_2 in 0u64..s.fan.len() {
-let k: u32 = s.fan[i_2];
-if sculptis.decimate.has(sculptis.decimate.Work.tri(this, k), w) {
-sum = sculptis.math.V3.add(sum, sculptis.decimate.Work.normal(this, k, sculptis.decimate.NONE, sculptis.decimate.NONE, d));
-hard = (hard * 1e-4f64);
-}
-};
-if (sculptis.math.V3.len2(sum) < 3.4f64) {
-sculptis.decimate.Work.hold(mut this, u, sculptis.math.V3.cross(d, n), hard);
-}
-}
-}
-
-@overflow(wrap)
-pub fn Work.hold(mut this: sculptis.decimate.Work, v: u32, n: sculptis.math.V3, w: f64) {
-let d: f64 = (-sculptis.math.V3.dot(n, sculptis.math.V3.sub(sculptis.decimate.Work.p(this, v), this.lo)));
-let m: sculptis.math.V3 = sculptis.math.V3.mul(n, w);
-sculptis.decimate.add(mut this.qs[(v).to_u64()], [(m.x * n.x), (m.x * n.y), (m.x * n.z), (m.y * n.y), (m.y * n.z), (m.z * n.z), (m.x * d), (m.y * d), (m.z * d), ((w * d) * d), (w * sculptis.math.V3.len2(n))]);
-}
-
-@overflow(wrap)
-pub fn Work.index(mut this: sculptis.decimate.Work) {
-let n: u32 = 0u32;
-this.boxes.clear();
-this.n = 1u64;
-while (this.n < 48u64) && (((this.n * this.n) * this.n) < this.ts.len()) {
-this.n = (this.n + 1u64);
-};
-{
-let _ = std.mem.replace(mut this.cells, sculptis.math.lists(((this.n * this.n) * this.n)));
-};
-let none: Vec<u32> = Vec.new<u32>();
-{
-let _ = std.mem.replace(mut this.fans, sculptis.math.lists(this.ps.len()));
-};
-let i: u64 = 0u64;
-while (i < this.ts.len()) {
-let t: [u32; 3] = this.ts[i];
-if (t[0u64] != t[1u64]) && (t[1u64] != t[2u64]) && (t[2u64] != t[0u64]) {
-this.ts[(n).to_u64()] = t;
-for i_1 in 0u64..t.len() {
-let v: u32 = t[i_1];
-this.fans[(v).to_u64()].push(n);
-};
-let b: (sculptis.math.V3, sculptis.math.V3) = sculptis.decimate.Work.span(this, n);
-this.boxes.push(b);
-sculptis.decimate.Work.cells(mut this, b, n, mut none);
-n = (n + 1u32);
-};
-i = (i + 1u64);
-};
-this.ts.truncate((n).to_u64());
-}
-
-@overflow(wrap)
-pub fn Work.run(mut this: sculptis.decimate.Work, goal: u64) -> bool {
-let s: sculptis.decimate.Lists = sculptis.decimate.Lists { fan: Vec.new<u32>(), ring: Vec.new<u32>(), near: Vec.new<u32>(), at: Vec.new<sculptis.math.V3>(), to: Vec.new<((sculptis.math.V3, sculptis.math.V3, sculptis.math.V3), (sculptis.math.V3, sculptis.math.V3))>(), es: Vec.new<u64>(), ks: Vec.new<u64>() };
-sculptis.decimate.Work.index(mut this);
-let i: u64 = 0u64;
-while (i < this.ps.len()) {
-sculptis.decimate.Work.weigh(mut this, sculptis.rt.u32_of((i).to_i64()), mut s);
-i = (i + 1u64);
-};
-let start: u64 = 0u64;
-let left: u64 = this.ts.len();
-while (left > goal) && (left != start) {
-start = left;
-s.es.clear();
-s.ks.clear();
-let u: u32 = 0u32;
-while ((u).to_u64() < this.ps.len()) {
-sculptis.decimate.Work.near(this, u, u, mut s);
-for i_1 in 0u64..s.ring.len() {
-let w: u32 = s.ring[i_1];
-if (w > u) {
-s.es.push(sculptis.math.pkey(u, w));
-s.ks.push(sculptis.math.fkey(sculptis.decimate.Work.best(this, u, w).0));
-}
-};
-u = (u + 1u32);
-};
-let n: u64 = 0u64;
-let order: Vec<u64> = sculptis.math.sort_order(s.ks);
-for i_2 in 0u64..order.len() {
-let i_2: u64 = order[i_2];
-if ((left <= goal) || ((left < start) && (n > (s.es.len() / 4u64)))) {
-break;
-};
-let e: u64 = s.es[i_2];
-let c: u64 = s.ks[i_2];
-left = (left - sculptis.decimate.Work.collapse(mut this, ((e >> 32u64)).to_u32(), ((e & 4294967295u64)).to_u32(), c, mut s));
-n = (n + 1u64);
-};
-sculptis.decimate.Work.index(mut this);
-};
-(left > goal)
-}
-

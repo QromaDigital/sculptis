@@ -30,32 +30,6 @@ pub fn clean(l: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
 
 pub fn far(a: (f64, f64), b: (f64, f64), tol: f64) -> bool { (a.0 - b.0).abs() > tol || (a.1 - b.1).abs() > tol }
 
-/// How many outlines of the shape hold loop i.
-pub fn depth(r: Vec<Vec<(f64, f64)>>, i: u64) -> u64 {
-    let n: u64 = 0
-    for j in 0..r.len() { if j != i && holds(r[j], r[i]) { n += 1 } }
-    n
-}
-
-pub fn holds(outer: Vec<(f64, f64)>, l: Vec<(f64, f64)>) -> bool {
-    let a = l[0]
-    let b = l[1]
-    sculptis.csg.pt_in_loop(((a.0 + b.0) * 0.5, (a.1 + b.1) * 0.5), outer)
-}
-
-/// Turns each loop the way its nesting asks for.
-pub fn orient(r: Vec<Vec<(f64, f64)>>) -> Vec<Vec<(f64, f64)>> {
-    let out: Vec<Vec<(f64, f64)>> = []
-    for i in 0..r.len() {
-        let l = clean(r[i])
-        if l.len() < 3 { continue }
-        out.push(move l)
-    }
-    for i in 0..out.len() { let hole = depth(out, i) % 2 == 1
-        if (area(out[i]) < 0.0) != hole { out[i].reverse() } }
-    out
-}
-
 pub fn flat(l: Vec<(f64, f64)>, z: f64) -> Vec<sculptis.math.V3> {
     let out: Vec<sculptis.math.V3> = []
     for p in l { out.push(sculptis.math.v3(p.0, p.1, z)) }

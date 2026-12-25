@@ -3267,13 +3267,7 @@ let g: f64 = 0.0f64;
 if (end).is_finite() && (tol >= 0.0f64) && (tol).is_finite() {
 let at: f64 = 0.0f64;
 {
-let t_3 = sculptis.gauge.gap_on_way(m_2, b, end, steps, tol, { p, t => {
-if turns {
-sculptis.math.V3.add(o, sculptis.rig.Quat.turn(sculptis.rig.Quat.about(d, t), sculptis.math.V3.sub(p, o)))
-} else {
-sculptis.math.V3.add(p, sculptis.math.V3.mul(d, t))
-}
-} });
+let t_3 = sculptis.gauge.gap_on_rigid(m_2, b, turns, o, d, end, steps, tol);
 let lhs: f64 = t_3.0;
 let lhs_2: f64 = t_3.1;
 g = lhs;
@@ -3498,13 +3492,16 @@ sculptis.text.Tight.piece_put_to(why, mut out);
 out
 });
 };
-let out_2: Vec<sculptis.lang.Value> = Vec.new<sculptis.lang.Value>();
+let out_2: Vec<sculptis.lang.Value> = Vec.with_capacity<sculptis.lang.Value>(ls.len());
 for i_4 in 0u64..ls.len() {
 let l_6: view Vec<(f64, f64)> = ls[i_4];
-let o_5: Vec<sculptis.lang.Value> = Vec.new<sculptis.lang.Value>();
+let o_5: Vec<sculptis.lang.Value> = Vec.with_capacity<sculptis.lang.Value>(l_6.len());
 for i_5 in 0u64..l_6.len() {
 let p_2: (f64, f64) = l_6[i_5];
-o_5.push(sculptis.lang.pair(sculptis.lang.Value.Num(p_2.0), sculptis.lang.Value.Num(p_2.1)));
+let pr: Vec<sculptis.lang.Value> = Vec.with_capacity<sculptis.lang.Value>(2u64);
+pr.push(sculptis.lang.Value.Num(p_2.0));
+pr.push(sculptis.lang.Value.Num(p_2.1));
+o_5.push(sculptis.lang.Value.List(move pr));
 };
 out_2.push(sculptis.lang.list_val(move o_5));
 };
@@ -4314,7 +4311,7 @@ match start {
 pub fn unpacked(k: u64) -> str {
 let from_: u64 = (sculptis.packed.STARTS[k]).to_u64();
 let end: u64 = (sculptis.packed.STARTS[(k + 1u64)]).to_u64();
-let b: Vec<u8> = sculptis.uv.inflate(sculptis.packed.DATA, end);
+let b: Vec<u8> = sculptis.uv.inflate(sculptis.packed.data()[..], end);
 sculptis.text.st((match sculptis.rt.get_str((match sculptis.rt.str_from_utf8(b[..]) {
 .Ok(o_1) => o_1
 .Err(_) => ""
@@ -5162,6 +5159,10 @@ pub fn Args.kw_of(this: sculptis.lang.Args, name: str) -> Option<view sculptis.l
 if this.kw.is_empty() {
 return Option<view sculptis.lang.Value>.None;
 };
+let nkw = this.kw.len();
+if nkw < 64u64 && this.used.get() == ((1u64 << nkw) - 1u64) {
+return Option<view sculptis.lang.Value>.None;
+};
 sculptis.note.Note.word(this.asked, name);
 let j: u64 = 0u64;
 while (j < this.kw.len()) {
@@ -5614,6 +5615,10 @@ sculptis.text.piece_put_to_char(32u32, mut this.read);
 
 @overflow(wrap)
 pub fn Interp.eval_kept(mut this: sculptis.lang.Interp, prog: Vec<sculptis.lang.Stmt>, e: sculptis.lang.Expr, at: sculptis.lang.Pos) -> Result<sculptis.lang.Value, str> {
+// Never intercept statements participating in a deferred `at_once` CSG batch chain (`this.more` or non-empty `this.owed`).
+if this.more || (!this.owed.is_empty()) {
+return sculptis.lang.Interp.eval_inner(mut this, prog, e);
+};
 let at_2: u64 = sculptis.math.pkey(at.f0, at.f1);
 let n: u64 = this.kept.len();
 let i: u64 = 0u64;
@@ -5639,7 +5644,7 @@ let read_3: str = std.mem.take(mut this.read);
 let warn: Vec<str> = std.mem.take(mut this.scene.warn);
 let r: Result<sculptis.lang.Value, str> = sculptis.lang.Interp.eval_inner(mut this, prog, e);
 if r is .Ok(.Mesh(m_2)) {
-if (!this.timed) && this.scene.warn.is_empty() && this.missing_assets.is_empty() && ((size + m_2.verts.len()) < (1u64 << 19u64)) {
+if (!this.timed) && this.owed.is_empty() && (!this.more) && this.scene.warn.is_empty() && this.missing_assets.is_empty() && ((size + m_2.verts.len()) < (1u64 << 19u64)) {
 while (this.kept.len() > n) {
 {
 let _ = sculptis.rt.vec_pop(mut this.kept);
@@ -5665,6 +5670,22 @@ this.timed = (this.timed || timed);
 r
 }
 
+@inline
+fn expr_kept_key(e: sculptis.lang.Expr) -> Option<u64> {
+    match e {
+        .Call(_, at, _) | .Bin(_, _, _, at) if at.f0 > 1u32 => .Some(sculptis.math.pkey(at.f0, at.f1))
+        _ => .None
+    }
+}
+
+@inline
+fn find_kept_idx(kept_at: Vec<u64>, key: u64) -> u64 {
+    for ki in 0u64..kept_at.len() {
+        if kept_at[ki] == key { return ki }
+    }
+    std.u64.MAX
+}
+
 @overflow(wrap)
 pub fn Interp.run(mut this: sculptis.lang.Interp, prog: Vec<sculptis.lang.Stmt>) -> Result<(), str> {
 let late: (str, Vec<(sculptis.csg.Op, Vec<sculptis.mesh.Mesh>, u64)>) = ("", Vec.new<(sculptis.csg.Op, Vec<sculptis.mesh.Mesh>, u64)>());
@@ -5683,6 +5704,33 @@ this.line = line_2;
 this.inst = false;
 this.timed = false;
 this.done.push((sculptis.text.st(name), (i - 1u64)));
+// Fast skip for overwritten cached turns in persistent `keep` sessions: if BOTH this
+// assignment and the immediately following assignment to the same variable hit `this.kept`,
+// skip cloning & storing the intermediate mesh (replay `note_read` only).
+if this.keep && late.0.is_empty() && this.owed.is_empty() && (!sculptis.text.starts(name, "_")) && (i < prog.len()) {
+    if expr_kept_key(e) is .Some(k_cur) {
+        let ki = find_kept_idx(this.kept_at, k_cur);
+        if ki != std.u64.MAX {
+            let skip_dup = match prog[i] {
+                .Assign(next_name, next_e, _) if sculptis.text.is_(next_name, name) => match expr_kept_key(next_e) {
+                    .Some(k_nxt) => find_kept_idx(this.kept_at, k_nxt) != std.u64.MAX
+                    .None => false
+                }
+                _ => false
+            };
+            if skip_dup {
+                let read_2: str = sculptis.text.st(this.kept[ki].0);
+                let from_: u64 = 0u64;
+                while sculptis.text.find(read_2, " ", from_) is .Some(to) {
+                    sculptis.lang.Interp.note_read(mut this, read_2[from_..to]);
+                    from_ = (to + 1u64);
+                };
+                sculptis.lang.Interp.note_moved(mut this, name);
+                continue;
+            }
+        }
+    }
+};
 if sculptis.text.is_(name, late.0) {
 std.mem.swap(mut this.owed, mut late.1);
 late.0 = "";
@@ -5959,7 +6007,7 @@ out
 @overflow(wrap)
 pub fn Interp.step_of(this: sculptis.lang.Interp, prog: Vec<sculptis.lang.Stmt>, e: sculptis.lang.Expr) -> Option<view (str, Vec<sculptis.lang.Expr>, Vec<(str, bool, sculptis.lang.Expr)>)> {
 match e {
-.Call(it, _, _) => { if ((!this.keep) && ({
+.Call(it, _, _) => { if (({
 let r_1: bool = false;
 let a_3 = ["cut", "add", "union", "subtract", "difference"];
 for i_2 in 0u64..a_3.len() {
@@ -8623,7 +8671,11 @@ let x_2: view sculptis.lang.Value = xs_2[i_3];
 if x_2 is .Mesh(m) {
 for i_4 in 0u64..ps.len() {
 let p: sculptis.math.V3 = ps[i_4];
+if (p.x == 0.0f64) && (p.y == 0.0f64) && (p.z == 0.0f64) {
+o.push(sculptis.mesh.Mesh.dup(m));
+} else {
 o.push(sculptis.mesh.Mesh.transformed(m, sculptis.math.Mat.translate(p)));
+}
 }
 }
 };

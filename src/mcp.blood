@@ -1,31 +1,42 @@
 namespace sculptis.mcp
 
 // A Model Context Protocol server: one JSON message a line, in and out.
-// The scene is the text of all code that ran well; each call runs it from the start, which takes milliseconds.
+// Maintains a persistent `Interp` across turns so previously evaluated primitives,
+// loaded assets, and parsed scripts are reused instead of rebuilt from scratch on every turn.
 
 pub const TOOLS: str = "[{\"name\":\"eval\",\"description\":\"Run Sculptis code; adds to the scene if it succeeds, else changes nothing. Start with inspect topic=language.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"code\":{\"type\":\"string\"},\"out\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\".glb .step .3mf .stl .obj .ply .off .dxf .svg .png\"},\"part\":{\"type\":\"string\"},\"scene\":{\"type\":\"boolean\"},\"strict\":{\"type\":\"boolean\"},\"dialect\":{\"type\":\"string\",\"enum\":[\"pipe\",\"compact\"]},\"size\":{\"type\":\"integer\"},\"view\":{\"type\":\"string\",\"enum\":[\"quad\",\"front\",\"back\",\"left\",\"right\",\"top\",\"iso\"]}},\"required\":[\"code\"]}},{\"name\":\"inspect\",\"description\":\"Scene report; lint=true checks craftsmanship; part lists its features; topic gives the language or one of its topics.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"topic\":{\"type\":\"string\"},\"part\":{\"type\":\"string\"},\"lint\":{\"type\":\"boolean\"}}}},{\"name\":\"tx\",\"description\":\"checkpoint, rollback (to tag), undo (last eval) or reset the scene.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"checkpoint\",\"rollback\",\"undo\",\"reset\"]},\"tag\":{\"type\":\"string\"}},\"required\":[\"action\"]}},{\"name\":\"export\",\"description\":\"Write the last part, a named part or the whole scene to files; .png comes back as a picture too.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"paths\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"part\":{\"type\":\"string\"},\"scene\":{\"type\":\"boolean\"},\"size\":{\"type\":\"integer\"},\"view\":{\"type\":\"string\"}}}}]"
 
 /// Whether a path stays in the folder the program was started in.
 pub fn near(path: str) -> bool { !sculptis.text.has(path, ":") && !path.starts_with("/") && !path.starts_with("\\") && !sculptis.text.has(path, "..") }
 
-pub fn q(s: str) -> str { let o: str = ""
+pub fn q(s: str) -> str {
+    let o: str = ""
     sculptis.text.Quoted.piece_put_to(sculptis.text.Quoted { f0: s, f1: true }, mut o)
-    o }
+    o
+}
 
-pub fn shown(id: view sculptis.forms.J) -> str { match id { .Num(x) => sculptis.forms.cut(x)
-    .Str(s) => q(s)
-    _ => "null" } }
+pub fn shown(id: view sculptis.forms.J) -> str {
+    match id {
+        .Num(x) => sculptis.forms.cut(x)
+        .Str(s) => q(s)
+        _ => "null"
+    }
+}
 
 /// The next line, read as it comes.
 pub fn line(mut held: Vec<u8>) -> Option<str> needs { sculptis.host.Sys } {
     let from_: u64 = 0
     loop {
-        while from_ < held.len() { if held[from_] == 10 { let s = sculptis.host.lossy(held[0..from_])
+        while from_ < held.len() {
+            if held[from_] == 10 {
+                let s = sculptis.host.lossy(held[0..from_])
                 let rest: Vec<u8> = []
                 sculptis.export.add(mut rest, held[from_ + 1..held.len()])
                 held = rest
-                return .Some(s) }
-            from_ += 1 }
+                return .Some(s)
+            }
+            from_ += 1
+        }
         if held.len() > 16777216 { return .None }
         if !sculptis.host.more(mut held) { return .None }
     }
@@ -36,104 +47,239 @@ pub fn serve(local: bool) needs { sculptis.host.Sys, std.tasks.Tasks } {
     let code: str = ""
     let undo: Vec<str> = []
     let marks: Vec<(str, str)> = []
+    let it = sculptis.lang.Interp.new()
     while line(mut held) is .Some(t) {
         if sculptis.rt.str_trim(t).is_empty() { continue }
-        let out = match sculptis.forms.json(t) { .Some(j) => answer(j, local, mut code, mut undo, mut marks)
-            .None => "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"not JSON\"}}" }
+        let out = match sculptis.forms.json(t) {
+            .Some(j) => answer(j, local, mut code, mut undo, mut marks, mut it)
+            .None => "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"not JSON\"}}"
+        }
         if !out.is_empty() { let _ = sculptis.host.out("$out\n") }
     }
 }
 
-pub fn answer(j: sculptis.forms.J, local: bool, mut code: str, mut undo: Vec<str>, mut marks: Vec<(str, str)>) -> str needs { sculptis.host.Sys, std.tasks.Tasks } {
-    let head = match j.get("id") { .Some(i) => "{\"jsonrpc\":\"2.0\",\"id\":${shown(i)},"
-        .None => return "" }
+pub fn answer(
+    j: sculptis.forms.J,
+    local: bool,
+    mut code: str,
+    mut undo: Vec<str>,
+    mut marks: Vec<(str, str)>,
+    mut it: sculptis.lang.Interp
+) -> str needs { sculptis.host.Sys, std.tasks.Tasks } {
+    let head = match j.get("id") {
+        .Some(i) => "{\"jsonrpc\":\"2.0\",\"id\":${shown(i)},"
+        .None => return ""
+    }
     match j.text("method") {
         "initialize" => "$head\"result\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"sculptis\",\"version\":\"${sculptis.cli.VERSION}\"}}}"
         "ping" => "$head\"result\":{}}"
         "tools/list" => "$head\"result\":{\"tools\":$TOOLS}}"
-        "tools/call" => { let good = true
-            let body = match j.get("params") { .Some(p) => tool(p.text("name"), p.get("arguments"), local, mut good, mut code, mut undo, mut marks)
-                .None => { good = false
-                    "{\"type\":\"text\",\"text\":\"no params\"}" } }
-            "$head\"result\":{\"content\":[$body],\"isError\":${if good { "false" } else { "true" }}}}" }
+        "tools/call" => {
+            let good = true
+            let body = match j.get("params") {
+                .Some(p) => tool(p.text("name"), p.get("arguments"), local, mut good, mut code, mut undo, mut marks, mut it)
+                .None => {
+                    good = false
+                    "{\"type\":\"text\",\"text\":\"no params\"}"
+                }
+            }
+            "$head\"result\":{\"content\":[$body],\"isError\":${if good { "false" } else { "true" }}}}"
+        }
         m => "$head\"error\":{\"code\":-32601,\"message\":${q("unknown method $m")}}}"
     }
 }
 
 pub fn said(s: str) -> str { "{\"type\":\"text\",\"text\":${q(s)}}" }
 
-pub fn on(a: sculptis.forms.J, key: str, other: bool) -> bool { match a.get(key) { .Some(.Bool(b)) => b
-    _ => other } }
+pub fn on(a: sculptis.forms.J, key: str, other: bool) -> bool {
+    match a.get(key) {
+        .Some(.Bool(b)) => b
+        _ => other
+    }
+}
 
-pub fn tool(name: str, args: Option<view sculptis.forms.J>, local: bool, mut good: bool, mut code: str, mut undo: Vec<str>, mut marks: Vec<(str, str)>) -> str needs { sculptis.host.Sys, std.tasks.Tasks } {
-    let .Some(a) = args else { return if name == "inspect" { run(code, sculptis.cli.plain(), local, mut good) } else { good = false
-        said("$name needs arguments") } }
+pub fn tool(
+    name: str,
+    args: Option<view sculptis.forms.J>,
+    local: bool,
+    mut good: bool,
+    mut code: str,
+    mut undo: Vec<str>,
+    mut marks: Vec<(str, str)>,
+    mut it: sculptis.lang.Interp
+) -> str needs { sculptis.host.Sys, std.tasks.Tasks } {
+    let .Some(a) = args else {
+        return if name == "inspect" {
+            let o0 = sculptis.cli.plain()
+            o0.keep_session = true
+            run_with(mut it, code, o0, local, mut good)
+        } else {
+            good = false
+            said("$name needs arguments")
+        }
+    }
     let o = sculptis.cli.plain()
     o.local = local
+    o.keep_session = true
     o.only = a.text("part")
     o.scene = on(a, "scene", false)
     o.strict = on(a, "strict", true)
     let size = a.num("size", 0.0)
     if size >= 16.0 && size <= 4096.0 { o.size = (size.to_u64(), size.to_u64()) }
     let v = a.text("view")
-    if !v.is_empty() { let k = sculptis.text.which(v, sculptis.cli.VIEWS)
-        if k < 7 { o.view_ = k + 1 } else { good = false
-            return said("view must be one of ${sculptis.cli.VIEWS}") } }
+    if !v.is_empty() {
+        let k = sculptis.text.which(v, sculptis.cli.VIEWS)
+        if k < 7 { o.view_ = k + 1 } else {
+            good = false
+            return said("view must be one of ${sculptis.cli.VIEWS}")
+        }
+    }
     let paths: Vec<str> = []
     if !a.text("path").is_empty() { paths.push(a.text("path")) }
-    for key in ["out", "paths"] { if a.get(key) is .Some(.List(xs)) { for x in xs { if x is .Str(p) { paths.push(sculptis.text.st(p)) } } } }
-    for p in paths { if local && !near(p) { good = false
-            return said("$p is outside the folder this server may use") }
-        if sculptis.cli.ends_with_ci(p, ".png") { o.renders.push(sculptis.text.st(p)) } else { o.outs.push(sculptis.text.st(p)) } }
+    for key in ["out", "paths"] {
+        if a.get(key) is .Some(.List(xs)) {
+            for x in xs { if x is .Str(p) { paths.push(sculptis.text.st(p)) } }
+        }
+    }
+    for p in paths {
+        if local && !near(p) {
+            good = false
+            return said("$p is outside the folder this server may use")
+        }
+        if sculptis.cli.ends_with_ci(p, ".png") { o.renders.push(sculptis.text.st(p)) } else { o.outs.push(sculptis.text.st(p)) }
+    }
     match name {
-        "eval" => { let add = a.text("code")
-            if a.text("dialect") == "compact" { match sculptis.compact.plain(add) { .Ok(s) => { add = s }
-                .Err(e) => { good = false
-                    return said(e) } } }
+        "eval" => {
+            let add = a.text("code")
+            if a.text("dialect") == "compact" {
+                match sculptis.compact.plain(add) {
+                    .Ok(s) => { add = s }
+                    .Err(e) => {
+                        good = false
+                        return said(e)
+                    }
+                }
+            }
             let next = if code.is_empty() { add } else { "$code\n$add" }
-            let r = run(next, o, local, mut good)
-            if good { undo.push(std.mem.replace(mut code, next)) }
-            r }
-        "export" => { if paths.is_empty() { good = false
-                return said("export needs path or paths") }
-            run(code, o, local, mut good) }
-        "inspect" => { let t = a.text("topic")
-            if !t.is_empty() { let s = sculptis.lang.spec_text(if t == "language" { "" } else { t })
-                if s.is_empty() { good = false
-                    return said("no topic $t") }
-                return said(s) }
+            let prev_kept = it.kept.len()
+            let r = run_with(mut it, next, o, local, mut good)
+            if good {
+                undo.push(std.mem.replace(mut code, next))
+            } else {
+                // Drop any speculative entries added by the failed turn so later turns see clean state.
+                it.kept.truncate(prev_kept)
+                it.kept_at.truncate(prev_kept)
+            }
+            r
+        }
+        "export" => {
+            if paths.is_empty() {
+                good = false
+                return said("export needs path or paths")
+            }
+            run_with(mut it, code, o, local, mut good)
+        }
+        "inspect" => {
+            let t = a.text("topic")
+            if !t.is_empty() {
+                let s = sculptis.lang.spec_text(if t == "language" { "" } else { t })
+                if s.is_empty() {
+                    good = false
+                    return said("no topic $t")
+                }
+                return said(s)
+            }
             if on(a, "lint", false) { o.lint = 1 }
-            if o.only.is_empty() { return run(code, o, local, mut good) }
-            run("$code\nfeatures(${o.only})", o, local, mut good) }
-        "tx" => { let tag = a.text("tag")
+            if o.only.is_empty() { return run_with(mut it, code, o, local, mut good) }
+            run_with(mut it, "$code\nfeatures(${o.only})", o, local, mut good)
+        }
+        "tx" => {
+            let tag = a.text("tag")
             match a.text("action") {
                 "checkpoint" => { marks.push((tag, sculptis.text.st(code))) }
-                "rollback" => { let at = marks.len()
+                "rollback" => {
+                    let at = marks.len()
                     for i in 0..marks.len() { if marks[i].0 == tag { at = i } }
-                    if at == marks.len() { good = false
-                        return said("no checkpoint '$tag'") }
-                    undo.push(std.mem.replace(mut code, sculptis.text.st(marks[at].1))) }
-                "undo" => match undo.try_pop() { .Some(s) => { code = s }
-                    .None => { good = false
-                        return said("nothing to undo") } }
-                "reset" => { undo.push(std.mem.take(mut code)) }
-                _ => { good = false
-                    return said("action must be checkpoint, rollback, undo or reset") } }
-            said("ok") }
-        _ => { good = false
-            said("unknown tool $name") }
+                    if at == marks.len() {
+                        good = false
+                        return said("no checkpoint '$tag'")
+                    }
+                    it.kept.clear()
+                    it.kept_at.clear()
+                    undo.push(std.mem.replace(mut code, sculptis.text.st(marks[at].1)))
+                }
+                "undo" => match undo.try_pop() {
+                    .Some(s) => {
+                        // Retain cached `it.kept` entries on lines strictly before the first differing line.
+                        let common_lines: u64 = 1
+                        let lim = sculptis.rt.min(code.len(), s.len())
+                        let ci: u64 = 0
+                        while ci < lim && code.byte(ci) == s.byte(ci) {
+                            if code.byte(ci) == 10u8 { common_lines += 1 }
+                            ci += 1
+                        }
+                        let dst: u64 = 0
+                        for ki in 0..it.kept.len() {
+                            let line = it.kept_at[ki] >> 32
+                            if line < common_lines {
+                                if dst != ki {
+                                    it.kept.swap(dst, ki)
+                                    it.kept_at[dst] = it.kept_at[ki]
+                                }
+                                dst += 1
+                            }
+                        }
+                        it.kept.truncate(dst)
+                        it.kept_at.truncate(dst)
+                        code = s
+                    }
+                    .None => {
+                        good = false
+                        return said("nothing to undo")
+                    }
+                }
+                "reset" => {
+                    it.kept.clear()
+                    it.kept_at.clear()
+                    undo.push(std.mem.take(mut code))
+                }
+                _ => {
+                    good = false
+                    return said("action must be checkpoint, rollback, undo or reset")
+                }
+            }
+            said("ok")
+        }
+        _ => {
+            good = false
+            said("unknown tool $name")
+        }
     }
 }
 
 pub fn run(code: str, o: sculptis.cli.Opts, local: bool, mut good: bool) -> str needs { sculptis.host.Sys, std.tasks.Tasks } {
     let it = sculptis.lang.Interp.new()
+    run_with(mut it, code, o, local, mut good)
+}
+
+pub fn run_with(mut it: sculptis.lang.Interp, code: str, o: sculptis.cli.Opts, local: bool, mut good: bool) -> str needs { sculptis.host.Sys, std.tasks.Tasks } {
     let chosen: Vec<u64> = []
     let written: Vec<str> = []
     let src: Result<str, str> = .Ok(sculptis.text.st(code))
-    let failed = match move sculptis.cli.eval_with(mut it, mut chosen, mut written, o, src, "", []) { .Ok(_) => ""
-        .Err(e) => { good = false
-            e } }
+    let failed = match move sculptis.cli.eval_with(mut it, mut chosen, mut written, o, src, "", []) {
+        .Ok(_) => ""
+        .Err(e) => {
+            good = false
+            e
+        }
+    }
     let body = said(if !failed.is_empty() { failed } else if written.is_empty() { "" } else { sculptis.text.st(sculptis.rt.str_trim(written[written.len() - 1])) })
-    if good { for p in o.renders { if sculptis.host.read(p) is .Ok(b) { body.push(",{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"${std.enc.base64_str(b, std.enc.Base64.Standard)}\"}") } } }
+    if good {
+        for p in o.renders {
+            if sculptis.host.read(p) is .Ok(b) {
+                body.push(",{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"${std.enc.base64_str(b, std.enc.Base64.Standard)}\"}")
+            }
+        }
+    }
     body
 }

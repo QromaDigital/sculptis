@@ -1,15 +1,5 @@
 namespace sculptis.text
 
-@derive(Copy)
-pub struct Word {
-    pub f0: view str
-}
-
-@derive(Copy)
-pub struct Tight {
-    pub f0: view str
-}
-
 @overflow(wrap)
 pub fn put_u64(n: u64, mut out: str) {
 sculptis.num.put_digits(n, 1u64, mut out);
@@ -319,23 +309,8 @@ s
 }
 
 @overflow(wrap)
-pub fn no_words() -> str {
-""
-}
-
-@overflow(wrap)
-pub fn pack(s: str) -> view str {
-s
-}
-
-@overflow(wrap)
 pub fn piece_put_to_view_str(this: str, mut out: str) {
 out.push(this);
-}
-
-@overflow(wrap)
-pub fn Word.fail_(this: str) -> str {
-sculptis.rt.own(this)
 }
 
 @overflow(wrap)
@@ -356,11 +331,6 @@ sculptis.text.has(s, this)
 @overflow(wrap)
 pub fn Word.piece_put_to(this: str, mut out: str) {
 out.push(this);
-}
-
-@overflow(wrap)
-pub fn Tight.fail_(this: str) -> str {
-sculptis.rt.own(this)
 }
 
 @overflow(wrap)
@@ -391,11 +361,6 @@ sculptis.text.put_u64(this, mut out);
 @overflow(wrap)
 pub fn piece_put_to_i64(this: i64, mut out: str) {
 sculptis.text.put_i64(this, mut out);
-}
-
-@overflow(wrap)
-pub fn piece_put_to_i32(this: i32, mut out: str) {
-sculptis.text.piece_put_to_i64((this).to_i64(), mut out);
 }
 
 @overflow(wrap)
@@ -466,10 +431,5 @@ _ => false
 })) {
 sculptis.rt.push_char(mut out, 44u32);
 }
-}
-
-@overflow(wrap)
-pub fn Word.on(this: str, mut b: [u8; 16]) -> view str {
-this
 }
 

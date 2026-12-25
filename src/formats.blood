@@ -799,14 +799,6 @@ pub fn plains(parts: Vec<(view str, view sculptis.mesh.Mesh)>) -> Vec<(str, scul
     out
 }
 
-pub fn corners(ts: Vec<[u32; 3]>, sep: str, end: str) -> str { let s: str = ""
-    for t in ts { s.push("${if s.is_empty() { "" } else { sep }}${t[0]}$sep${t[1]}$sep${t[2]}$end") }
-    s }
-
-pub fn hue(m: sculptis.mesh.Material, sep: str, shown: bool) -> str { let c = sculptis.export.mean_color(m)
-    let v = if shown { sculptis.math.v3(sculptis.forms.shown(c.x), sculptis.forms.shown(c.y), sculptis.forms.shown(c.z)) } else { c }
-    "${sculptis.forms.cut(v.x)}$sep${sculptis.forms.cut(v.y)}$sep${sculptis.forms.cut(v.z)}" }
-
 pub fn write(fmt: str, parts: Vec<(view str, view sculptis.mesh.Mesh)>, unit: str, res: u64) -> Result<Vec<u8>, str> {
     if fmt == "vox" { return write_vox(parts, res) }
     let ps = plains(parts)
@@ -827,31 +819,6 @@ pub fn write(fmt: str, parts: Vec<(view str, view sculptis.mesh.Mesh)>, unit: st
         _ => {}
     }
     .Ok(sculptis.forms.bytes(s))
-}
-
-/// A zip of one file, not packed, whose content starts on a multiple of 64 as USDZ wants.
-pub fn stored(name: str, text: str) -> Vec<u8> {
-    let data = sculptis.rt.bytes_of(text)
-    let gap = 64 - (30 + name.len() + 4) % 64
-    let n = data.len().to_u32()
-    let sum = sculptis.export.crc(sculptis.export.crc_table(), data)
-    let o: Vec<u8> = [80, 75, 3, 4, 10, 0, 0, 0, 0, 0, 0, 0, 33, 0]
-    for v in [sum, n, n] { sculptis.export.push_u32(mut o, v) }
-    sculptis.export.add(mut o, [name.len().to_u8(), 0, (gap + 4).to_u8(), 0])
-    sculptis.export.add(mut o, sculptis.rt.bytes_of(name))
-    sculptis.export.add(mut o, [134, 25, gap.to_u8(), 0])
-    for _ in 0..gap { o.push(0) }
-    sculptis.export.add(mut o, data)
-    let at = o.len()
-    sculptis.export.add(mut o, [80, 75, 1, 2, 10, 0, 10, 0, 0, 0, 0, 0, 0, 0, 33, 0])
-    for v in [sum, n, n] { sculptis.export.push_u32(mut o, v) }
-    sculptis.export.add(mut o, [name.len().to_u8(), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
-    sculptis.export.add(mut o, sculptis.rt.bytes_of(name))
-    let size = o.len() - at
-    sculptis.export.add(mut o, [80, 75, 5, 6, 0, 0, 0, 0, 1, 0, 1, 0])
-    for v in [size.to_u32(), at.to_u32()] { sculptis.export.push_u32(mut o, v) }
-    sculptis.export.add(mut o, [0, 0])
-    o
 }
 
 pub fn write_vox(parts: Vec<(view str, view sculptis.mesh.Mesh)>, res: u64) -> Result<Vec<u8>, str> {

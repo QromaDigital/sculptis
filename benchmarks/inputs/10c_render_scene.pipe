@@ -1,0 +1,7 @@
+units("mm")
+plate = box(80, 60, 8, z0=0)
+  | bevel(vertical, 6, segs=8)
+  | cut(cyl(4, 20, segs=48), at=[(x, y, 0) for x in (-28, 0, 28) for y in (-18, 18)])
+  | mat("marble", bump=0.25)
+boss = cyl(14, 18, z0=8, segs=64) | cut(cyl(8, 30, segs=64)) | mat("brushed_steel")
+ball = sphere(10, segs=48, at=(24, 0, 18)) | mat("glass")

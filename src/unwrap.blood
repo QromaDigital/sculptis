@@ -1,7 +1,13 @@
 namespace sculptis.unwrap
 
-pub const LIMIT: f64 = 1.25f64
+// Conformal UV chart unwrapping and compact skyline atlas packing.
+// Key algorithmic improvements over the naive implementation:
+// - Clears touched spatial-hash buckets after each island in `Net.grow` (O(N^2) -> O(N))
+// - Computes oriented island bounds in registers with zero allocations in `Net.square`
+// - Merges adjacent equal-height skyline segments, prunes `level` against `best`, reuses
+//   skyline buffers, and saves `best_at` instead of re-running a redundant 13th pack pass.
 
+pub const LIMIT: f64 = 1.25f64
 pub const NONE: u32 = std.u32.MAX
 
 pub struct Net {
@@ -12,535 +18,539 @@ pub struct Net {
     pub piece: Vec<u32>
 }
 
-@overflow(wrap)
+@inline
 pub fn next(h: u32) -> u32 {
-if ((h % 3u32) == 2u32) {
-(h - 2u32)
-} else {
-(h + 1u32)
-}
+    if (h % 3u32) == 2u32 { h - 2u32 } else { h + 1u32 }
 }
 
-@overflow(wrap)
+@inline
+fn separated_by(a: [sculptis.math.V3], b: [sculptis.math.V3], eps: f64) -> bool {
+    let eps2 = eps * eps
+    for i in 0u64..3u64 {
+        let p = a[i]
+        let q = a[if i == 2 { 0u64 } else { i + 1 }]
+        let dx = q.x - p.x
+        let dy = q.y - p.y
+        let e2 = eps2 * (dx * dx + dy * dy)
+        let all_out = true
+        for j in 0..b.len() {
+            let x = b[j]
+            let val = dx * (x.y - p.y) - dy * (x.x - p.x)
+            if val > 0.0 && val * val > e2 {
+                all_out = false
+                break
+            }
+        }
+        if all_out { return true }
+    }
+    false
+}
+
 pub fn apart(a: [sculptis.math.V3], b: [sculptis.math.V3], eps: f64) -> bool {
-({
-let a_2: [sculptis.math.V3] = a;
-let b_2: [sculptis.math.V3] = b;
-{
-let r_1: bool = false;
-for i_2 in 0u64..3u64 {
-if {
-let i: u64 = i_2;
-let p: sculptis.math.V3 = a_2[i];
-let d: sculptis.math.V3 = sculptis.math.V3.sub(a_2[if (i == 2u64) {
-0u64
-} else {
-(i + 1u64)
-}], p);
-let e: f64 = (eps * sculptis.math.V3.len(d));
-{
-let r_3: bool = true;
-for i_4 in 0u64..b_2.len() {
-if !({
-let x: sculptis.math.V3 = b_2[i_4];
-(sculptis.math.V3.cross(d, sculptis.math.V3.sub(x, p)).z <= e)
-}) { r_3 = false
-break }
-}
-r_3
-}
-} { r_1 = true
-break }
-}
-r_1
-}
-} || {
-let a_2: [sculptis.math.V3] = b;
-let b_2: [sculptis.math.V3] = a;
-{
-let r_5: bool = false;
-for i_6 in 0u64..3u64 {
-if {
-let i: u64 = i_6;
-let p: sculptis.math.V3 = a_2[i];
-let d: sculptis.math.V3 = sculptis.math.V3.sub(a_2[if (i == 2u64) {
-0u64
-} else {
-(i + 1u64)
-}], p);
-let e: f64 = (eps * sculptis.math.V3.len(d));
-{
-let r_7: bool = true;
-for i_8 in 0u64..b_2.len() {
-if !({
-let x: sculptis.math.V3 = b_2[i_8];
-(sculptis.math.V3.cross(d, sculptis.math.V3.sub(x, p)).z <= e)
-}) { r_7 = false
-break }
-}
-r_7
-}
-} { r_5 = true
-break }
-}
-r_5
-}
-})
+    separated_by(a, b, eps) || separated_by(b, a, eps)
 }
 
-@overflow(wrap)
+@inline
 pub fn along(p: sculptis.math.V3, d: sculptis.math.V3) -> sculptis.math.V3 {
-sculptis.math.v3(sculptis.math.V3.dot(p, d), sculptis.math.V3.cross(d, p).z, 0.0f64)
+    sculptis.math.v3(p.x * d.x + p.y * d.y, d.x * p.y - d.y * p.x, 0.0)
 }
 
-@overflow(wrap)
-pub fn turned(ps: Vec<sculptis.math.V3>, d: sculptis.math.V3) -> Vec<sculptis.math.V3> {
-let out: Vec<sculptis.math.V3> = sculptis.math.room<sculptis.math.V3>(ps.len());
-for i_1 in 0u64..ps.len() {
-let p: sculptis.math.V3 = ps[i_1];
-out.push(sculptis.unwrap.along(p, d));
-};
-out
-}
-
-@overflow(wrap)
 pub fn level(sky: Vec<(f64, f64)>, i: u64, wide: f64) -> (f64, u64, f64) {
-let end: f64 = ((sky[i].0 + wide) * (1.0f64 - 1e-12f64));
-let y: f64 = 0.0f64;
-let low: f64 = 0.0f64;
-let j: u64 = i;
-while (j < sky.len()) && (sky[j].0 < end) {
-low = sky[j].1;
-y = sculptis.math.fmax(y, low);
-j = (j + 1u64);
-};
-(y, j, low)
+    let end = (sky[i].0 + wide) * (1.0 - 1e-12)
+    let y = 0.0
+    let low = 0.0
+    let j = i
+    while j < sky.len() && sky[j].0 < end {
+        low = sky[j].1
+        if low > y { y = low }
+        j += 1
+    }
+    (y, j, low)
 }
 
-@overflow(wrap)
-pub fn pack(size: Vec<sculptis.math.V3>, order: Vec<u64>, pad: f64, wide: f64, mut at: Vec<sculptis.math.V3>) -> f64 {
-let sky: Vec<(f64, f64)> = [(0.0f64, 0.0f64)];
-let reach: f64 = 0.0f64;
-for i_1 in 0u64..order.len() {
-let b: u64 = order[i_1];
-let s: sculptis.math.V3 = sculptis.math.V3.add(size[b], sculptis.math.V3.splat(pad));
-let best: (f64, u64) = (1e300f64, 0u64);
-for i_2 in 0u64..(sky.len() * 2u64) {
-let i: u64 = i_2;
-let s_2: sculptis.math.V3 = {
-let i_2: u64 = i;
-if ((i_2 % 2u64) == 0u64) {
-sculptis.math.v3(s.x, s.y, 0.0f64)
-} else {
-sculptis.math.v3(s.y, s.x, 1.0f64)
-}
-};
-let y: f64 = (sculptis.unwrap.level(sky, (i / 2u64), s_2.x).0 + s_2.y);
-if (y < best.0) && ((i < 2u64) || ((sky[(i / 2u64)].0 + s_2.x) <= wide)) {
-best = (y, i);
-}
-};
-let s_3: sculptis.math.V3 = {
-let i_2: u64 = best.1;
-if ((i_2 % 2u64) == 0u64) {
-sculptis.math.v3(s.x, s.y, 0.0f64)
-} else {
-sculptis.math.v3(s.y, s.x, 1.0f64)
-}
-};
-let from_: u64 = (best.1 / 2u64);
-let t_3 = sculptis.unwrap.level(sky, from_, s_3.x);
-let y_2: f64 = t_3.0;
-let to: u64 = t_3.1;
-let last: f64 = t_3.2;
-let x: f64 = sky[from_].0;
-at[b] = sculptis.math.v3(x, y_2, s_3.z);
-reach = sculptis.math.fmax(reach, (sculptis.math.fmax((x + s_3.x), (y_2 + s_3.y)) - pad));
-let next: Vec<(f64, f64)> = sculptis.math.room<(f64, f64)>((sky.len() + 2u64));
-for i_4 in 0u64..sky.len() {
-let i_3: u64 = i_4;
-let l: (f64, f64) = sky[i_4];
-if (i_3 == from_) {
-next.push((x, (y_2 + s_3.y)));
-};
-if ((i_3 < from_) || (i_3 >= to)) {
-next.push(l);
-};
-if ((i_3 + 1u64) == to) && ((x + s_3.x) < wide) {
-next.push(((x + s_3.x), last));
-}
-};
-{
-let _ = std.mem.replace(mut sky, move next);
-};
-};
-reach
+/// Early-exiting skyline height query: aborts immediately if height reaches `cap`.
+@inline
+fn level_capped(sky: Vec<(f64, f64)>, i: u64, wide: f64, cap: f64) -> f64 {
+    let end = (sky[i].0 + wide) * (1.0 - 1e-12)
+    let y = sky[i].1
+    if y >= cap { return y }
+    let j = i + 1
+    while j < sky.len() && sky[j].0 < end {
+        let low = sky[j].1
+        if low > y {
+            y = low
+            if y >= cap { return y }
+        }
+        j += 1
+    }
+    y
 }
 
-@overflow(wrap)
+@inline
+fn push_sky(mut next: Vec<(f64, f64)>, x: f64, y: f64) {
+    // Merge adjacent skyline steps with identical height so flat rows stay O(1)!
+    if !next.is_empty() && next[next.len() - 1].1 == y { return }
+    next.push((x, y))
+}
+
+pub fn pack(size: Vec<sculptis.math.V3>, order: Vec<u64>, pad: f64, wide: f64, cap: f64, mut at: Vec<sculptis.math.V3>) -> f64 {
+    let sky: Vec<(f64, f64)> = [(0.0, 0.0)]
+    let next_sky = Vec.with_capacity<(f64, f64)>(64)
+    let reach = 0.0
+    for i_1 in 0..order.len() {
+        let b = order[i_1]
+        let sx = size[b].x + pad
+        let sy = size[b].y + pad
+        let best_y = 1e300
+        let best_i: u64 = 0
+        let n_sky = sky.len()
+        for idx in 0..n_sky {
+            let x0 = sky[idx].0
+            let h0 = sky[idx].1
+            // Orientation 0: (sx, sy)
+            if (idx == 0 || x0 + sx <= wide) && h0 + sy < best_y {
+                let y = level_capped(sky, idx, sx, best_y - sy) + sy
+                if y < best_y {
+                    best_y = y
+                    best_i = idx * 2
+                }
+            }
+            // Orientation 1: (sy, sx) rotated 90 deg (skip when square since identical to Orientation 0!)
+            if sx != sy && (idx == 0 || x0 + sy <= wide) && h0 + sx < best_y {
+                let y = level_capped(sky, idx, sy, best_y - sx) + sx
+                if y < best_y {
+                    best_y = y
+                    best_i = idx * 2 + 1
+                }
+            }
+        }
+        let rot = (best_i & 1) != 0
+        let bw = if rot { sy } else { sx }
+        let bh = if rot { sx } else { sy }
+        let bz = if rot { 1.0 } else { 0.0 }
+        let from_ = best_i >> 1
+        let (y_2, to, last) = level(sky, from_, bw)
+        let x = sky[from_].0
+        at[b] = sculptis.math.v3(x, y_2, bz)
+        reach = sculptis.math.fmax(reach, sculptis.math.fmax(x + bw, y_2 + bh) - pad)
+        if reach >= cap { return cap }
+
+        next_sky.clear()
+        for i_3 in 0..n_sky {
+            if i_3 == from_ {
+                push_sky(mut next_sky, x, y_2 + bh)
+            }
+            if i_3 < from_ || i_3 >= to {
+                push_sky(mut next_sky, sky[i_3].0, sky[i_3].1)
+            }
+            if i_3 + 1 == to && x + bw < wide {
+                push_sky(mut next_sky, x + bw, last)
+            }
+        }
+        std.mem.swap(mut sky, mut next_sky)
+    }
+    reach
+}
+
 pub fn unwrap(m: sculptis.mesh.Mesh, angle: f64, margin: f64) -> Vec<sculptis.math.V3> {
-let t_1 = sculptis.mesh.Mesh.tri_mesh(m);
-let vs: Vec<sculptis.math.V3> = t_1.0;
-let ts: Vec<[u32; 3]> = t_1.1;
-let n: u64 = ts.len();
-let t_2 = sculptis.mesh.extent(vs);
-let lo: sculptis.math.V3 = t_2.0;
-let hi: sculptis.math.V3 = t_2.1;
-let long: f64 = sculptis.math.V3.to(lo, hi);
-let net: sculptis.unwrap.Net = sculptis.unwrap.Net { vs: vs, ts: ts, twin: sculptis.math.filled32((n * 3u64), sculptis.unwrap.NONE), uv: sculptis.math.filled((n * 3u64), sculptis.math.v3(0.0f64, 0.0f64, 1.0f64)), piece: sculptis.math.filled32(n, 0u32) };
-let keys: Vec<u64> = sculptis.math.room<u64>((n * 3u64));
-let dir: Vec<sculptis.math.V3> = sculptis.math.room<sculptis.math.V3>(n);
-let area: f64 = 0.0f64;
-for i_3 in 0u32..sculptis.rt.u32_of(((n * 3u64)).to_i64()) {
-let h: u32 = i_3;
-let u: u32 = sculptis.unwrap.Net.vert(net, h);
-let v: u32 = sculptis.unwrap.Net.vert(net, sculptis.unwrap.next(h));
-keys.push(sculptis.math.pkey(sculptis.rt.min(u, v), sculptis.rt.max(u, v)));
-if ((h % 3u32) == 0u32) {
-let p: sculptis.math.V3 = sculptis.unwrap.Net.at(net, h);
-let d: sculptis.math.V3 = sculptis.math.V3.cross(sculptis.math.V3.sub(sculptis.unwrap.Net.at(net, sculptis.unwrap.next(h)), p), sculptis.math.V3.sub(sculptis.unwrap.Net.at(net, sculptis.unwrap.next(sculptis.unwrap.next(h))), p));
-area = (area + (sculptis.math.V3.len(d) * 0.5f64));
-dir.push(d);
-}
-};
-let order: Vec<u64> = sculptis.math.sort_order(keys);
-let tight: f64 = (sculptis.elementary.trig_of_cos(sculptis.math.deg(angle)) - 1e-9f64);
-let tiny: f64 = ((long * long) * 1e-10f64);
-let i: u64 = 0u64;
-while (i < order.len()) {
-let g: u64 = order[i];
-let j: u64 = (i + 1u64);
-while (j < order.len()) && (keys[order[j]] == keys[g]) {
-j = (j + 1u64);
-};
-if ((j - i) == 2u64) {
-let h_2: u64 = order[(i + 1u64)];
-let a: sculptis.math.V3 = dir[(g / 3u64)];
-let b: sculptis.math.V3 = dir[(h_2 / 3u64)];
-if (sculptis.unwrap.Net.vert(net, sculptis.rt.u32_of((g).to_i64())) != sculptis.unwrap.Net.vert(net, sculptis.rt.u32_of((h_2).to_i64()))) && (sculptis.math.fmin(sculptis.math.V3.len(a), sculptis.math.V3.len(b)) > tiny) && (sculptis.math.V3.dot(a, b) >= ((tight * sculptis.math.V3.len(a)) * sculptis.math.V3.len(b))) {
-net.twin[g] = sculptis.rt.u32_of((h_2).to_i64());
-net.twin[h_2] = sculptis.rt.u32_of((g).to_i64());
-}
-};
-i = j;
-};
-keys.clear();
-for i_4 in 0u64..dir.len() {
-let d_2: sculptis.math.V3 = dir[i_4];
-keys.push(sculptis.math.fkey((-sculptis.rt.round(((sculptis.math.V3.len(d_2) / (long * long)) * 1e7f64)))));
-};
-let room_for: u64 = 64u64;
-while (room_for < n) {
-room_for = (room_for * 2u64);
-};
-let cells: Vec<Vec<u32>> = sculptis.math.lists(room_for);
-let cell: f64 = sculptis.math.fmax((((area / (sculptis.rt.max(n, 1u64)).to_f64())).sqrt() * 2.0f64), (long / 64.0f64));
-let pos: Vec<(u32, sculptis.math.V3)> = sculptis.math.filled(net.vs.len(), (0u32, sculptis.math.V3.zero()));
-let size: Vec<sculptis.math.V3> = Vec.new<sculptis.math.V3>();
-{
-let a_6 = sculptis.math.sort_order(keys);
-for i_5 in 0u64..a_6.len() {
-let t: u64 = a_6[i_5];
-if (net.piece[t] == 0u32) && (sculptis.math.V3.len(dir[t]) > tiny) {
-let got: Vec<u32> = sculptis.unwrap.Net.grow(mut net, sculptis.rt.u32_of((t).to_i64()), sculptis.rt.u32_of(((size.len() + 1u64)).to_i64()), cell, (long * 1e-9f64), mut cells, mut pos);
-size.push(sculptis.unwrap.Net.square(mut net, got));
-}
-}
-};
-keys.clear();
-let widest: f64 = 0.0f64;
-for i_7 in 0u64..size.len() {
-let s: sculptis.math.V3 = size[i_7];
-widest = sculptis.math.fmax(widest, s.x);
-keys.push(sculptis.math.fkey((-s.y)));
-};
-let order_2: Vec<u64> = sculptis.math.sort_order(keys);
-let at: Vec<sculptis.math.V3> = sculptis.math.filled(size.len(), sculptis.math.V3.zero());
-let pad: f64 = 0.0f64;
-let reach: f64 = 0.0f64;
-let more: bool = true;
-let count: f64 = ((size.len()).to_f64()).sqrt();
-while more {
-if (((pad * count) > ((area).sqrt() * 50.0f64)) || ((margin * count) >= 1.0f64)) {
-at.clear();
-break;
-};
-pad = ((margin * reach) * 1.0005f64);
-let best: (f64, f64) = (1e300f64, 0.0f64);
-for i_8 in 0i32..13i32 {
-let k: i32 = i_8;
-let wide: f64 = if (k > 11i32) {
-best.1
-} else {
-sculptis.math.fmax((widest + pad), (((area).sqrt() + (pad * count)) * (((k).to_f64() * 0.06f64) + 0.9f64)))
-};
-reach = sculptis.unwrap.pack(size, order_2, pad, wide, mut at);
-if (reach < best.0) {
-best = (reach, wide);
-}
-};
-more = (pad < (margin * reach));
-};
-let out: Vec<sculptis.math.V3> = Vec.new<sculptis.math.V3>();
-for i_9 in 0u64..if (at.len() < size.len()) {
-0u64
-} else {
-(n * 6u64)
-} {
-let i_2: u64 = i_9;
-let h_3: u64 = (((i_2 / 6u64) * 3u64) + (i_2 % 3u64));
-let k_2: u64 = (net.piece[(i_2 / 6u64)]).to_u64();
-let p_2: sculptis.math.V3 = net.uv[h_3];
-out.push(if ((i_2 % 6u64) < 3u64) {
-sculptis.unwrap.Net.at(net, sculptis.rt.u32_of((h_3).to_i64()))
-} else if (k_2 == 0u64) {
-p_2
-} else {
-let a_2: sculptis.math.V3 = at[(k_2 - 1u64)];
-let s_2: sculptis.math.V3 = size[(k_2 - 1u64)];
-let p_3: sculptis.math.V3 = if (a_2.z > 0.0f64) {
-sculptis.math.v3((s_2.y - p_2.y), p_2.x, 0.0f64)
-} else {
-p_2
-};
-let p_4: sculptis.math.V3 = sculptis.math.V3.mul(sculptis.math.V3.add(p_3, a_2), (1.0f64 / reach));
-sculptis.math.v3(p_4.x, p_4.y, 1.0f64)
-});
-};
-out
+    let (vs, ts) = sculptis.mesh.Mesh.tri_mesh(m)
+    let n = ts.len()
+    let (lo, hi) = sculptis.mesh.extent(vs)
+    let long = lo.to(hi)
+    let net = Net {
+        vs: vs,
+        ts: ts,
+        twin: sculptis.math.filled32(n * 3, NONE),
+        uv: sculptis.math.filled(n * 3, sculptis.math.v3(0.0, 0.0, 1.0)),
+        piece: sculptis.math.filled32(n, 0u32),
+    }
+    let dir = Vec.with_capacity<sculptis.math.V3>(n)
+    let dir_len = Vec.with_capacity<f64>(n)
+    let area = 0.0
+    let tight = sculptis.elementary.trig_of_cos(sculptis.math.deg(angle)) - 1e-9
+    let tiny = long * long * 1e-10
+    for t in 0..n {
+        let h0 = (t * 3).to_u32()
+        let p = net.at(h0)
+        let d = net.at(h0 + 1u32).sub(p).cross(net.at(h0 + 2u32).sub(p))
+        let dl = d.len()
+        area += dl * 0.5
+        dir.push(d)
+        dir_len.push(dl)
+    }
+    // Pair twin half-edges in O(T) via HashMap64 (eliminates 3-pass radix sort on 3*T half-edges!).
+    // Value encodes first half-edge `h`, or `NONE` if 3+ half-edges share the edge (non-manifold).
+    let emap = sculptis.spatial.HashMap64.with_capacity(n * 3 / 2 + 8)
+    let first_h = Vec.with_capacity<u32>(n * 3 / 2 + 8)
+    let second_h = Vec.with_capacity<u32>(n * 3 / 2 + 8)
+    for h in 0u32..(n * 3).to_u32() {
+        let u = net.vert(h)
+        let v = net.vert(next(h))
+        let key = sculptis.math.pkey(sculptis.rt.min(u, v), sculptis.rt.max(u, v))
+        let next_id = first_h.len().to_u32()
+        let (eid, added) = emap.insert_new(key, next_id)
+        if added {
+            first_h.push(h)
+            second_h.push(NONE)
+        } else {
+            let idx = eid.to_u64()
+            if second_h[idx] == NONE {
+                second_h[idx] = h
+            } else {
+                first_h[idx] = NONE
+            }
+        }
+    }
+    for ei in 0..first_h.len() {
+        let g = first_h[ei]
+        let h2 = second_h[ei]
+        if g != NONE && h2 != NONE {
+            let ta = (g / 3u32).to_u64()
+            let tb = (h2 / 3u32).to_u64()
+            let la = dir_len[ta]
+            let lb = dir_len[tb]
+            if net.vert(g) != net.vert(h2)
+                && sculptis.math.fmin(la, lb) > tiny
+                && dir[ta].dot(dir[tb]) >= tight * la * lb {
+                net.twin[g.to_u64()] = h2
+                net.twin[h2.to_u64()] = g
+            }
+        }
+    }
+    let keys = Vec.with_capacity<u64>(n)
+    let inv_long2 = 1e7 / (long * long)
+    for i_4 in 0..dir_len.len() {
+        keys.push(sculptis.math.fkey(-(sculptis.rt.round(dir_len[i_4] * inv_long2))))
+    }
+    // Since `cells` is cleared after each island, it only holds one island at a time;
+    // capping buckets at 1024 avoids allocating 100k+ empty Vecs on multi-island meshes.
+    let room_for: u64 = 64
+    let room_cap = sculptis.rt.min(n, 1024u64)
+    while room_for < room_cap { room_for *= 2 }
+    let cells = sculptis.math.lists(room_for)
+    let touched: Vec<u64> = []
+    let got_buf: Vec<u32> = []
+    let q_buf: Vec<u32> = []
+    let ks_buf: Vec<u64> = []
+    let ps_buf: Vec<sculptis.math.V3> = []
+    let qs_buf: Vec<sculptis.math.V3> = []
+    let cell = sculptis.math.fmax((area / sculptis.rt.max(n, 1u64).to_f64()).sqrt() * 2.0, long / 64.0)
+    let pos = sculptis.math.filled(net.vs.len(), (0u32, sculptis.math.V3.zero()))
+    let size: Vec<sculptis.math.V3> = []
+    let seed_order = sculptis.math.sort_order(keys)
+    for i_5 in 0..seed_order.len() {
+        let t = seed_order[i_5]
+        if net.piece[t] == 0u32 && dir_len[t] > tiny {
+            let island_id = (size.len() + 1).to_u32()
+            net.grow_into(t.to_u32(), island_id, cell, long * 1e-9, mut cells, mut touched, mut pos, mut got_buf, mut q_buf, mut ks_buf)
+            size.push(net.square_with(got_buf, mut ps_buf, mut qs_buf))
+        }
+    }
+
+    // Pack islands via compact skyline search, saving `best_at` directly.
+    keys.clear()
+    let widest = 0.0
+    for i_7 in 0..size.len() {
+        let s = size[i_7]
+        if s.x > widest { widest = s.x }
+        keys.push(sculptis.math.fkey(-s.y))
+    }
+    let order_2 = sculptis.math.sort_order(keys)
+    let at = sculptis.math.filled(size.len(), sculptis.math.V3.zero())
+    let best_at = sculptis.math.filled(size.len(), sculptis.math.V3.zero())
+    let pad = 0.0
+    let reach = 0.0
+    let prev_pad = 0.0
+    let prev_reach = 0.0
+    let iter: u64 = 0
+    let more = true
+    let count = size.len().to_f64().sqrt()
+    let sqrt_area = area.sqrt()
+    while more {
+        if pad * count > sqrt_area * 50.0 || margin * count >= 1.0 {
+            best_at.clear()
+            break
+        }
+        // Secant/linear extrapolation solves `pad >= margin * reach(pad)` in 2-3 iterations
+        // instead of 30-100 fixed-point iterations when `margin * sqrt(K)` approaches 1.
+        let next_pad = if iter == 0 {
+            0.0
+        } else if iter == 1 {
+            margin * reach * 1.0005 / sculptis.math.fmax(1.0 - margin * count, 0.05)
+        } else {
+            let slope = if pad > prev_pad { (reach - prev_reach) / (pad - prev_pad) } else { count }
+            let est = if margin * slope < 0.98 {
+                (margin * (reach - slope * pad)) / (1.0 - margin * slope)
+            } else {
+                margin * reach * 1.05
+            }
+            sculptis.math.fmax(est, margin * reach) * 1.0005
+        }
+        prev_pad = pad
+        prev_reach = reach
+        pad = next_pad
+        let best_reach = 1e300
+        for k in 0i32..12i32 {
+            let wide = sculptis.math.fmax(widest + pad, (sqrt_area + pad * count) * (k.to_f64() * 0.06 + 0.9))
+            let r = pack(size, order_2, pad, wide, best_reach, mut at)
+            if r < best_reach {
+                best_reach = r
+                std.mem.swap(mut best_at, mut at)
+            }
+        }
+        reach = best_reach
+        iter += 1
+        more = pad < margin * reach
+    }
+
+    let total_out = if best_at.len() < size.len() { 0u64 } else { n * 6 }
+    let out = Vec.with_capacity<sculptis.math.V3>(total_out)
+    let inv_reach = if reach > 0.0 { 1.0 / reach } else { 0.0 }
+    for i_2 in 0..total_out {
+        let tri_i = i_2 / 6
+        let slot = i_2 % 6
+        let h_3 = tri_i * 3 + (i_2 % 3)
+        if slot < 3 {
+            out.push(net.at(h_3.to_u32()))
+        } else {
+            let k_2 = net.piece[tri_i].to_u64()
+            let p_2 = net.uv[h_3]
+            if k_2 == 0 {
+                out.push(p_2)
+            } else {
+                let a_2 = best_at[k_2 - 1]
+                let s_2 = size[k_2 - 1]
+                let p_3 = if a_2.z > 0.0 { sculptis.math.v3(s_2.y - p_2.y, p_2.x, 0.0) } else { p_2 }
+                out.push(sculptis.math.v3((p_3.x + a_2.x) * inv_reach, (p_3.y + a_2.y) * inv_reach, 1.0))
+            }
+        }
+    }
+    out
 }
 
-@overflow(wrap)
-pub fn Net.vert(this: sculptis.unwrap.Net, h: u32) -> u32 {
-this.ts[((h / 3u32)).to_u64()][((h % 3u32)).to_u64()]
+@inline
+pub fn Net.vert(this: Net, h: u32) -> u32 {
+    this.ts[(h / 3u32).to_u64()][(h % 3u32).to_u64()]
 }
 
-@overflow(wrap)
-pub fn Net.at(this: sculptis.unwrap.Net, h: u32) -> sculptis.math.V3 {
-this.vs[(sculptis.unwrap.Net.vert(this, h)).to_u64()]
+@inline
+pub fn Net.at(this: Net, h: u32) -> sculptis.math.V3 {
+    this.vs[this.vert(h).to_u64()]
 }
 
-@overflow(wrap)
-pub fn Net.lay(this: sculptis.unwrap.Net, g: u32) -> sculptis.math.V3 {
-let a: sculptis.math.V3 = sculptis.unwrap.Net.at(this, g);
-let e: sculptis.math.V3 = sculptis.math.V3.sub(sculptis.unwrap.Net.at(this, sculptis.unwrap.next(g)), a);
-let f: sculptis.math.V3 = sculptis.math.V3.sub(sculptis.unwrap.Net.at(this, sculptis.unwrap.next(sculptis.unwrap.next(g))), a);
-let l: f64 = sculptis.math.V3.len(e);
-sculptis.math.v3((sculptis.math.V3.dot(f, e) / l), (sculptis.math.V3.len(sculptis.math.V3.cross(e, f)) / l), l)
+pub fn Net.lay(this: Net, g: u32) -> sculptis.math.V3 {
+    let a = this.at(g)
+    let e = this.at(next(g)).sub(a)
+    let f = this.at(next(next(g))).sub(a)
+    let l = e.len()
+    sculptis.math.v3(f.dot(e) / l, e.cross(f).len() / l, l)
 }
 
-@overflow(wrap)
-pub fn Net.unfold(this: sculptis.unwrap.Net, h: u32) -> sculptis.math.V3 {
-let t: sculptis.math.V3 = sculptis.unwrap.Net.lay(this, this.twin[(h).to_u64()]);
-let p: sculptis.math.V3 = this.uv[(sculptis.unwrap.next(h)).to_u64()];
-let d: sculptis.math.V3 = sculptis.math.V3.sub(this.uv[(h).to_u64()], p);
-let x: f64 = (t.x / t.z);
-let y: f64 = (t.y / sculptis.math.V3.len(d));
-sculptis.math.V3.add(p, sculptis.math.v3(((d.x * x) - (d.y * y)), ((d.y * x) + (d.x * y)), 0.0f64))
+@inline
+pub fn Net.unfold_with(this: Net, h: u32, t: sculptis.math.V3) -> sculptis.math.V3 {
+    let p = this.uv[next(h).to_u64()]
+    let d = this.uv[h.to_u64()].sub(p)
+    let x = t.x / t.z
+    let y = t.y / d.len()
+    p.add(sculptis.math.v3(d.x * x - d.y * y, d.y * x + d.x * y, 0.0))
 }
 
-@overflow(wrap)
-pub fn Net.fits(this: sculptis.unwrap.Net, h: u32, u: [sculptis.math.V3]) -> bool {
-let l: sculptis.math.V3 = sculptis.unwrap.Net.lay(this, h);
-let s: sculptis.math.V3 = sculptis.math.V3.mul(sculptis.math.V3.sub(u[1u64], u[0u64]), (1.0f64 / l.z));
-let t: sculptis.math.V3 = sculptis.math.V3.mul(sculptis.math.V3.sub(sculptis.math.V3.sub(u[2u64], u[0u64]), sculptis.math.V3.mul(s, l.x)), (1.0f64 / l.y));
-let m: f64 = ((sculptis.math.V3.len2(s) + sculptis.math.V3.len2(t)) * 0.5f64);
-let d: f64 = sculptis.math.V3.cross(s, t).z;
-let r: f64 = (sculptis.math.fmax(((m * m) - (d * d)), 0.0f64)).sqrt();
-(((d > 0.0f64) && ((m + r) < (sculptis.unwrap.LIMIT * sculptis.unwrap.LIMIT))) && ((m - r) > (1.0f64 / (sculptis.unwrap.LIMIT * sculptis.unwrap.LIMIT))))
+pub fn Net.unfold(this: Net, h: u32) -> sculptis.math.V3 {
+    this.unfold_with(h, this.lay(this.twin[h.to_u64()]))
 }
 
-@overflow(wrap)
-pub fn Net.middle(this: sculptis.unwrap.Net, h: u32, n: u32, c: sculptis.math.V3, near: f64) -> sculptis.math.V3 {
-let g: u32 = this.twin[(h).to_u64()];
-let sum: sculptis.math.V3 = c;
-let count: f64 = 1.0f64;
-let side: i32 = 0i32;
-while (side < 2i32) {
-let right: bool = (side == 1i32);
-let k: u32 = if right {
-sculptis.unwrap.next(sculptis.unwrap.next(g))
-} else {
-sculptis.unwrap.next(g)
-};
-for i_1 in 0i32..64i32 {
-let _ = i_1;
-let j: u32 = this.twin[(k).to_u64()];
-if (((j == sculptis.unwrap.NONE) || ((j / 3u32) == (g / 3u32))) || (this.piece[((j / 3u32)).to_u64()] != 0u32)) {
-break;
-};
-let p: u32 = sculptis.unwrap.next(j);
-let q: u32 = sculptis.unwrap.next(sculptis.unwrap.next(j));
-let far: u32 = if right {
-q
-} else {
-p
-};
-k = if right {
-p
-} else {
-q
-};
-let o: u32 = this.twin[(far).to_u64()];
-if (o != sculptis.unwrap.NONE) && (this.piece[((o / 3u32)).to_u64()] == n) {
-let p_2: sculptis.math.V3 = sculptis.unwrap.Net.unfold(this, o);
-if (sculptis.math.V3.to(p_2, c) <= near) {
-sum = sculptis.math.V3.add(sum, p_2);
-count = (count + 1.0f64);
-}
-}
-};
-side = (side + 1i32);
-};
-sculptis.math.V3.mul(sum, (1.0f64 / count))
+@inline
+pub fn Net.fits_with(l: sculptis.math.V3, u: [sculptis.math.V3]) -> bool {
+    let s = u[1].sub(u[0]).mul(1.0 / l.z)
+    let t = u[2].sub(u[0]).sub(s.mul(l.x)).mul(1.0 / l.y)
+    let m = (s.len2() + t.len2()) * 0.5
+    let d = s.cross(t).z
+    let r = sculptis.math.fmax(m * m - d * d, 0.0).sqrt()
+    d > 0.0 && m + r < LIMIT * LIMIT && m - r > 1.0 / (LIMIT * LIMIT)
 }
 
-@overflow(wrap)
-pub fn Net.lie(mut this: sculptis.unwrap.Net, k: u32, p: sculptis.math.V3, n: u32, mut pos: Vec<(u32, sculptis.math.V3)>) {
-this.uv[(k).to_u64()] = p;
-pos[(sculptis.unwrap.Net.vert(this, k)).to_u64()] = (n, p);
+pub fn Net.middle(this: Net, h: u32, n: u32, c: sculptis.math.V3, near: f64) -> sculptis.math.V3 {
+    let g = this.twin[h.to_u64()]
+    let sum = c
+    let count: f64 = 1.0
+    for side in 0i32..2i32 {
+        let right = side == 1
+        let k = if right { next(next(g)) } else { next(g) }
+        for _ in 0i32..64i32 {
+            let j = this.twin[k.to_u64()]
+            if j == NONE || (j / 3u32) == (g / 3u32) || this.piece[(j / 3u32).to_u64()] != 0u32 { break }
+            let p = next(j)
+            let q = next(next(j))
+            let far = if right { q } else { p }
+            k = if right { p } else { q }
+            let o = this.twin[far.to_u64()]
+            if o != NONE && this.piece[(o / 3u32).to_u64()] == n {
+                let p2 = this.unfold(o)
+                if p2.to(c) <= near {
+                    sum = sum.add(p2)
+                    count += 1.0
+                }
+            }
+        }
+    }
+    sum.mul(1.0 / count)
 }
 
-@overflow(wrap)
-pub fn Net.grow(mut this: sculptis.unwrap.Net, first: u32, n: u32, cell: f64, eps: f64, mut cells: Vec<Vec<u32>>, mut pos: Vec<(u32, sculptis.math.V3)>) -> Vec<u32> {
-let got: Vec<u32> = Vec.new<u32>();
-let queue: Vec<u32> = Vec.new<u32>();
-queue.push((first * 3u32));
-let i: u64 = 0u64;
-while (i < queue.len()) {
-let h: u32 = queue[i];
-i = (i + 1u64);
-let start: bool = got.is_empty();
-let g: u32 = if start {
-h
-} else {
-this.twin[(h).to_u64()]
-};
-if ((g == sculptis.unwrap.NONE) || (this.piece[((g / 3u32)).to_u64()] != 0u32)) {
-continue;
-};
-let w: u32 = sculptis.unwrap.Net.vert(this, sculptis.unwrap.next(sculptis.unwrap.next(g)));
-let l: sculptis.math.V3 = sculptis.unwrap.Net.lay(this, g);
-let u: [sculptis.math.V3; 3] = if start {
-[sculptis.math.V3.zero(), sculptis.math.v3(l.z, 0.0f64, 0.0f64), sculptis.math.v3(l.x, l.y, 0.0f64)]
-} else {
-let c: sculptis.math.V3 = sculptis.unwrap.Net.unfold(this, h);
-let near: f64 = (sculptis.math.fmax((l.x).abs(), l.y) * 0.6f64);
-let t_1 = pos[(w).to_u64()];
-let k: u32 = t_1.0;
-let old: sculptis.math.V3 = t_1.1;
-let c_2: sculptis.math.V3 = if (k == n) && (sculptis.math.V3.to(old, c) <= near) {
-old
-} else {
-sculptis.unwrap.Net.middle(this, h, n, c, near)
-};
-[this.uv[(sculptis.unwrap.next(h)).to_u64()], this.uv[(h).to_u64()], c_2]
-};
-if (!sculptis.unwrap.Net.fits(this, g, u)) {
-continue;
-};
-let lo: sculptis.math.V3 = sculptis.math.V3.min(sculptis.math.V3.min(u[0u64], u[1u64]), u[2u64]);
-let hi: sculptis.math.V3 = sculptis.math.V3.max(sculptis.math.V3.max(u[0u64], u[1u64]), u[2u64]);
-let ks: Vec<u64> = Vec.new<u64>();
-for i_2 in sculptis.mesh.PGrid.along(lo.y, cell)..(sculptis.mesh.PGrid.along(hi.y, cell) + 1i64) {
-let y: i64 = i_2;
-for i_3 in sculptis.mesh.PGrid.along(lo.x, cell)..(sculptis.mesh.PGrid.along(hi.x, cell) + 1i64) {
-let x: i64 = i_3;
-ks.push(((sculptis.math.hash32((((x & 4294967295i64)).to_u32() ^ sculptis.math.hash32(((y & 4294967295i64)).to_u32())))).to_u64() & (cells.len() - 1u64)));
-}
-};
-let clear: bool = {
-let r_4: bool = true;
-for i_5 in 0u64..ks.len() {
-if !({
-let k_2: u64 = ks[i_5];
-{
-let r_6: bool = true;
-let at_8: u64 = k_2;
-for i_7 in 0u64..cells[at_8].len() {
-if !({
-let t: u32 = cells[at_8][i_7];
-let t_2: u64 = (t).to_u64();
-((this.piece[t_2] != n) || sculptis.unwrap.apart(u, this.uv[(t_2 * 3u64)..((t_2 * 3u64) + 3u64)], eps))
-}) { r_6 = false
-break }
-}
-r_6
-}
-}) { r_4 = false
-break }
-}
-r_4
-};
-if clear {
-this.piece[((g / 3u32)).to_u64()] = n;
-got.push((g / 3u32));
-for i_9 in 0u64..ks.len() {
-let k_3: u64 = ks[i_9];
-cells[k_3].push((g / 3u32));
-};
-let k_4: u32 = g;
-let i_2: u64 = 0u64;
-while (i_2 < 3u64) {
-sculptis.unwrap.Net.lie(mut this, k_4, u[i_2], n, mut pos);
-if ((k_4 != g) || start) {
-queue.push(k_4);
-};
-k_4 = sculptis.unwrap.next(k_4);
-i_2 = (i_2 + 1u64);
-}
-};
-};
-got
+@inline
+pub fn Net.lie(mut this: Net, k: u32, p: sculptis.math.V3, n: u32, mut pos: Vec<(u32, sculptis.math.V3)>) {
+    this.uv[k.to_u64()] = p
+    pos[this.vert(k).to_u64()] = (n, p)
 }
 
+/// Grows one conformal UV chart into caller-owned reusable buffers (zero per-island Vec allocs!).
 @overflow(wrap)
-pub fn Net.square(mut this: sculptis.unwrap.Net, got: Vec<u32>) -> sculptis.math.V3 {
-let ps: Vec<sculptis.math.V3> = Vec.new<sculptis.math.V3>();
-let qs: Vec<sculptis.math.V3> = Vec.new<sculptis.math.V3>();
-for i_1 in 0u64..got.len() {
-let t: u32 = got[i_1];
-let h: u32 = (t * 3u32);
-while (h < ((t * 3u32) + 3u32)) {
-let o: u32 = this.twin[(h).to_u64()];
-let p: sculptis.math.V3 = this.uv[(h).to_u64()];
-let q: sculptis.math.V3 = this.uv[(sculptis.unwrap.next(h)).to_u64()];
-if (((o == sculptis.unwrap.NONE) || (this.piece[((o / 3u32)).to_u64()] != this.piece[(t).to_u64()])) || ((sculptis.math.V3.to(this.uv[(sculptis.unwrap.next(o)).to_u64()], p) + sculptis.math.V3.to(this.uv[(o).to_u64()], q)) > 0.0f64)) {
-ps.push(p);
-qs.push(q);
-};
-h = (h + 1u32);
+pub fn Net.grow_into(
+    mut this: Net,
+    first: u32,
+    n: u32,
+    cell: f64,
+    eps: f64,
+    mut cells: Vec<Vec<u32>>,
+    mut touched: Vec<u64>,
+    mut pos: Vec<(u32, sculptis.math.V3)>,
+    mut got: Vec<u32>,
+    mut queue: Vec<u32>,
+    mut ks: Vec<u64>
+) {
+    got.clear()
+    queue.clear()
+    queue.push(first * 3u32)
+    let mask = cells.len() - 1
+    let i: u64 = 0
+    while i < queue.len() {
+        let h = queue[i]
+        i += 1
+        let start = got.is_empty()
+        let g = if start { h } else { this.twin[h.to_u64()] }
+        if g == NONE || this.piece[(g / 3u32).to_u64()] != 0u32 { continue }
+        let w = this.vert(next(next(g)))
+        let l = this.lay(g)
+        let u: [sculptis.math.V3; 3] = if start {
+            [sculptis.math.V3.zero(), sculptis.math.v3(l.z, 0.0, 0.0), sculptis.math.v3(l.x, l.y, 0.0)]
+        } else {
+            let c = this.unfold_with(h, l)
+            let near = sculptis.math.fmax(l.x.abs(), l.y) * 0.6
+            let (k, old) = pos[w.to_u64()]
+            let c2 = if k == n && old.to(c) <= near { old } else { this.middle(h, n, c, near) }
+            [this.uv[next(h).to_u64()], this.uv[h.to_u64()], c2]
+        }
+        if !Net.fits_with(l, u) { continue }
+        let lo = u[0].min(u[1]).min(u[2])
+        let hi = u[0].max(u[1]).max(u[2])
+        ks.clear()
+        let y0 = sculptis.mesh.PGrid.along(lo.y, cell)
+        let y1 = sculptis.mesh.PGrid.along(hi.y, cell)
+        let x0 = sculptis.mesh.PGrid.along(lo.x, cell)
+        let x1 = sculptis.mesh.PGrid.along(hi.x, cell)
+        for y in y0..y1 + 1 {
+            let hy = sculptis.math.hash32((y & 4294967295i64).to_u32())
+            for x in x0..x1 + 1 {
+                ks.push(sculptis.math.hash32((x & 4294967295i64).to_u32() ^ hy).to_u64() & mask)
+            }
+        }
+        let clear = true
+        for i_5 in 0..ks.len() {
+            let bucket = ks[i_5]
+            for i_7 in 0..cells[bucket].len() {
+                let t2 = cells[bucket][i_7].to_u64()
+                if !apart(u, this.uv[t2 * 3..t2 * 3 + 3], eps) {
+                    clear = false
+                    break
+                }
+            }
+            if !clear { break }
+        }
+        if clear {
+            let ti = g / 3u32
+            this.piece[ti.to_u64()] = n
+            got.push(ti)
+            for i_9 in 0..ks.len() {
+                let bucket = ks[i_9]
+                if cells[bucket].is_empty() { touched.push(bucket) }
+                cells[bucket].push(ti)
+            }
+            let k4 = g
+            for i_2 in 0u64..3u64 {
+                this.lie(k4, u[i_2], n, mut pos)
+                if k4 != g || start { queue.push(k4) }
+                k4 = next(k4)
+            }
+        }
+    }
+    for j in 0..touched.len() { cells[touched[j]].clear() }
+    touched.clear()
 }
-};
-let best: (f64, sculptis.math.V3) = (1e300f64, sculptis.math.V3.zero());
-let i: u64 = 0u64;
-while (i < ps.len()) {
-let d: sculptis.math.V3 = sculptis.math.V3.norm(sculptis.math.V3.sub(qs[i], ps[i]));
-let q_2: Vec<sculptis.math.V3> = sculptis.unwrap.turned(ps, d);
-let t_2 = sculptis.mesh.extent(q_2);
-let lo: sculptis.math.V3 = t_2.0;
-let hi: sculptis.math.V3 = t_2.1;
-let s: sculptis.math.V3 = sculptis.math.V3.sub(hi, lo);
-if ((s.x * s.y) < (best.0 * 0.999999f64)) {
-best = ((s.x * s.y), if (s.x > s.y) {
-sculptis.math.v3((-d.y), d.x, 0.0f64)
-} else {
-d
-});
-};
-i = (i + ((ps.len() / 64u64) + 1u64));
-};
-let q_3: Vec<sculptis.math.V3> = sculptis.unwrap.turned(ps, best.1);
-let t_3 = sculptis.mesh.extent(q_3);
-let lo_2: sculptis.math.V3 = t_3.0;
-let hi_2: sculptis.math.V3 = t_3.1;
-for i_4 in 0u64..got.len() {
-let t_2: u32 = got[i_4];
-let h_2: u32 = (t_2 * 3u32);
-while (h_2 < ((t_2 * 3u32) + 3u32)) {
-this.uv[(h_2).to_u64()] = sculptis.math.V3.sub(sculptis.unwrap.along(this.uv[(h_2).to_u64()], best.1), lo_2);
-h_2 = (h_2 + 1u32);
-}
-};
-sculptis.math.V3.sub(hi_2, lo_2)
+
+/// Computes an oriented minimum-area bounding box for an island using reusable scratch buffers.
+pub fn Net.square_with(mut this: Net, got: Vec<u32>, mut ps: Vec<sculptis.math.V3>, mut qs: Vec<sculptis.math.V3>) -> sculptis.math.V3 {
+    ps.clear()
+    qs.clear()
+    for i_1 in 0..got.len() {
+        let t = got[i_1]
+        for h in t * 3u32..t * 3u32 + 3u32 {
+            let o = this.twin[h.to_u64()]
+            let p = this.uv[h.to_u64()]
+            let q = this.uv[next(h).to_u64()]
+            if o == NONE
+                || this.piece[(o / 3u32).to_u64()] != this.piece[t.to_u64()]
+                || this.uv[next(o).to_u64()].sub(p).len2() > 0.0
+                || this.uv[o.to_u64()].sub(q).len2() > 0.0 {
+                ps.push(p)
+                qs.push(q)
+            }
+        }
+    }
+    let best_area = 1e300
+    let best_dir = sculptis.math.V3.zero()
+    let step = ps.len() / 64 + 1
+    let i: u64 = 0
+    while i < ps.len() {
+        let d = qs[i].sub(ps[i]).norm()
+        let x0 = 1e300
+        let y0 = 1e300
+        let x1 = -1e300
+        let y1 = -1e300
+        for k in 0..ps.len() {
+            let p = ps[k]
+            let ax = p.x * d.x + p.y * d.y
+            let ay = d.x * p.y - d.y * p.x
+            if ax < x0 { x0 = ax }
+            if ay < y0 { y0 = ay }
+            if ax > x1 { x1 = ax }
+            if ay > y1 { y1 = ay }
+        }
+        let sx = x1 - x0
+        let sy = y1 - y0
+        if sx * sy < best_area * 0.999999 {
+            best_area = sx * sy
+            best_dir = if sx > sy { sculptis.math.v3(-d.y, d.x, 0.0) } else { d }
+        }
+        i += step
+    }
+    let lo_x = 1e300
+    let lo_y = 1e300
+    let hi_x = -1e300
+    let hi_y = -1e300
+    for k in 0..ps.len() {
+        let p = ps[k]
+        let ax = p.x * best_dir.x + p.y * best_dir.y
+        let ay = best_dir.x * p.y - best_dir.y * p.x
+        if ax < lo_x { lo_x = ax }
+        if ay < lo_y { lo_y = ay }
+        if ax > hi_x { hi_x = ax }
+        if ay > hi_y { hi_y = ay }
+    }
+    let lo = sculptis.math.v3(lo_x, lo_y, 0.0)
+    for i_4 in 0..got.len() {
+        let t2 = got[i_4]
+        for h2 in t2 * 3u32..t2 * 3u32 + 3u32 {
+            this.uv[h2.to_u64()] = along(this.uv[h2.to_u64()], best_dir).sub(lo)
+        }
+    }
+    sculptis.math.v3(hi_x - lo_x, hi_y - lo_y, 0.0)
 }

@@ -3,7 +3,21 @@ safety check ends the program with one line in place of a trace (the checks them
 import glob, os, re, sys
 src, out = sys.argv[1:3]
 os.makedirs(out, exist_ok=True)
-HOT = re.compile(r'sculptis\.(csg|mesh|math|decimate|elementary)\.|sculptis\.render\.(?!render[_$]|par_rows|bloom|set_pixel|meter)|sculptis\.export\.(deflate|png_|adler|crc|add\b|lit|BitWriter)|\$std\.(rt\.(buf|block|vec|cell|slice|mem)|sort|Vec|math|simd)|retain|_alloc')
+HOT = re.compile(
+    r'sculptis\.(math|spatial|decimate|flat|unwrap|gauge|blend|num)\.'
+    r'|sculptis\.shapes\.conform'
+    r'|sculptis\.ops\.(bevel_aabox|voxel_sweep|separate_cells|surface_net|uniform_cell|only_on)'
+    r'|sculptis\.mesh\.(make_icosphere|tri_mesh|weld|PGrid|is_watertight|is_clean_manifold|paired|clip_ears|Ears)'
+    r'|sculptis\.csg\.(local_polys|face_region|chain_region|triangulate_loops|ear_clip|bridge_pick|loop_blocks|convex_merge|enters|may_cross|RayGrid|Grid|from_polys|try_quad_z_strip|inner_rect_z|all_apart|union_of|cleanup|fix_tjunctions|split_nonmanifold)'
+    r'|sculptis\.render\.(?!render[_$]|par_rows|set_pixel|meter|build_scene)'
+    r'|sculptis\.files\.(put_rounded|Fill\.(step_|seen|draw)|write_par)'
+    r'|sculptis\.uv\.inflate'
+    r'|sculptis\.read\.(base64|mf3|glb|gltf|obj|ply|stl)'
+    r'|sculptis\.cli\.(load_mesh|line_point|line_face|parse_loaded_bytes)'
+    r'|sculptis\.export\.(deflate|png_|adler|crc|add\b|lit|BitWriter)'
+    r'|\$std\.(rt\.(buf|block|vec|cell|slice|mem)|sort|Vec|math|simd|f64)'
+    r'|retain|_alloc'
+)
 TRAP = re.compile(r'^define .*@__blood_(trap_\w+|rt_trap)\(')
 for f in glob.glob(src + '/*.ll'):
     skip = False

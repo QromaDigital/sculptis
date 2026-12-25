@@ -528,11 +528,6 @@ this.bones[i]
 }
 
 @overflow(wrap)
-pub fn Rig.get_mut(mut this: sculptis.rig.Rig, i: u64) -> sculptis.rig.Bone {
-this.bones[i]
-}
-
-@overflow(wrap)
 pub fn Rig.set(mut this: sculptis.rig.Rig, i: u64, head: sculptis.math.V3, tail: sculptis.math.V3, up: u64) {
 let b: sculptis.rig.Bone = sculptis.rig.Bone { head: head, tail: tail, up: up, q: sculptis.rig.Quat.one(), mv: sculptis.math.V3.zero(), on: true, motion: sculptis.rig.Motion.NONE, half: sculptis.rig.Motion.NONE };
 if (i < this.bones.len()) {
