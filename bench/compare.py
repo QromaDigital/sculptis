@@ -2,7 +2,8 @@
 
 Each run starts the program, builds one part of bench/parts (or bench/large) and saves a GLB. The engines take turns in
 random order, so whatever else the computer is doing falls on all of them. Windows only (peak memory).
-Every GLB is then read back and its volume and closedness worked out here, not taken from the engine.
+Every GLB is then read back and measured here, not taken from the engine. A part counts towards the averages
+only if all engines made the same thing: volume, surface area and size within 0.01%.
 """
 import argparse, collections, ctypes, json, math, os, pathlib, random, statistics, struct, subprocess, tempfile, time
 
@@ -24,7 +25,7 @@ def run(program, script, out):
 
 
 def measure(path):
-    """Volume and closedness of a GLB, with corners in the same place taken as one."""
+    """[volume, area, size x, y, z], closedness and triangles of a GLB, with corners in the same place taken as one."""
     data = path.read_bytes()
     size = struct.unpack_from("<I", data, 12)[0]
     doc, blob = json.loads(data[20:20 + size]), data[20 + size + 8:]
@@ -35,19 +36,21 @@ def measure(path):
         step = v.get("byteStride") or struct.calcsize(f) * n; at = v.get("byteOffset", 0) + a.get("byteOffset", 0)
         return [struct.unpack_from(f"<{n}{f}", blob, at + k * step) for k in range(a["count"])]
 
-    volume, edges = 0.0, collections.Counter()
+    volume, area, count, edges, corners = 0.0, 0.0, 0, collections.Counter(), []
     for mesh in doc["meshes"]:
         for prim in mesh["primitives"]:
             ps = read(prim["attributes"]["POSITION"])
             ix = [i[0] for i in read(prim["indices"])] if "indices" in prim else range(len(ps))
+            corners += ps; count += len(ix) // 3
             for t in range(0, len(ix), 3):
                 a, b, c = (ps[i] for i in ix[t:t + 3])
                 volume += (a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6
+                area += math.hypot(*((b[i] - a[i]) * (c[j] - a[j]) - (b[j] - a[j]) * (c[i] - a[i]) for i, j in ((1, 2), (2, 0), (0, 1)))) / 2
                 ks = [tuple(round(x, 5) + 0.0 for x in p) for p in (a, b, c)]
                 for u, v in zip(ks, ks[1:] + ks[:1]):
                     if u != v:
                         edges[u, v] += 1; edges[v, u] -= 1
-    return abs(volume), not any(edges.values())
+    return [abs(volume), area] + [max(x) - min(x) for x in zip(*corners)], not any(edges.values()), count
 
 
 def main():
@@ -68,25 +71,28 @@ def main():
                 code, t, m = run(engines[e], p, pathlib.Path(tmp, f"{e}-{p.stem}.glb"))
                 ms[e, p.stem].append(t); mem[e].append(m)
                 if code: failed.add((e, p.stem))
-        first = next(iter(engines))
-        print(f"{'part':20}" + "".join(f"{e:>28}" for e in engines) + "     (ms, volume, closed)")
+        differ = []; first = next(iter(engines))
+        print(f"{'part':20}" + "".join(f"{e:>30}" for e in engines) + "     (ms, volume, triangles, closed)")
         for p in parts:
             line = f"{p.stem:20}"; rows[p.stem] = {}
             for e in engines:
                 f = pathlib.Path(tmp, f"{e}-{p.stem}.glb"); t = statistics.median(ms[e, p.stem])
-                vol, closed = measure(f) if f.exists() and (e, p.stem) not in failed else (math.nan, False)
-                rows[p.stem][e] = {"ms": round(t, 3), "volume": vol, "closed": closed, "glb": f.stat().st_size if f.exists() else 0}
-                line += f"{t:10.2f} {vol:11.5g} {'yes' if closed else 'NO':>5}"
+                sizes, closed, count = measure(f) if f.exists() and (e, p.stem) not in failed else ([math.nan] * 5, False, 0)
+                rows[p.stem][e] = {"ms": round(t, 3), "sizes": sizes, "triangles": count, "closed": closed, "glb": f.stat().st_size if f.exists() else 0}
+                line += f"{t:8.2f} {sizes[0]:9.5g} {count:6} {'yes' if closed else 'NO':>3}"
+            one = [rows[p.stem][e]["sizes"] for e in engines]
+            if not all(math.isclose(x, y, rel_tol=1e-4) for other in one[1:] for x, y in zip(one[0], other)):
+                differ.append(p.stem); line += "  not the same shape, left out"
             print(line)
-    total = {}
+    total = {}; same = [r for n, r in rows.items() if n not in differ]; print(f"{len(same)} of {len(rows)} are the same shape in all")
     for e in engines:
-        g = statistics.geometric_mean([r[e]["ms"] for r in rows.values()])
-        wins = sum(r[first]["ms"] < r[e]["ms"] for r in rows.values())
+        g = statistics.geometric_mean([r[e]["ms"] for r in same])
+        wins = sum(r[first]["ms"] < r[e]["ms"] for r in same)
         total[e] = {"ms": round(g, 2), "peak_mb": round(statistics.median(mem[e]), 2), "program_bytes": os.path.getsize(engines[e]),
                     "closed": sum(r[e]["closed"] for r in rows.values()), "first_is_faster_on": wins}
         print(e, total[e])
     if o.json:
-        pathlib.Path(o.json).write_text(json.dumps({"reps": o.reps, "total": total, "parts": rows}, indent=1) + "\n")
+        pathlib.Path(o.json).write_text(json.dumps({"reps": o.reps, "left_out": differ, "total": total, "parts": rows}, indent=1) + "\n")
 
 
 main()

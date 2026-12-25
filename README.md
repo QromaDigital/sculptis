@@ -29,38 +29,43 @@ Found a problem? [Open an issue](https://github.com/QromaDigital/sculptis/issues
 
 ## Size and performance
 
-Sculptis 0.1.3 against [Bob](https://github.com/Bndrwe/bob) 1.3 and [Sculta](https://github.com/wrong-nebula/sculta) 0.5.1, each the latest release for Windows on 25 December 2026. All three were given the same scripts.
+Sculptis 0.1.3, [Bob](https://github.com/Bndrwe/bob) 1.3 and [Sculta](https://github.com/wrong-nebula/sculta) 0.5.1, each the latest release for Windows on 25 December 2026, making the same models from the same scripts.
+
+![The same hub, golf ball and block, built by Sculptis, Bob and Sculta. All three look the same](docs/compare.png)
+
+Each program built these three parts and saved a GLB. All three files were then drawn by Sculptis with the same camera, lights and materials, so the picture compares the models and not the renderers.
 
 | | Sculptis | Bob | Sculta |
 |---|---|---|---|
 | Program size | **1.15 MB** | 1.21 MB | 8.52 MB |
-| 32 small parts, average | 16.9 ms | **15.2 ms** | 20.1 ms |
-| 6 larger models, average | **75 ms** | 88 ms | 96 ms |
+| 30 small parts, average | 19.7 ms | **18.0 ms** | 24.0 ms |
+| 6 larger models, average | **92 ms** | 110 ms | 114 ms |
 | Peak memory, small parts | 7.4 MB | **5.1 MB** | 6.3 MB |
-| Closed solids | 38 of 38 | 38 of 38 | 38 of 38 |
 
-A time is the whole run: start the program, build the model, save a GLB. On small parts most of that is Windows starting the program. Bob is about 2 ms faster on each of them, and Sculptis is faster than Sculta on all 32.
+A time is the whole run: start the program, build the model, save a GLB. On small parts most of that is Windows starting the program.
 
 The larger models, in milliseconds:
 
 | | Sculptis | Bob | Sculta |
 |---|---|---|---|
-| Plate with 441 holes | **239** | 256 | 437 |
-| Ball with 120 dimples | **188** | 235 | 291 |
-| Gear with 60 teeth | **54** | 63 | 71 |
-| One dense sphere cut from another | 144 | 314 | **78** |
-| Panel with 135 vents | 26 | **24** | 59 |
-| Box smoothed six times | 20 | **16** | 19 |
+| Plate with 441 holes | **270** | 324 | 559 |
+| Gear with 60 teeth | **47** | 49 | 80 |
+| Ball with 120 dimples | 372 | 570 | **311** |
+| One dense sphere cut from another | 166 | 333 | **108** |
+| Panel with 135 vents | 34 | **29** | 70 |
+| Box smoothed six times | 23 | **20** | 22 |
 
-### Pictures
+### Same models
 
-![The same three parts in Sculptis, Bob and Sculta. The first two are path traced and look the same; the third is a shaded preview](docs/compare.png)
+A model counts only if all three programs made the same shape: closed, with the volume, surface area and size within 0.01% of each other. This is measured from the saved files. Two of Bob's 32 benchmark parts are left out because Sculta smooths them differently, and round shapes stay within the number of sides Sculta allows. The number of triangles on flat faces can still differ a little.
 
-Sculptis builds on Bob, and its pictures match Bob's. Of ten scenes, nine of them Bob's own examples, seven came out identical to the pixel and the other three differ too little to see. Sculptis took about 4% less time over the ten. Sculta draws shaded previews and does not path trace.
+### Rendering
+
+Sculptis builds on Bob, and both path trace. Of ten scenes, nine of them Bob's own examples, seven came out identical to the pixel and the other three differ too little to see. Sculptis took about 4% less time over the ten. Sculta makes shaded previews, a different job, so it is not compared here.
 
 ### How it was measured
 
-On a Ryzen 5 2600 with 16 GB of memory and Windows 11. Times are the median of 12 runs (small parts) and 9 runs (larger models), with the programs taking turns in random order; averages are geometric means. The small parts are Bob's own benchmark set. The larger models were written for this test, so treat them as six examples and not as a verdict. Each GLB was read back to check that it is closed and that its volume agrees; the largest difference was 7%, on a smoothed part where Sculta divides the faces differently.
+On a Ryzen 5 2600 with 16 GB of memory and Windows 11, in normal use. Times are the median of 12 runs (small parts) and 9 runs (larger models), with the programs taking turns in random order; averages are geometric means. The small parts are Bob's own benchmark set. The larger models were written for this test, so treat them as six examples and not as a verdict.
 
 Every number is in [`bench/`](bench). To run it yourself on Windows:
 

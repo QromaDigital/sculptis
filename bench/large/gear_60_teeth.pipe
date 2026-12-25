@@ -1,2 +1,2 @@
 tooth = box(0.3, 0.12, 0.5, at=(2.05, 0, 0))
-gear = cyl(2, 0.5, segs=256) | add(radial(tooth, 60)) | cut(cyl(0.6, 2, segs=96)) | cut(radial(cyl(0.3, 2, segs=48, at=(1.25, 0, 0)), 8))
+gear = cyl(2, 0.5, segs=96) | add(radial(tooth, 60)) | cut(cyl(0.6, 2, segs=96)) | cut(radial(cyl(0.3, 2, segs=48, at=(1.25, 0, 0)), 8))

@@ -1,0 +1,5 @@
+# Draws three.glb, whichever engine wrote it, with the same camera, lights and materials.
+hub = load("three.glb", part="hub") | mat("brushed_steel", round=0)
+ball = load("three.glb", part="ball") | smooth(30) | mat("ceramic", round=0)
+block = load("three.glb", part="block") | mat("red_plastic", round=0)
+camera((5, -7.6, 5.2), (0.75, -0.65, 0.35), fov=30)
