@@ -12,7 +12,7 @@ $cc -O2 -fno-builtin -fno-stack-protector -ffunction-sections -c tools/start.c -
 clang --target=x86_64-pc-windows-msvc -O3 -march=x86-64-v3 -mgeneral-regs-only -fno-jump-tables -fno-builtin -fno-stack-protector -c tools/unpack.c -o "$ir/unpack.o"
 if grep -q '\.rdata' "$ir/unpack.o"; then echo "unpack.c uses constants"; exit 1; fi
 python tools/order.py "$ir"
-lld-link /NOLOGO "/OUT:$plain" "/MAP:$ir/map.txt" /ENTRY:boot /INCLUDE:_tls_used /SUBSYSTEM:CONSOLE /OPT:REF /OPT:ICF /STACK:16777216,32768 /MANIFEST:NO /DEBUG:NONE /LTCG /OPT:LLDLTO=3 "/ORDER:@$ir/order.txt" /IGNORE:4037 \
+lld-link /NOLOGO "/OUT:$plain" "/MAP:$ir/map.txt" /ENTRY:boot /INCLUDE:_tls_used /SUBSYSTEM:CONSOLE /OPT:REF /OPT:ICF /STACK:33554432,32768 /MANIFEST:NO /DEBUG:NONE /LTCG /OPT:LLDLTO=3 "/ORDER:@$ir/order.txt" /IGNORE:4037 \
   "$ir/start.o" "$ir/unpack.o" "$ir"/obj/*.obj "$ir"/*.res kernel32.lib synchronization.lib libvcruntime.lib bcrypt.lib
 python tools/pack.py "$plain" "$out" "$ir/map.txt"
 ls -la "$out"

@@ -1,6 +1,6 @@
-// The program's code is stored compressed by tools/pack.py. This is the first thing to run: it unpacks the small hot
-// core needed by every run and hands control to start(). Cold LZMA parts remain uncommitted until first executed, when
-// the vectored exception handler unpacks only the touched part on demand. Nothing here may call outside .boot.
+// The program's code is stored compressed by tools/pack.py. This is the first thing to run: it unpacks the code that
+// every run needs on several threads at once and goes on to start(). Parts packed for size, if there are any, stay
+// packed until they are first run. It must not call anything outside .boot.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <stdint.h>
@@ -11,7 +11,7 @@ enum { PARTS = 64 };
 __attribute__((section(".where"), used)) volatile const uint32_t where[5] = { 0 };
 extern IMAGE_DOS_HEADER __ImageBase;
 void start(void);
-static volatile LONG state[PARTS];  // 0 packed, 1 being unpacked, 2 ready
+static volatile LONG next, state[PARTS];  // 0 packed, 1 being unpacked, 2 ready
 
 typedef struct { const uint8_t *in, *end; uint32_t range, code; } Rc;
 #define NORM if (r->range < 1u << 24) { r->range <<= 8; r->code = r->code << 8 | (r->in < r->end ? *r->in++ : 0); }
@@ -127,6 +127,11 @@ BOOT static void part(uint32_t i) {
     FlushInstructionCache(GetCurrentProcess(), text + at, n);
     state[i] = 2;
 }
+BOOT static DWORD WINAPI work(void *unused) {
+    (void)unused;
+    for (LONG i; next < (LONG)where[4] && (i = InterlockedIncrement(&next) - 1) < (LONG)where[4];) part(i);
+    return 0;
+}
 // Code that is not unpacked yet cannot run: the first try ends here, which unpacks only that part and tries again.
 BOOT static LONG WINAPI touched(EXCEPTION_POINTERS *e) {
     const uint32_t *size = (const uint32_t *)((uint8_t *)&__ImageBase + where[2]); const EXCEPTION_RECORD *r = e->ExceptionRecord;
@@ -139,12 +144,13 @@ BOOT static LONG WINAPI touched(EXCEPTION_POINTERS *e) {
 }
 BOOT void boot(void) {
     if (where[3]) {
-        DWORD was;
+        DWORD was; SYSTEM_INFO s; GetSystemInfo(&s);
         const uint32_t *fixed = (const uint32_t *)((uint8_t *)&__ImageBase + where[2]) + 3 * where[3];
         if (!VirtualProtect((uint8_t *)&__ImageBase + where[0], where[1], PAGE_READWRITE, &was) || !VirtualProtect((uint8_t *)&__ImageBase + where[0] + fixed[1], fixed[2], PAGE_READWRITE, &was) || !AddVectoredExceptionHandler(1, touched)) ExitProcess(102);
-        // Unpack constants and only the hot LZ core synchronously; cold LZMA parts unpack on demand via `touched`.
+        DWORD more = s.dwNumberOfProcessors < where[4] ? s.dwNumberOfProcessors : where[4];
+        for (DWORD t = 1; t < more; t++) { HANDLE h = CreateThread(0, 65536, work, 0, STACK_SIZE_PARAM_IS_A_RESERVATION, 0); if (h) CloseHandle(h); }
         part(where[3]);
-        for (uint32_t i = 0; i < where[4]; i++) part(i);
+        work(0);
     }
     start();
 }

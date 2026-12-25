@@ -1,9 +1,9 @@
 // Low-footprint, page-returning allocator replacing malloc/_aligned_malloc on Windows.
 // - Small blocks (<= 16 KiB): lock-free per-thread micro-cache backed by shared 64 KiB VirtualAlloc
 //   spans with 4 KiB on-demand page commit and immediate VirtualFree when empty.
-// - Medium blocks (16 KiB .. 1 MiB): bounded 3 MiB reuse cache eliminating zero-page fault thrash
+// - Medium blocks (16 KiB .. 4 MiB): bounded 6 MiB reuse cache eliminating zero-page fault thrash
 //   on transient Vecs while preventing unbounded slab growth.
-// - Large blocks (> 1 MiB): direct VirtualAlloc / immediate VirtualFree.
+// - Large blocks (> 4 MiB): direct VirtualAlloc / immediate VirtualFree.
 // - sc_trim() flushes all caches between HTTP server requests so idle workers drop near zero heap.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -236,6 +236,7 @@ static __declspec(noinline) void small_flush_half(uint32_t c) {
 }
 
 static __declspec(noinline) void *alloc_big(size_t n, size_t al) {
+    if (n >> 47) return 0;  // more than there is; the sums below would wrap round
     size_t hdr = sizeof(BigHead);
     if (al < 16) al = 16;
     size_t off = (hdr + al - 1) & ~(al - 1);

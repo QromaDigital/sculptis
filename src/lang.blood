@@ -299,6 +299,17 @@ pub fn loops_to_vec(ls: Vec<Vec<(f64, f64)>>) -> Vec<Value> {
 
 pub fn list_val(move v: Vec<Value>) -> Value { Value.List(v) }
 
+/// A sketch as the plain list that a script sees it as; anything else stays as it is.
+pub fn listed(move v: Value) -> Value {
+    match move v {
+        .Loops(ls) => Value.List(loops_to_vec(ls))
+        o => o
+    }
+}
+
+fn is_loops(v: Value) -> bool { match v { .Loops(_) => true
+    _ => false } }
+
 pub fn pair(move a: Value, move b: Value) -> Value {
 let v = sculptis.math.one(move a)
 v.push(move b)
@@ -2021,6 +2032,7 @@ p.sub(a.add(ab.mul(v_2)).add(ac.mul(w_3))).len()
 
 @overflow(wrap)
 pub fn binop(op: u8, move a: Value, move b: Value) -> Result<Value, str> {
+if is_loops(a) || is_loops(b) { return binop(op, listed(move a), listed(move b)) }
 match move (a, b) {
 (.Num(x), .Num(y)) => {
 let r: f64 = match op {
@@ -2176,6 +2188,7 @@ v3val(sculptis.math.v3(sculptis.render.srgb(c.x), sculptis.render.srgb(c.y), scu
 
 @overflow(wrap)
 pub fn between(a: Value, b: Value, k: f64) -> Result<Value, str> {
+if is_loops(a) || is_loops(b) { return between(listed(Value.clone_clone(a)), listed(Value.clone_clone(b)), k) }
 Result<Value, str>.Ok(match (a, b) {
 (.Num(x), .Num(y)) => Value.Num((x + ((y - x) * k)))
 (.List(x_2), .List(y_2)) if (x_2.len() == y_2.len()) => {
@@ -5095,7 +5108,7 @@ x_at += x_step
 if vars.len() == 1 {
 if this.vars.len() > mark { this.vars[mark].1 = move x } else { this.vars.push((vars[0].clone(), move x)) }
 } else {
-match move x {
+match move listed(move x) {
 .List(parts) => {
 let i = 0u64
 while i < vars.len() {
@@ -5121,7 +5134,7 @@ this.vars.truncate(mark)
 this.keep = keep
 Result<Value, str>.Ok(list_val(move out_2))
 }
-.Flat(inner) => { match move Interp.eval(mut this, prog, inner.view())? {
+.Flat(inner) => { match move listed(Interp.eval(mut this, prog, inner.view())?) {
 .List(groups) => {
 let out_3: Vec<Value> = []
 {
@@ -5131,7 +5144,7 @@ for i_2 in 0..a_3.len() {
 let w_4: Value = match move a_3.try_pop() { .Some(o_) => o_
 .None => break }
 let g = move w_4
-match move g {
+match move listed(move g) {
 .List(xs_4) => add_items(move xs_4, mut out_3)
 v_6 => out_3.push(move v_6)
 }
@@ -5141,7 +5154,7 @@ Result<Value, str>.Ok(list_val(move out_3))
 }
 v_7 => .Ok(move v_7)
 } }
-.Neg(a) => { match move Interp.eval(mut this, prog, a.view())? {
+.Neg(a) => { match move listed(Interp.eval(mut this, prog, a.view())?) {
 .Num(v_8) => .Ok(Value.Num((-v_8)))
 .List(xs_5) => {
 let turned = sculptis.math.room<Value>(xs_5.len())
@@ -5334,6 +5347,8 @@ if !Interp.index_path(mut this, prog, a.view(), mut path)? { return .Ok(false) }
 let iv = Interp.eval(mut this, prog, i_2.view())?
 let len: u64 = match Interp.at_path(this, path) {
 .List(xs) => xs.len()
+// A sketch inside a list is looked up the slow way.
+.Loops(_) => { return .Ok(false) }
 _ => std.u64.MAX
 }
 match (iv, (len != std.u64.MAX)) {
@@ -5403,6 +5418,8 @@ let e = sculptis.note.Note.take(a.bad)
 if e.is_empty() { v } else { Result<Value, str>.Err(move e) }
 }
 
+pub const SKETCHES: str = " len extrude2d fillet2d chamfer2d offset2d union2d cut2d intersect2d "
+
 /// Which function a call means: a place in MATH, one of the script's own, or another; looked up once.
 @overflow(wrap)
 pub fn Interp.what_of(mut this: Interp, prog: Vec<Stmt>, name: str, what: u64) -> u64 {
@@ -5450,6 +5467,11 @@ let keep = std.mem.replace(mut this.keep, false)
 let r: Result<Value, str> = Interp.call_user(mut this, prog, (k - OWN), a)
 this.keep = keep
 return r
+}
+// Only the functions that take sketches know the compact form; the others get a plain list.
+if !sculptis.text.among(name, SKETCHES) {
+for i in 0..a.pos.len() { if is_loops(a.pos[i]) { a.pos[i] = listed(std.mem.replace(mut a.pos[i], Value.None)) } }
+for i in 0..a.kw.len() { if is_loops(a.kw[i].2) { a.kw[i].2 = listed(std.mem.replace(mut a.kw[i].2, Value.None)) } }
 }
 if move math_fn(k, name, a)? is .Some(v) { return .Ok(move v) }
 if k == OP {

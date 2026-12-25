@@ -122,5 +122,10 @@ for n in ("", "4294967296", "9" * 30):
     with zipfile.ZipFile("bad.3mf", "w") as z: z.writestr("3D/3dmodel.model", f'<model unit="millimeter"><resources><object id="1" type="model"><mesh><vertices>{vs}</vertices><triangles>{ts}</triangles></mesh></object></resources><build><item objectid="1"/></build></model>')
     r = subprocess.run([exe, "inspect", "--json", "bad.3mf"], capture_output=True, timeout=30)
     assert r.returncode == 1 and b"missing vertex" in r.stdout + r.stderr, (n, r)
+r = subprocess.run([exe, "eval", "-q", "--out", "no/such/a.step", "-"], input=b"a = box(1,1,1)\n", capture_output=True, timeout=30)
+assert r.returncode == 1 and b"no/such/a.step" in r.stderr, r
+for n, code in ((900, 0), (3000, 1)):  # a chain that is too long is an error, not a crash
+    r = subprocess.run([exe, "eval", "-q", "-"], input=("a = box(1,1,1)" + " | move(1,0,0)" * n).encode(), capture_output=True, timeout=30)
+    assert r.returncode == code, (n, r)
 P
 echo "files: $bad wrong"; echo "$d"; exit $((bad>0))

@@ -148,16 +148,16 @@ pub fn write_step_file(parts: Vec<(view str, view sculptis.mesh.Mesh)>, unit: st
     if h == -5 {
         let data = write(4u64, parts, unit)?
         let e = sculptis.host.Sys.save(sculptis.rt.bytes_of(path), data, 0i32)
-        return if e < 0 { .Err(sculptis.host.problem(e)) } else { .Ok(()) }
+        return if e < 0 { .Err("writing $path: ${sculptis.host.problem(e)}") } else { .Ok(()) }
     }
-    if h < 0 { return .Err(sculptis.host.problem(h)) }
+    if h < 0 { return .Err("writing $path: ${sculptis.host.problem(h)}") }
     let f = Fill.new(parts, 4u64)
     f.kind = 2u64
     f.size = sculptis.export.unit_mm(unit)
     let err = Fill.step_stream(mut f, h)
     let ce = sculptis.host.Sys.wclose(h)
-    if err < 0 { return .Err(sculptis.host.problem(err)) }
-    if ce < 0 { return .Err(sculptis.host.problem(ce)) }
+    if err < 0 { return .Err("writing $path: ${sculptis.host.problem(err)}") }
+    if ce < 0 { return .Err("writing $path: ${sculptis.host.problem(ce)}") }
     .Ok(())
 }
 
