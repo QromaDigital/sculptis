@@ -1,4 +1,0 @@
-# Built by each engine and saved as three.glb; three_view.pipe then draws every file the same way.
-hub = cyl(1.5, 0.35, z0=0, segs=96) | add(cyl(0.75, 1.1, z0=0, segs=96)) | cut(cyl(0.45, 4, segs=96)) | cut(cyl(0.14, 4, segs=48), at=[(1.12,0,0), (0.56,0.97,0), (-0.56,0.97,0), (-1.12,0,0), (-0.56,-0.97,0), (0.56,-0.97,0)])
-ball = sphere(0.7, segs=64) | cut(sphere(0.084, segs=24), at=[(0.714*cos(i*2.39996)*sqrt(1-((i+0.5)/60-1)**2), 0.714*sin(i*2.39996)*sqrt(1-((i+0.5)/60-1)**2), 0.714*((i+0.5)/60-1)) for i in range(120)]) | move(2.5, -0.5, 0.7)
-block = box(1, 1, 0.7, z0=0) | bevel(vertical, 0.2, segs=8) | cut(cyl(0.25, 3, segs=64)) | move(0.4, -2.3, 0)

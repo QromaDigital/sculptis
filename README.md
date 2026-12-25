@@ -31,10 +31,6 @@ Found a problem? [Open an issue](https://github.com/QromaDigital/sculptis/issues
 
 Sculptis 0.1.3, [Bob](https://github.com/Bndrwe/bob) 1.3 and [Sculta](https://github.com/wrong-nebula/sculta) 0.5.1, each the latest release for Windows on 25 December 2026, making the same models from the same scripts.
 
-![The same hub, golf ball and block, built by Sculptis, Bob and Sculta. All three look the same](docs/same-models.png)
-
-Each program built these three parts and saved a GLB. All three files were then drawn by Sculptis with the same camera, lights and materials, so the picture compares the models and not the renderers.
-
 | | Sculptis | Bob | Sculta |
 |---|---|---|---|
 | Program size | **1.15 MB** | 1.21 MB | 8.52 MB |
@@ -58,10 +54,6 @@ The larger models, in milliseconds:
 ### Same models
 
 A model counts only if all three programs made the same shape: closed, with the volume, surface area and size within 0.01% of each other. This is measured from the saved files. Two of Bob's 32 benchmark parts are left out because Sculta smooths them differently, and round shapes stay within the number of sides Sculta allows. The number of triangles on flat faces can still differ a little.
-
-### Rendering
-
-Sculptis builds on Bob, and both path trace. Of ten scenes, nine of them Bob's own examples, seven came out identical to the pixel and the other three differ too little to see. Sculptis took about 4% less time over the ten. Sculta makes shaded previews, a different job, so it is not compared here.
 
 ### How it was measured
 
