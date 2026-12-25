@@ -31,7 +31,7 @@ Found a problem? [Open an issue](https://github.com/QromaDigital/sculptis/issues
 
 Sculptis 0.1.3, [Bob](https://github.com/Bndrwe/bob) 1.3 and [Sculta](https://github.com/wrong-nebula/sculta) 0.5.1, each the latest release for Windows on 25 December 2026, making the same models from the same scripts.
 
-![The same hub, golf ball and block, built by Sculptis, Bob and Sculta. All three look the same](docs/compare.png)
+![The same hub, golf ball and block, built by Sculptis, Bob and Sculta. All three look the same](docs/same-models.png)
 
 Each program built these three parts and saved a GLB. All three files were then drawn by Sculptis with the same camera, lights and materials, so the picture compares the models and not the renderers.
 
