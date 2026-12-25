@@ -130,7 +130,7 @@ pub fn run(code: str, o: sculptis.cli.Opts, local: bool, mut good: bool) -> str 
     let chosen: Vec<u64> = []
     let written: Vec<str> = []
     let src: Result<str, str> = .Ok(sculptis.text.st(code))
-    let failed = match move sculptis.cli.eval_with(mut it, mut chosen, mut written, o, src, "") { .Ok(_) => ""
+    let failed = match move sculptis.cli.eval_with(mut it, mut chosen, mut written, o, src, "", []) { .Ok(_) => ""
         .Err(e) => { good = false
             e } }
     let body = said(if !failed.is_empty() { failed } else if written.is_empty() { "" } else { sculptis.text.st(sculptis.rt.str_trim(written[written.len() - 1])) })

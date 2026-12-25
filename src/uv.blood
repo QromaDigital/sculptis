@@ -274,11 +274,23 @@ out.push(((s_2 & 255u64)).to_u8());
 } else if ((s_2 == 256u64) || (s_2 > 285u64)) {
 break;
 } else {
-let n_3: u64 = (sculptis.uv.pick(sculptis.export.LBASE, (s_2 - 257u64)) + sculptis.uv.bits(b, mut i, sculptis.uv.pick(sculptis.export.LEXT, (s_2 - 257u64))));
+let n_3: u64 = ((match sculptis.rt.slice_get_c(sculptis.export.LBASE, (s_2 - 257u64)) {
+.Some(o_7) => {
+let x: u16 = o_7;
+(x).to_u64()
+}
+.None => 0u64
+}) + sculptis.uv.bits(b, mut i, sculptis.export.extra((s_2 - 257u64), 4u64)));
 let s_3: u64 = sculptis.uv.symbol(c[..], far, b, mut i);
-let back: u64 = (sculptis.uv.pick(sculptis.export.DBASE, s_3) + sculptis.uv.bits(b, mut i, (sculptis.uv.pick(sculptis.export.DEXT, s_3) & 15u64)));
-for i_7 in 0u64..n_3 {
-let _ = i_7;
+let back: u64 = ((match sculptis.rt.slice_get_c(sculptis.export.DBASE, s_3) {
+.Some(o_8) => {
+let x_2: u16 = o_8;
+(x_2).to_u64()
+}
+.None => 999u64
+}) + sculptis.uv.bits(b, mut i, sculptis.export.extra(s_3, 2u64)));
+for i_9 in 0u64..n_3 {
+let _ = i_9;
 out.push(((sculptis.uv.byte(out[..], out.len().wrapping_sub(back)) & 255u64)).to_u8());
 }
 }

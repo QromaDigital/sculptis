@@ -78,8 +78,8 @@ e[b_2].f3 = a;
 let f_2: u64 = e[a].f2;
 let g: u64 = e[b_2].f2;
 if (sculptis.math.V3.dot(norm[f_2], norm[g]) > (1.0f64 - 1e-9f64)) {
-let r: u64 = sculptis.csg.uf_find(mut side, f_2);
-side[r] = sculptis.csg.uf_find(mut side, g);
+let r: u64 = sculptis.mesh.find(mut side, f_2);
+side[r] = sculptis.mesh.find(mut side, g);
 }
 } else {
 ok = false;
@@ -91,7 +91,7 @@ i = (i + 1u64);
 i = j_2;
 };
 for i_1 in 0u64..e.len() {
-e[i_1].f2 = sculptis.csg.uf_find(mut side, e[i_1].f2);
+e[i_1].f2 = sculptis.mesh.find(mut side, e[i_1].f2);
 };
 e.push(sculptis.inset.Rim { f0: std.u64.MAX, f1: nh, f2: std.u64.MAX, f3: nh });
 (e, ok)
@@ -152,7 +152,7 @@ let p: sculptis.math.V3 = sculptis.math.V3.sub(m.verts[e[h].f0], m.verts[0u64]);
 norm[s] = sculptis.math.V3.add(norm[s], sculptis.math.V3.cross(p, sculptis.inset.along(m, e, h)));
 h = (h + 1u64);
 };
-let out: Vec<sculptis.inset.Rim> = sculptis.math.room<sculptis.inset.Rim>(nh);
+let out: Vec<sculptis.inset.Rim> = Vec.with_capacity<sculptis.inset.Rim>(nh);
 while (out.len() < nh) && ok {
 let h_2: u64 = out.len();
 let r: sculptis.inset.Rim = sculptis.inset.Rim { f0: std.u64.MAX, f1: 0u64, f2: std.u64.MAX, f3: 0u64 };
@@ -194,6 +194,7 @@ rims[s].push(sculptis.rt.u32_of((h).to_i64()));
 h = (h + 1u64);
 };
 let count: u64 = m.verts.len();
+let area: f64 = sculptis.mesh.Mesh.area(m);
 let seen: Vec<bool> = sculptis.math.filled(e.len(), false);
 let ok: bool = true;
 let h_2: u64 = 0u64;
@@ -214,7 +215,7 @@ m.faces.push(move f);
 }
 }
 };
-let bad: view str = if (!ok) {
+let bad: view str = if ((!ok) || ((depth == 0.0f64) && (sculptis.mesh.Mesh.area(m) > (area * (1.0f64 + 1e-6f64))))) {
 sculptis.rt.vw("inset: a flat side has no room for a border this wide; use a smaller amount")
 } else if (m.verts.len() == count) {
 sculptis.rt.vw("inset: no faces match the selector")
@@ -224,7 +225,7 @@ sculptis.rt.vw("inset: faces intersect at this depth")
 sculptis.rt.vw("")
 };
 if (!bad.is_empty()) {
-return Result<(), str>.Err(sculptis.text.st(bad));
+return Result<(), str>.Err(sculptis.text.fail_(sculptis.text.st(bad)));
 };
 if (depth < 0.0f64) && (sculptis.mesh.Mesh.volume(m) < 0.0f64) && sculptis.mesh.is_watertight(m) {
 sculptis.mesh.Mesh.orient(mut m);

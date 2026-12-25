@@ -240,41 +240,6 @@ pub fn cut_by(move p: Vec<sculptis.math.V3>, n: sculptis.math.V3, a0: sculptis.m
 pub fn dome(i: u64, k: u64) -> (f64, f64) { let t = sculptis.math.PI * 0.5 * i.to_f64() / k.to_f64()
     (sculptis.elementary.trig_of_cos(t), sculptis.elementary.trig_of_sin(t)) }
 
-/// sweep() with a dome at the end, or at both.
-pub fn capped(path: Vec<sculptis.math.V3>, prof: Vec<(f64, f64)>, sc: Vec<f64>, twist: f64, up: bool, both: bool) -> sculptis.mesh.Mesh {
-    let r: f64 = 0.0
-    for p in prof { r = r.max((p.0 * p.0 + p.1 * p.1).sqrt()) }
-    let ps: Vec<sculptis.math.V3> = []
-    for p in path { if ps.is_empty() || ps[ps.len() - 1].to(p) > r * 1e-12 { ps.push(p) } }
-    let n = ps.len()
-    if n < 2 { return sculptis.mesh.Mesh.new() }
-    let k: u64 = 6
-    let pts: Vec<sculptis.math.V3> = []
-    let ss: Vec<f64> = []
-    if both { let s = sculptis.mesh.spread(sc, 0.0)
-        let d = ps[0].sub(ps[1]).norm()
-        for i in 0..k { let (c, w) = dome(i, k)
-            pts.push(ps[0].add(d.mul(r * s * c)))
-            ss.push(s * w) } }
-    for i in 0..n { pts.push(ps[i])
-        ss.push(sculptis.mesh.spread(sc, i.to_f64() / (n - 1).to_f64())) }
-    let s = sculptis.mesh.spread(sc, 1.0)
-    let d = ps[n - 1].sub(ps[n - 2]).norm()
-    for i in 0..k { let (c, w) = dome(k - 1 - i, k)
-        pts.push(ps[n - 1].add(d.mul(r * s * c)))
-        ss.push(s * w) }
-    // The domes add steps to the path, so the twist is stretched to leave the middle as it was.
-    let last = (pts.len() - 1).to_f64()
-    let all = twist * last / (n - 1).to_f64()
-    let g = if both { sculptis.math.deg(-all * k.to_f64() / last) } else { 0.0 }
-    let (c, w) = (sculptis.elementary.trig_of_cos(g), sculptis.elementary.trig_of_sin(g))
-    let q: Vec<(f64, f64)> = []
-    for p in prof { q.push((p.0 * c - p.1 * w, p.0 * w + p.1 * c)) }
-    let m = sculptis.mesh.sweep(pts, q, ss, all, false, up)
-    sculptis.mesh.weld(mut m, r * 1e-9)
-    m
-}
-
 /// decal_anchor(name, size=(w, h[, d]), at=, normal=, up=, mode=): notes where a picture belongs; it moves with the part.
 pub fn decal(mut m: sculptis.mesh.Mesh, a: sculptis.lang.Args) -> Result<(), str> {
     let name = sculptis.lang.Args.word(a, 1, "name", "")
@@ -298,7 +263,7 @@ pub fn decal(mut m: sculptis.mesh.Mesh, a: sculptis.lang.Args) -> Result<(), str
 /// intent("seated"): lint then takes what this part does on purpose as information, not as a fault.
 pub fn intent(mut m: sculptis.mesh.Mesh, a: sculptis.lang.Args) -> Result<(), str> {
     let w = sculptis.lang.Args.word(a, 1, "kind", "")
-    if sculptis.text.which(w, "seated reveal display sheet") > 3 { return .Err("intent: is seated, reveal, display or sheet") }
+    if sculptis.text.which(w, "seated reveal display sheet open") > 4 { return .Err("intent: is seated, reveal, display, sheet or open") }
     sculptis.mesh.Material.note(mut m.mat[0], ("", w, [sculptis.math.V3.zero(), sculptis.math.V3.zero(), sculptis.math.V3.zero(), sculptis.math.V3.zero()]))
     .Ok(())
 }

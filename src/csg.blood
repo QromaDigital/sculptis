@@ -109,7 +109,7 @@ pub struct Bsp {
 
 @overflow(wrap)
 pub fn to_polys(m: sculptis.mesh.Mesh) -> Vec<(sculptis.csg.Poly, u64)> {
-let out: Vec<(sculptis.csg.Poly, u64)> = sculptis.math.room<(sculptis.csg.Poly, u64)>(m.faces.len());
+let out: Vec<(sculptis.csg.Poly, u64)> = Vec.with_capacity<(sculptis.csg.Poly, u64)>(m.faces.len());
 let single: sculptis.mesh.Mesh = sculptis.mesh.Mesh.new();
 let fi: u64 = 0u64;
 while (fi < m.faces.len()) {
@@ -190,6 +190,10 @@ pub enum Op {
     Subtract
     Intersect
 }
+
+pub fn op_number(op: sculptis.csg.Op) -> u8 { match op { .Union => 0u8
+    .Subtract => 1u8
+    .Intersect => 2u8 } }
 
 @overflow(wrap)
 pub fn bbox_overlap(a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh) -> bool {
@@ -316,8 +320,11 @@ let l: f64 = sculptis.math.V3.len(n);
 let n_2: sculptis.math.V3 = sculptis.math.V3.mul(n, (1.0f64 / l));
 let d: f64 = sculptis.math.V3.dot(sculptis.math.V3.sub(u, p), n_2);
 let f: f64 = sculptis.math.V3.dot(sculptis.math.V3.sub(v, p), n_2);
+if (!((sculptis.math.fmin(d, f) < (-eps)) && (sculptis.math.fmax(d, f) > eps))) {
+return false;
+};
 let x: sculptis.math.V3 = sculptis.math.V3.lerp(u, v, (d / (d - f)));
-((((((l > (eps * (sculptis.math.V3.len(sculptis.math.V3.sub(q, p)) + sculptis.math.V3.len(sculptis.math.V3.sub(r, p))))) && (sculptis.math.fmin(d, f) < (-eps))) && (sculptis.math.fmax(d, f) > eps)) && {
+((((l > (eps * (sculptis.math.V3.len(sculptis.math.V3.sub(q, p)) + sculptis.math.V3.len(sculptis.math.V3.sub(r, p))))) && {
 let a: sculptis.math.V3 = p;
 let b: sculptis.math.V3 = q;
 (sculptis.math.V3.dot(sculptis.math.V3.cross(sculptis.math.V3.sub(b, a), sculptis.math.V3.sub(x, a)), n_2) > ((-eps) * sculptis.math.V3.len(sculptis.math.V3.sub(b, a))))
@@ -460,6 +467,58 @@ hit
 }
 
 @overflow(wrap)
+pub fn untangle(m: sculptis.mesh.Mesh) -> sculptis.mesh.Mesh {
+let t_1 = sculptis.mesh.Mesh.bbox(m);
+let lo: sculptis.math.V3 = t_1.0;
+let hi: sculptis.math.V3 = t_1.1;
+let size: f64 = sculptis.math.fmax(sculptis.math.V3.len(sculptis.math.V3.sub(hi, lo)), 1e-12f64);
+let eps: f64 = (1e-9f64 * size);
+let seps: f64 = (sculptis.csg.EPS * sculptis.math.fmin(1.0f64, size));
+let t: sculptis.mesh.Mesh = sculptis.csg.tri_copy(m);
+let t_2 = sculptis.csg.both(t, sculptis.mesh.Mesh.new());
+let ps: Vec<(sculptis.csg.Poly, u64)> = t_2.0;
+let boxes: Vec<(sculptis.math.V3, sculptis.math.V3)> = t_2.2;
+let grid: sculptis.csg.Grid = sculptis.csg.Grid.new(sculptis.rt.copy_of(boxes));
+let ray: sculptis.csg.RayGrid = sculptis.csg.RayGrid.new(t, lo, hi);
+let out: Vec<sculptis.csg.Poly> = Vec.new<sculptis.csg.Poly>();
+let near: Vec<u32> = Vec.new<u32>();
+let i: u64 = 0u64;
+while (i < ps.len()) {
+let p: view sculptis.csg.Poly = ps[i].0;
+let b: (sculptis.math.V3, sculptis.math.V3) = boxes[i];
+sculptis.csg.Grid.query(mut grid, b.0, b.1, eps, mut near);
+let crossing: Vec<view sculptis.csg.Poly> = Vec.new<view sculptis.csg.Poly>();
+for i_3 in 0u64..near.len() {
+let j: u32 = near[i_3];
+let j_2: u64 = (j).to_u64();
+if (j_2 != i) && sculptis.csg.may_cross(p, b, ps[j_2].0, boxes[j_2], eps) {
+{
+let p_4: view sculptis.csg.Poly = ps[j_2].0;
+crossing.push(p_4)
+};
+}
+};
+{
+let a_6: Vec<sculptis.csg.Poly> = sculptis.csg.split_local(sculptis.csg.Poly.clone_clone(p), crossing, eps, seps);
+a_6.reverse();
+for i_5 in 0u64..a_6.len() {
+let w_7: sculptis.csg.Poly = match move a_6.try_pop() { .Some(o_) => o_
+.None => break };
+let f: sculptis.csg.Poly = move w_7;
+let c: sculptis.math.V3 = sculptis.csg.centroid(f);
+let d: sculptis.math.V3 = sculptis.math.V3.mul(f.n, (eps * 10.0f64));
+if sculptis.csg.RayGrid.wound(ray, sculptis.math.V3.sub(c, d)) && (!sculptis.csg.RayGrid.wound(ray, sculptis.math.V3.add(c, d))) {
+out.push(move f);
+}
+}
+};
+i = (i + 1u64);
+};
+let out_2: Vec<sculptis.csg.Poly> = sculptis.csg.merge_fragments(move out, mut ps, true);
+sculptis.csg.from_polys(move out_2, m.mat[0], m.smooth, 0.0f64, Vec.new<sculptis.math.V3>())
+}
+
+@overflow(wrap)
 pub fn classify(m: sculptis.mesh.Mesh, polys: [(sculptis.csg.Poly, u64)], mut other_grid: sculptis.csg.Grid, ray: sculptis.csg.RayGrid, pad: f64) -> (Vec<bool>, Vec<bool>) {
 let n: u64 = polys.len();
 let cand: Vec<bool> = sculptis.math.filled(n, false);
@@ -483,14 +542,14 @@ let fi: u64 = 0u64;
 while (fi < m.faces.len()) {
 if (!face_cand[fi]) {
 let f: view Vec<u32> = m.faces[fi];
-let r0: u64 = sculptis.csg.uf_find(mut parent, (f[0u64]).to_u64());
+let r0: u64 = sculptis.mesh.find(mut parent, (f[0u64]).to_u64());
 {
 let s_3: u64 = 1u64;
 for i_2 in 0u64..f.len() {
 if s_3 > 0 { s_3 -= 1
 continue }
 let v: u32 = f[i_2];
-let r: u64 = sculptis.csg.uf_find(mut parent, (v).to_u64());
+let r: u64 = sculptis.mesh.find(mut parent, (v).to_u64());
 if (r != r0) {
 parent[r] = r0;
 }
@@ -505,7 +564,7 @@ let i_2: u64 = 0u64;
 while (i_2 < n) {
 if (!cand[i_2]) {
 let f_2: view Vec<u32> = m.faces[polys[i_2].1];
-let r_2: u64 = sculptis.csg.uf_find(mut parent, (f_2[0u64]).to_u64());
+let r_2: u64 = sculptis.mesh.find(mut parent, (f_2[0u64]).to_u64());
 if (comp_state[r_2] == 0u8) {
 comp_state[r_2] = if sculptis.csg.RayGrid.inside(ray, sculptis.csg.middle(polys[i_2].0.v)) {
 1u8
@@ -518,17 +577,6 @@ ins[i_2] = (comp_state[r_2] == 1u8);
 i_2 = (i_2 + 1u64);
 };
 (cand, ins)
-}
-
-@overflow(wrap)
-pub fn uf_find(mut p: Vec<u64>, x: u64) -> u64 {
-let x = x;
-while (p[x] != x) {
-let g: u64 = p[p[x]];
-p[x] = g;
-x = g;
-};
-x
 }
 
 @overflow(wrap)
@@ -660,21 +708,24 @@ let t_1 = sculptis.mesh.Mesh.bbox(b);
 let lo: sculptis.math.V3 = t_1.0;
 let hi: sculptis.math.V3 = t_1.1;
 let e: f64 = sculptis.math.V3.len(sculptis.math.V3.sub(hi, lo));
-let r: Result<(), bool> = sculptis.csg.boolean_near(mut a, b, [b], op, false);
+let r: Result<(), bool> = sculptis.csg.boolean_near(mut a, b, [b], op, false, false);
+if (r is .Err(true)) {
+r = sculptis.csg.boolean_near(mut a, b, [b], op, false, true);
+};
 let s: f64 = (1e-5f64 * e);
 while (match r {
 .Err(true) => true
 _ => false
 }) && (a.faces.len() >= 400u64) && (s < (2e-3f64 * e)) {
 let t: sculptis.mesh.Mesh = sculptis.mesh.Mesh.transformed(b, sculptis.math.Mat.translate(sculptis.math.V3.mul(sculptis.math.vf(0.31f64, 0.57f64, 0.76f64), s)));
-r = sculptis.csg.boolean_near(mut a, t, [t], op, false);
+r = sculptis.csg.boolean_near(mut a, t, [t], op, false, false);
 s *= 10.0f64;
 };
 r
 }
 
 @overflow(wrap)
-pub fn boolean_near(mut a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, tools: [view sculptis.mesh.Mesh], op: sculptis.csg.Op, same: bool) -> Result<(), bool> {
+pub fn boolean_near(mut a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, tools: [view sculptis.mesh.Mesh], op: sculptis.csg.Op, same: bool, sides: bool) -> Result<(), bool> {
 let nv: u64 = a.verts.len();
 if ((((!same) && (a.faces.len() < 400u64)) || b.faces.is_empty()) || (op == sculptis.csg.Op.Intersect)) {
 return Result<(), bool>.Err(false);
@@ -685,6 +736,12 @@ let ahi: sculptis.math.V3 = t_1.1;
 let t_2 = sculptis.mesh.Mesh.bbox(b);
 let blo: sculptis.math.V3 = t_2.0;
 let bhi: sculptis.math.V3 = t_2.1;
+// Local clipping triangulates concave caps. Separate solids must keep their
+// original faces, since skin weights depend on the edges of those faces.
+if !same && !sculptis.csg.boxes_overlap(alo, ahi, blo, bhi, sculptis.csg.EPS) {
+    if op == sculptis.csg.Op.Union { sculptis.mesh.Mesh.append(mut a, b) }
+    return .Ok(())
+}
 let scale: f64 = ((1.0f64 + sculptis.math.V3.len(sculptis.math.V3.sub(ahi, alo))) + sculptis.math.V3.len(sculptis.math.V3.sub(bhi, blo)));
 let outer: Vec<bool> = sculptis.math.filled(nv, false);
 let t_4 = (match move sculptis.csg.near_split(mut a, tools, (blo, bhi), (1e-6f64 * scale), sculptis.math.V3.len(sculptis.math.V3.max(sculptis.math.V3.sub(ahi, alo), sculptis.math.V3.splat(1e-9f64))), mut outer, same) {
@@ -694,7 +751,7 @@ let t_4 = (match move sculptis.csg.near_split(mut a, tools, (blo, bhi), (1e-6f64
 let p: sculptis.mesh.Mesh = t_4.0;
 let ray: sculptis.csg.RayGrid = t_4.1;
 p.verts = std.mem.take(mut a.verts);
-let polys: Vec<sculptis.csg.Poly> = sculptis.csg.local_polys(p, b, op, ray, scale, false, same);
+let polys: Vec<sculptis.csg.Poly> = sculptis.csg.local_polys(p, b, op, ray, scale, false, sides, mut false);
 a.verts = std.mem.take(mut p.verts);
 let seed: Vec<u32> = Vec.new<u32>();
 let sv: Vec<sculptis.math.V3> = Vec.new<sculptis.math.V3>();
@@ -1035,7 +1092,7 @@ p[v_2] = v_2;
 chi = (chi + 2i64);
 n = (n + 1u64);
 };
-let q: u64 = sculptis.csg.uf_find(mut p, v_2);
+let q: u64 = sculptis.mesh.find(mut p, v_2);
 if (r != std.u64.MAX) && (q != r) {
 p[r] = q;
 n = (n - 1u64);
@@ -1050,7 +1107,7 @@ if z_4 >= pairs.len() { break }
 let q_5 = z_4;
 z_4 += 1;
 let e: u64 = x[i_3];
-pairs[q_5] = ((pairs[q_5] << 32u64) | sculptis.csg.uf_find(mut p, (e >> 32u64)));
+pairs[q_5] = ((pairs[q_5] << 32u64) | sculptis.mesh.find(mut p, (e >> 32u64)));
 }
 };
 (chi, n)
@@ -1063,7 +1120,7 @@ let r: sculptis.mesh.Mesh = t_1.0;
 let closed: bool = t_1.1;
 sculptis.csg.split_nonmanifold(mut r);
 if retry && (!closed) && (!sculptis.mesh.is_watertight(r)) && sculptis.mesh.is_watertight(a) && sculptis.mesh.is_watertight(b) {
-let local: sculptis.mesh.Mesh = sculptis.csg.boolean_regions(a, b, op, true);
+let local: sculptis.mesh.Mesh = sculptis.csg.boolean_regions(a, b, op, true, false, mut false);
 if sculptis.mesh.is_watertight(local) {
 sculptis.csg.split_nonmanifold(mut local);
 return local;
@@ -1087,17 +1144,28 @@ pub fn boolean_checked(a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, op: sculpti
 if ((a.faces.is_empty() || b.faces.is_empty()) || (!sculptis.csg.bbox_overlap(a, b))) {
 return (sculptis.csg.boolean_impl(a, b, op), false);
 };
-let local: sculptis.mesh.Mesh = sculptis.csg.boolean_local(a, b, op);
+let flush: bool = false;
+let local: sculptis.mesh.Mesh = sculptis.csg.boolean_regions(a, b, op, false, false, mut flush);
 let c: bool = sculptis.mesh.is_watertight(local);
 if (c || (!(sculptis.mesh.is_watertight(a) && sculptis.mesh.is_watertight(b)))) {
 return (local, c);
 };
+sculptis.csg.split_nonmanifold(mut local);
+if sculptis.mesh.is_watertight(local) {
+return (local, true);
+};
+if flush {
+let r: sculptis.mesh.Mesh = sculptis.csg.boolean_regions(a, b, op, false, true, mut flush);
+if sculptis.mesh.is_watertight(r) {
+return (r, true);
+};
+};
 if (sculptis.csg.has_polygons(a) || sculptis.csg.has_polygons(b)) {
 let ta: sculptis.mesh.Mesh = sculptis.csg.tri_copy(a);
 let tb: sculptis.mesh.Mesh = sculptis.csg.tri_copy(b);
-let r: sculptis.mesh.Mesh = sculptis.csg.boolean_local(ta, tb, op);
-if sculptis.mesh.is_watertight(r) {
-return (r, true);
+let r_2: sculptis.mesh.Mesh = sculptis.csg.boolean_local(ta, tb, op);
+if sculptis.mesh.is_watertight(r_2) {
+return (r_2, true);
 };
 };
 // Cutters that just touch each other defeat the exact cut. Moved by a hair they are far quicker than the thorough way below.
@@ -1376,7 +1444,7 @@ m.faces.push(move f);
 let t_3 = sculptis.mesh.Mesh.bbox(m);
 let lo: sculptis.math.V3 = t_3.0;
 let hi: sculptis.math.V3 = t_3.1;
-let eps: f64 = (1e-9f64 * sculptis.math.fmax(1.0f64, sculptis.math.V3.len(sculptis.math.V3.sub(hi, lo))));
+let eps: f64 = (1e-9f64 * sculptis.math.fmax(1e-12f64, sculptis.math.V3.len(sculptis.math.V3.sub(hi, lo))));
 sculptis.mesh.weld(mut m, eps);
 sculptis.csg.fix_tjunctions(mut m, eps);
 let loops: Vec<Vec<sculptis.math.V3>> = sculptis.csg.boundary_loops(m)?;
@@ -1410,7 +1478,7 @@ let k: u64 = f.len();
 let i: u64 = 0u64;
 while (i < k) {
 edges.push((f[i], f[((i + 1u64) % k)]));
-i += 1u64;
+i = (i + 1u64);
 }
 };
 let keyed: Vec<(u32, u32, u64)> = sculptis.math.room<(u32, u32, u64)>(edges.len());
@@ -1423,7 +1491,7 @@ keyed.push(if (a < b) {
 } else {
 (b, a, i_2)
 });
-i_2 += 1u64;
+i_2 = (i_2 + 1u64);
 };
 {
 let ks: Vec<u64> = sculptis.math.room<u64>(keyed.len());
@@ -1444,7 +1512,7 @@ let i_4: u64 = 0u64;
 while (i_4 < keyed.len()) {
 let j: u64 = i_4;
 while (j < keyed.len()) && (keyed[j].0 == keyed[i_4].0) && (keyed[j].1 == keyed[i_4].1) {
-j += 1u64;
+j = (j + 1u64);
 };
 let fwd: Vec<u64> = Vec.new<u64>();
 let bwd: Vec<u64> = Vec.new<u64>();
@@ -1456,7 +1524,7 @@ fwd.push(e);
 } else {
 bwd.push(e);
 };
-k_2 += 1u64;
+k_2 = (k_2 + 1u64);
 };
 while (!fwd.is_empty()) && (!bwd.is_empty()) {
 alive[(match sculptis.rt.vec_pop(mut fwd) {
@@ -1470,44 +1538,31 @@ alive[(match sculptis.rt.vec_pop(mut bwd) {
 };
 i_4 = j;
 };
-let rest: Vec<(u32, u32)> = {
-let r_6: Vec<(u32, u32)> = [];
-let z_8: u64 = 0;
-for i_7 in 0u64..edges.len() {
-if z_8 >= alive.len() { break }
-let q_9 = z_8;
-z_8 += 1;
-if !({
-let t_10 = (edges[i_7], alive[q_9]);
-let a_2: bool = t_10.1;
-a_2
-}) { continue }
-let m_11 = {
-let t_12 = (edges[i_7], alive[q_9]);
-let e_2: (u32, u32) = t_12.0;
-e_2
-};
-r_6.push(m_11)
+let rest: Vec<(u32, u32)> = Vec.new<(u32, u32)>();
+for i_6 in 0u64..edges.len() {
+let i_5: u64 = i_6;
+let e_2: (u32, u32) = edges[i_6];
+if alive[i_5] {
+rest.push(e_2);
 }
-r_6
 };
 if (rest.len() < 3u64) {
 return Option<Vec<Vec<sculptis.math.V3>>>.None;
 };
 let nv: u64 = m.verts.len();
 let next: Vec<u32> = sculptis.math.filled32(nv, std.u32.MAX);
-for i_13 in 0u64..rest.len() {
-let a_3: u32 = rest[i_13].0;
-let b_2: u32 = rest[i_13].1;
-if (next[(a_3).to_u64()] != std.u32.MAX) {
+for i_8 in 0u64..rest.len() {
+let a_2: u32 = rest[i_8].0;
+let b_2: u32 = rest[i_8].1;
+if (next[(a_2).to_u64()] != std.u32.MAX) {
 return Option<Vec<Vec<sculptis.math.V3>>>.None;
 };
-next[(a_3).to_u64()] = b_2;
+next[(a_2).to_u64()] = b_2;
 };
 let loops: Vec<Vec<sculptis.math.V3>> = sculptis.csg.walk_loops(rest, next, m.verts)?;
 let total: u64 = 0u64;
-for i_14 in 0u64..loops.len() {
-let l: view Vec<sculptis.math.V3> = loops[i_14];
+for i_9 in 0u64..loops.len() {
+let l: view Vec<sculptis.math.V3> = loops[i_9];
 total = (total + l.len());
 };
 if (total != rest.len()) {
@@ -1577,7 +1632,7 @@ k = (k + 1u64);
 i = (i + 1u64);
 };
 let ord: Vec<u64> = sculptis.math.sort_order(ks);
-let diags: Vec<((u64, u64), u64, u64)> = Vec.new<((u64, u64), u64, u64)>();
+let tol: f64 = 1e-12f64;
 let i_2: u64 = 0u64;
 while (i_2 < ord.len()) {
 let k_2: u64 = ks[ord[i_2]];
@@ -1585,16 +1640,15 @@ let j: u64 = (i_2 + 1u64);
 while (j < ord.len()) && (ks[ord[j]] == k_2) {
 j = (j + 1u64);
 };
-if ((j - i_2) == 2u64) {
-diags.push((((k_2 >> 32u64), (k_2 & 4294967295u64)), (ord[i_2] / 3u64), (ord[(i_2 + 1u64)] / 3u64)));
-};
+let first: u64 = i_2;
+let two: bool = ((j - i_2) == 2u64);
 i_2 = j;
+if (!two) {
+continue;
 };
-let tol: f64 = 1e-12f64;
-for i_1 in 0u64..diags.len() {
-let e: (u64, u64) = diags[i_1].0;
-let p0: u64 = diags[i_1].1;
-let q0: u64 = diags[i_1].2;
+let e: (u64, u64) = ((k_2 >> 32u64), (k_2 & 4294967295u64));
+let p0: u64 = (ord[first] / 3u64);
+let q0: u64 = (ord[(first + 1u64)] / 3u64);
 let p: u64 = p0;
 while (owner[p] != p) {
 p = owner[p];
@@ -1608,7 +1662,7 @@ continue;
 };
 let a_2: u64 = e.0;
 let b_2: u64 = e.1;
-let t_2 = match sculptis.rt.run({ => {
+let t_1 = match sculptis.rt.run({ => {
 let poly: view Vec<u64> = polys[p];
 let a_3: u64 = a_2;
 let b_3: u64 = b_2;
@@ -1641,9 +1695,9 @@ Option<u64>.None
 .None => { continue }
 } }
 };
-let a_4: u64 = t_2.0;
-let b_4: u64 = t_2.1;
-let pi: u64 = t_2.2;
+let a_4: u64 = t_1.0;
+let b_4: u64 = t_1.1;
+let pi: u64 = t_1.2;
 let qi: u64 = match sculptis.rt.run({ => {
 let poly: view Vec<u64> = polys[q];
 let a_3: u64 = b_4;
@@ -2057,16 +2111,12 @@ break;
 };
 let ring3: Vec<sculptis.math.V3> = sculptis.rt.copy_of(loops3[o_3]);
 let ring2: Vec<(f64, f64)> = sculptis.rt.copy_of(loops2[o_3]);
-let hs: Vec<u64> = {
-let r_9: Vec<u64> = [];
-for i_10 in 0u64..holes.len() {
-if !({
-let h_2: u64 = holes[i_10];
-(assigned[h_2] == o_3)
-}) { continue }
-r_9.push(holes[i_10])
+let hs: Vec<u64> = Vec.new<u64>();
+for i_9 in 0u64..holes.len() {
+let h_2: u64 = holes[i_9];
+if (assigned[h_2] == o_3) {
+hs.push(h_2);
 }
-r_9
 };
 if hs.is_empty() && sculptis.csg.ring_is_convex(ring3) {
 result.push(move ring3);
@@ -2074,10 +2124,10 @@ continue;
 };
 {
 let ks: Vec<u64> = sculptis.math.room<u64>(hs.len());
-for i_11 in 0u64..hs.len() {
-let h_3: u64 = hs[i_11];
+for i_10 in 0u64..hs.len() {
+let h_3: u64 = hs[i_10];
 let l_3: view Vec<(f64, f64)> = loops2[h_3];
-let t_12 = {
+let t_11 = {
 let l_4: view Vec<(f64, f64)> = l_3;
 let bi: u64 = 0u64;
 let j: u64 = 1u64;
@@ -2089,14 +2139,14 @@ j = (j + 1u64);
 };
 (bi, l_4[bi].0)
 };
-let i_3: u64 = t_12.0;
-let x: f64 = t_12.1;
+let i_3: u64 = t_11.0;
+let x: f64 = t_11.1;
 ks.push((~sculptis.math.fkey((x - (l_3[i_3].1 * 1e-9f64)))));
 };
 let ord: Vec<u64> = sculptis.math.sort_order(ks);
 let s: Vec<u64> = sculptis.math.room<u64>(hs.len());
-for i_13 in 0u64..ord.len() {
-let i_4: u64 = ord[i_13];
+for i_12 in 0u64..ord.len() {
+let i_4: u64 = ord[i_12];
 s.push(hs[i_4]);
 };
 hs = s;
@@ -2104,7 +2154,7 @@ hs = s;
 let hi: u64 = 0u64;
 while ok && (hi < hs.len()) {
 let h_4: u64 = hs[hi];
-let t_14 = {
+let t_13 = {
 let l_4: view Vec<(f64, f64)> = loops2[h_4];
 let bi: u64 = 0u64;
 let j: u64 = 1u64;
@@ -2116,7 +2166,7 @@ j = (j + 1u64);
 };
 (bi, l_4[bi].0)
 };
-let hv: u64 = t_14.0;
+let hv: u64 = t_13.0;
 let hp: (f64, f64) = loops2[h_4][hv];
 let pick: u64 = sculptis.csg.bridge_pick(ring2, hp, loops2, boxes, hs[hi..]);
 if (pick == std.u64.MAX) {
@@ -2140,15 +2190,15 @@ tris = again;
 };
 ok = (tris).is_some();
 {
-let a_18 = sculptis.csg.convex_merge(move (match move tris {
-.Some(o_16) => o_16
+let a_17 = sculptis.csg.convex_merge(move (match move tris {
+.Some(o_15) => o_15
 .None => Vec.new<Vec<u64>>()
 }), ring2);
-for i_17 in 0u64..a_18.len() {
-let p_2: view Vec<u64> = a_18[i_17];
+for i_16 in 0u64..a_17.len() {
+let p_2: view Vec<u64> = a_17[i_16];
 let l_5: Vec<sculptis.math.V3> = sculptis.math.room<sculptis.math.V3>(p_2.len());
-for i_19 in 0u64..p_2.len() {
-let i_5: u64 = p_2[i_19];
+for i_18 in 0u64..p_2.len() {
+let i_5: u64 = p_2[i_18];
 l_5.push(ring3[i_5]);
 };
 result.push(move l_5);
@@ -2276,7 +2326,7 @@ let keys_2: Vec<u64> = Vec.new<u64>();
 let ci: u64 = 0u64;
 while (ci < nc) {
 let v: u32 = cv[ci];
-let r: u64 = sculptis.csg.split_fans_find(mut parent, ci);
+let r: u64 = sculptis.mesh.find(mut parent, ci);
 if (first_root[(v).to_u64()] == std.u64.MAX) {
 first_root[(v).to_u64()] = r;
 } else if (first_root[(v).to_u64()] != r) {
@@ -2317,20 +2367,9 @@ nonman
 }
 
 @overflow(wrap)
-pub fn split_fans_find(mut p: Vec<u64>, x: u64) -> u64 {
-let x = x;
-while (p[x] != x) {
-let g: u64 = p[p[x]];
-p[x] = g;
-x = g;
-};
-x
-}
-
-@overflow(wrap)
 pub fn split_fans_unite(mut p: Vec<u64>, a: u64, b: u64) {
-let ra: u64 = sculptis.csg.split_fans_find(mut p, a);
-let rb: u64 = sculptis.csg.split_fans_find(mut p, b);
+let ra: u64 = sculptis.mesh.root(mut p, a);
+let rb: u64 = sculptis.mesh.root(mut p, b);
 if (ra != rb) {
 p[ra] = rb;
 }
@@ -2451,8 +2490,8 @@ let x: u64 = (fs + fi_);
 let y: u64 = (gs + ((gi + 1u64) % m.faces[gf].len()));
 let s2: i32 = 0i32;
 while (s2 < 2i32) {
-let rx: u64 = sculptis.csg.uf_find(mut parent, x);
-let ry: u64 = sculptis.csg.uf_find(mut parent, y);
+let rx: u64 = sculptis.mesh.root(mut parent, x);
+let ry: u64 = sculptis.mesh.root(mut parent, y);
 if (rx != ry) {
 parent[rx] = ry;
 };
@@ -2882,6 +2921,103 @@ parts = next;
 })
 }
 
+@overflow(wrap)
+pub fn at_once(m: sculptis.mesh.Mesh, steps: Vec<(sculptis.csg.Op, Vec<sculptis.mesh.Mesh>, u64)>) -> Option<sculptis.mesh.Mesh> {
+let nil_ps: Vec<sculptis.math.V3> = Vec.new<sculptis.math.V3>();
+if ((steps.len() < 2u64) || (!sculptis.mesh.is_watertight(m))) {
+return Option<sculptis.mesh.Mesh>.None;
+};
+let tools: Vec<(u64, view sculptis.mesh.Mesh, sculptis.math.V3, sculptis.math.V3)> = Vec.new<(u64, view sculptis.mesh.Mesh, sculptis.math.V3, sculptis.math.V3)>();
+let ops: Vec<u8> = Vec.new<u8>();
+for i_1 in 0u64..steps.len() {
+let op: sculptis.csg.Op = steps[i_1].0;
+let ts: view Vec<sculptis.mesh.Mesh> = steps[i_1].1;
+for i_2 in 0u64..ts.len() {
+let t: view sculptis.mesh.Mesh = ts[i_2];
+if (op == sculptis.csg.Op.Union) && (!(sculptis.mesh.Material.uv(m.mat[0], nil_ps).is_empty() && sculptis.mesh.Material.uv(t.mat[0], nil_ps).is_empty())) {
+return Option<sculptis.mesh.Mesh>.None;
+};
+let t_3 = sculptis.mesh.Mesh.bbox(t);
+let l: sculptis.math.V3 = t_3.0;
+let h: sculptis.math.V3 = t_3.1;
+let to: u64 = ops.len();
+let i: u64 = to;
+while (i > 0u64) {
+i = (i - 1u64);
+let apart: bool = (!{
+let r_4: bool = false;
+for i_5 in 0u64..tools.len() {
+if {
+let r: u64 = tools[i_5].0;
+let a: sculptis.math.V3 = tools[i_5].2;
+let b: sculptis.math.V3 = tools[i_5].3;
+((r == i) && sculptis.csg.boxes_overlap(l, h, a, b, (1e-6f64 * ((1.0f64 + sculptis.math.V3.len(sculptis.math.V3.sub(h, l))) + sculptis.math.V3.len(sculptis.math.V3.sub(b, a))))))
+} { r_4 = true
+break }
+}
+r_4
+});
+if (ops[i] == op_number(op)) {
+if apart {
+to = i;
+}
+} else if (!apart) {
+break;
+}
+};
+if (to == ops.len()) {
+ops.push(op_number(op));
+};
+tools.push((to, t, l, h));
+}
+};
+if (ops.len() >= steps.len()) {
+return Option<sculptis.mesh.Mesh>.None;
+};
+let r_2: sculptis.mesh.Mesh = sculptis.mesh.Mesh.dup(m);
+for i_6 in 0u64..ops.len() {
+let k: u64 = i_6;
+let op_2: u8 = ops[i_6];
+let op_3: sculptis.csg.Op = if (op_2 == 0u8) {
+sculptis.csg.Op.Union
+} else {
+sculptis.csg.Op.Subtract
+};
+if (op_3 == sculptis.csg.Op.Union) && (sculptis.mesh.shells(r_2) != 1u64) {
+return Option<sculptis.mesh.Mesh>.None;
+};
+let closed: bool = false;
+if (r_2.faces.len() < 4096u64) {
+let all_: sculptis.mesh.Mesh = sculptis.mesh.Mesh.new();
+for i_8 in 0u64..tools.len() {
+let t_2: view (u64, view sculptis.mesh.Mesh, sculptis.math.V3, sculptis.math.V3) = tools[i_8];
+if (t_2.0 == k) {
+sculptis.mesh.Mesh.append(mut all_, t_2.1);
+}
+};
+let o: sculptis.mesh.Mesh = sculptis.csg.boolean_regions(r_2, all_, op_3, false, true, mut false);
+sculptis.csg.split_nonmanifold(mut o);
+closed = sculptis.mesh.is_watertight(o);
+if closed {
+std.mem.swap(mut r_2, mut o);
+};
+};
+if (!closed) {
+for i_9 in 0u64..tools.len() {
+let t_3: view (u64, view sculptis.mesh.Mesh, sculptis.math.V3, sculptis.math.V3) = tools[i_9];
+if (t_3.0 == k) {
+r_2 = sculptis.csg.boolean_in(move r_2, t_3.1, op_3);
+}
+};
+closed = sculptis.mesh.is_watertight(r_2);
+};
+if ((!closed) || ((op_3 == sculptis.csg.Op.Union) && (sculptis.mesh.shells(r_2) != 1u64))) {
+return Option<sculptis.mesh.Mesh>.None;
+}
+};
+Option<sculptis.mesh.Mesh>.Some(move r_2)
+}
+
 pub struct RayGrid {
     pub tris: Vec<(sculptis.math.V3, sculptis.math.V3, sculptis.math.V3)>
     pub lo: sculptis.math.V3
@@ -2978,7 +3114,7 @@ let e: u64 = 0u64;
 while (e < k) {
 let a: sculptis.math.V3 = q.v[e];
 let b: sculptis.math.V3 = q.v[((e + 1u64) % k)];
-let en: sculptis.math.V3 = sculptis.math.V3.norm_in(sculptis.math.V3.cross(sculptis.math.V3.sub(b, a), q.n));
+let en: sculptis.math.V3 = sculptis.math.V3.norm(sculptis.math.V3.cross(sculptis.math.V3.sub(b, a), q.n));
 let ep: sculptis.csg.Plane = sculptis.csg.Plane { n: en, w: sculptis.math.V3.dot(en, a) };
 let keep_in: Vec<sculptis.csg.Poly> = Vec.new<sculptis.csg.Poly>();
 {
@@ -3129,11 +3265,11 @@ r
 
 @overflow(wrap)
 pub fn boolean_local(a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, op: sculptis.csg.Op) -> sculptis.mesh.Mesh {
-sculptis.csg.boolean_regions(a, b, op, false)
+sculptis.csg.boolean_regions(a, b, op, false, false, mut false)
 }
 
 @overflow(wrap)
-pub fn boolean_regions(a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, op: sculptis.csg.Op, relative: bool) -> sculptis.mesh.Mesh {
+pub fn boolean_regions(a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, op: sculptis.csg.Op, relative: bool, sides: bool, mut flush: bool) -> sculptis.mesh.Mesh {
 let t_1 = sculptis.mesh.Mesh.bbox(a);
 let alo: sculptis.math.V3 = t_1.0;
 let ahi: sculptis.math.V3 = t_1.1;
@@ -3142,7 +3278,7 @@ let blo: sculptis.math.V3 = t_2.0;
 let bhi: sculptis.math.V3 = t_2.1;
 let scale: f64 = ((1.0f64 + sculptis.math.V3.len(sculptis.math.V3.sub(ahi, alo))) + sculptis.math.V3.len(sculptis.math.V3.sub(bhi, blo)));
 let rays: sculptis.csg.RayGrid = sculptis.csg.RayGrid.new(a, blo, bhi);
-let polys: Vec<sculptis.csg.Poly> = sculptis.csg.local_polys(a, b, op, rays, scale, relative, false);
+let polys: Vec<sculptis.csg.Poly> = sculptis.csg.local_polys(a, b, op, rays, scale, relative, sides, mut flush);
 let r: sculptis.mesh.Mesh = sculptis.csg.from_polys(move polys, a.mat[0], a.smooth, 0.0f64, Vec.new<sculptis.math.V3>());
 r.pivot = sculptis.rt.copy_of(a.pivot);
 r
@@ -3166,7 +3302,7 @@ i += 1u64;
 }
 
 @overflow(wrap)
-pub fn local_polys(a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, op: sculptis.csg.Op, ray_a: sculptis.csg.RayGrid, scale: f64, relative: bool, sides: bool) -> Vec<sculptis.csg.Poly> {
+pub fn local_polys(a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, op: sculptis.csg.Op, ray_a: sculptis.csg.RayGrid, scale: f64, relative: bool, sides: bool, mut flush: bool) -> Vec<sculptis.csg.Poly> {
 let size: f64 = sculptis.math.fmax((scale - 1.0f64), 1e-12f64);
 let eps: f64 = (1e-9f64 * size);
 let tol: f64 = if relative {
@@ -3267,7 +3403,7 @@ sculptis.csg.ON_NONE
 continue;
 };
 let parts: Vec<sculptis.csg.Poly> = Vec.new<sculptis.csg.Poly>();
-if move sculptis.csg.face_region(p, crossing, keep_out, keep_same, keep_opp, ray, eps, tol, sides) is .Some(polys) {
+if move sculptis.csg.face_region(p, crossing, keep_out, keep_same, keep_opp, ray, eps, tol, sides, mut flush) is .Some(polys) {
 {
 let a_11: Vec<Vec<sculptis.math.V3>> = move polys;
 a_11.reverse();
@@ -3318,7 +3454,7 @@ true
 }
 
 @overflow(wrap)
-pub fn face_region(p: sculptis.csg.Poly, crossing: Vec<view sculptis.csg.Poly>, keep_outside: bool, keep_same: bool, keep_opp: bool, ray: sculptis.csg.RayGrid, eps: f64, tol: f64, sides: bool) -> Option<Vec<Vec<sculptis.math.V3>>> {
+pub fn face_region(p: sculptis.csg.Poly, crossing: Vec<view sculptis.csg.Poly>, keep_outside: bool, keep_same: bool, keep_opp: bool, ray: sculptis.csg.RayGrid, eps: f64, tol: f64, sides: bool, mut flush: bool) -> Option<Vec<Vec<sculptis.math.V3>>> {
 let np: sculptis.math.V3 = p.n;
 let k: u64 = p.v.len();
 let en: Vec<(sculptis.math.V3, f64)> = sculptis.math.room<(sculptis.math.V3, f64)>(k);
@@ -3493,6 +3629,7 @@ along.push((a_3, b_3));
 segs.push((a_3, b_3));
 }
 };
+flush = ((flush || (!along.is_empty())) || (!caps.is_empty()));
 if (!along.is_empty()) && (!sides) {
 return Option<Vec<Vec<sculptis.math.V3>>>.None;
 };
@@ -4268,10 +4405,20 @@ sculptis.csg.RayGrid { tris: tris, lo: lo, cy: cy, cz: cz, n: n_2, start: start,
 
 @overflow(wrap)
 pub fn RayGrid.inside(this: sculptis.csg.RayGrid, p0: sculptis.math.V3) -> bool {
+((sculptis.csg.RayGrid.laps(this, p0) % 2i64) != 0i64)
+}
+
+@overflow(wrap)
+pub fn RayGrid.wound(this: sculptis.csg.RayGrid, p0: sculptis.math.V3) -> bool {
+(sculptis.csg.RayGrid.laps(this, p0) > 0i64)
+}
+
+@overflow(wrap)
+pub fn RayGrid.laps(this: sculptis.csg.RayGrid, p0: sculptis.math.V3) -> i64 {
 let p: sculptis.math.V3 = sculptis.math.v3(p0.x, (p0.y + this.off.0), (p0.z + this.off.1));
 let y: u64 = sculptis.csg.cell_of(p.y, this.lo.y, this.cy, this.n.0);
 let z: u64 = sculptis.csg.cell_of(p.z, this.lo.z, this.cz, this.n.1);
-let cnt: i32 = 0i32;
+let laps: i64 = 0i64;
 let cell: u64 = ((z * this.n.0) + y);
 let k: u64 = this.start[cell];
 let end: u64 = this.start[(cell + 1u64)];
@@ -4301,10 +4448,14 @@ continue;
 };
 let x: f64 = (a.x - (((n.y * (p.y - a.y)) + (n.z * (p.z - a.z))) / n.x));
 if (x > p.x) {
-cnt = (cnt + 1i32);
+laps = laps.wrapping_add(if (n.x > 0.0f64) {
+1i64
+} else {
+(-1i64)
+});
 }
 };
-((cnt % 2i32) == 1i32)
+laps
 }
 
 @overflow(wrap)

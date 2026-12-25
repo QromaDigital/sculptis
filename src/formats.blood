@@ -448,9 +448,9 @@ pub fn amf_body(a: N, n: N, t: sculptis.math.Mat, mut out: Vec<sculptis.forms.Pi
     .Some(())
 }
 
-/// X3D and VRML have no unit; they come in as they are.
+/// X3D and VRML default to metres. Like the other sized formats we return millimetres.
 pub fn from_x3d(r: N) -> Option<Vec<sculptis.forms.Piece>> { let out: Vec<sculptis.forms.Piece> = []
-    x3d_walk(r, r, upright(true, 1.0), "part", 0, mut out)?
+    x3d_walk(r, r, upright(true, 1000.0), "part", 0, mut out)?
     .Some(move out) }
 
 pub fn x3d_kid(r: N, n: N, kind: str) -> Option<view N> { for i in 0..n.kids.len() { let k: view N = n.kids[i]
@@ -467,12 +467,19 @@ pub fn x3d_walk(r: N, n: N, t: sculptis.math.Mat, name: str, deep: u64, mut out:
         let own = t
         if k.kind == "Transform" { let c = vec_of(sculptis.forms.figures(k.get("center")), 0.0)
             own = t.mul(sculptis.math.Mat.translate(vec_of(sculptis.forms.figures(k.get("translation")), 0.0).add(c))).mul(turned(sculptis.forms.figures(k.get("rotation")))).mul(sculptis.math.Mat.scale(vec_of(sculptis.forms.figures(k.get("scale")), 1.0))).mul(sculptis.math.Mat.translate(c.neg())) }
-        if k.kind == "Shape" { if x3d_kid(r, k, "IndexedFaceSet") is .Some(g) { let look = skin("", [])
-                if x3d_kid(r, k, "Appearance") is .Some(a) && x3d_kid(r, a, "Material") is .Some(m) { let c = sculptis.forms.figures(m.get("diffuseColor"))
-                    look = dyed(m.get("DEF"), if c.is_empty() { [0.8, 0.8, 0.8] } else { c })
-                    look.alpha = 1.0 - first(m, "transparency", 0.0) }
-                let ps = x3d_kid(r, g, "Coordinate")?
-                out.push(body(sculptis.forms.figures(ps.get("point")), cut_at(sculptis.forms.figures(g.get("coordIndex"))), own, sculptis.text.lower(sculptis.rt.str_trim(g.get("ccw"))) == "false", name, look)?) }
+        if k.kind == "Shape" {
+            let g = x3d_kid(r, k, "IndexedFaceSet") ?? x3d_kid(r, k, "IndexedTriangleSet") ?? continue
+            let look = skin("", [])
+            if x3d_kid(r, k, "Appearance") is .Some(a) && x3d_kid(r, a, "Material") is .Some(m) { let c = sculptis.forms.figures(m.get("diffuseColor"))
+                look = dyed(m.get("DEF"), if c.is_empty() { [0.8, 0.8, 0.8] } else { c })
+                look.alpha = 1.0 - first(m, "transparency", 0.0) }
+            let ps = x3d_kid(r, g, "Coordinate")?
+            let faces = if g.kind == "IndexedTriangleSet" {
+                let indices = sculptis.forms.figures(g.get("index"))
+                if indices.len() % 3 != 0 { return .None }
+                faces_of(indices, .None)?
+            } else { cut_at(sculptis.forms.figures(g.get("coordIndex"))) }
+            out.push(body(sculptis.forms.figures(ps.get("point")), faces, own, sculptis.text.lower(sculptis.rt.str_trim(g.get("ccw"))) == "false", name, look)?)
             continue }
         x3d_walk(r, k, own, name, deep + 1, mut out)? }
     .Some(())
@@ -792,13 +799,6 @@ pub fn plains(parts: Vec<(view str, view sculptis.mesh.Mesh)>) -> Vec<(str, scul
     out
 }
 
-pub fn spots(vs: Vec<sculptis.math.V3>, y: bool, a: str, z: str) -> str { let s: str = ""
-    for v in vs { let p = if y { sculptis.export.yup(v) } else { v }
-        s.push(if s.is_empty() { a } else if a.is_empty() { " " } else { ", $a" })
-        let mid = if a.is_empty() { " " } else { ", " }
-        s.push("${sculptis.forms.cut(p.x)}$mid${sculptis.forms.cut(p.y)}$mid${sculptis.forms.cut(p.z)}$z") }
-    s }
-
 pub fn corners(ts: Vec<[u32; 3]>, sep: str, end: str) -> str { let s: str = ""
     for t in ts { s.push("${if s.is_empty() { "" } else { sep }}${t[0]}$sep${t[1]}$sep${t[2]}$end") }
     s }
@@ -813,27 +813,6 @@ pub fn write(fmt: str, parts: Vec<(view str, view sculptis.mesh.Mesh)>, unit: st
     let mm = sculptis.export.unit_mm(unit)
     let s: str = ""
     match fmt {
-        "usda" | "usdz" => { s.push("#usda 1.0\n(\n    defaultPrim = \"Scene\"\n    metersPerUnit = ${sculptis.forms.dec(mm * 0.001, 9)}\n    upAxis = \"Y\"\n)\n\ndef Xform \"Scene\"\n{\n    def Scope \"Materials\"\n    {\n")
-            for i in 0..ps.len() { let m: view sculptis.mesh.Material = ps[i].1
-                s.push("        def Material \"M$i\"\n        {\n            token outputs:surface.connect = </Scene/Materials/M$i/Shader.outputs:surface>\n            def Shader \"Shader\"\n            {\n                uniform token info:id = \"UsdPreviewSurface\"\n                color3f inputs:diffuseColor = (${hue(m, ", ", false)})\n                float inputs:metallic = ${sculptis.forms.cut(m.metallic)}\n                float inputs:roughness = ${sculptis.forms.cut(m.roughness)}\n                float inputs:opacity = ${sculptis.forms.cut(m.alpha)}\n                token outputs:surface\n            }\n        }\n") }
-            s.push("    }\n")
-            for i in 0..ps.len() { let q: view (str, sculptis.mesh.Material, Vec<sculptis.math.V3>, Vec<[u32; 3]>) = ps[i]
-                s.push("    def Mesh \"${q.0}\" (\n        prepend apiSchemas = [\"MaterialBindingAPI\"]\n    )\n    {\n        uniform token subdivisionScheme = \"none\"\n        rel material:binding = </Scene/Materials/M$i>\n        color3f[] primvars:displayColor = [(${hue(q.1, ", ", false)})]\n        int[] faceVertexCounts = [")
-                for k in 0..q.3.len() { s.push(if k == 0 { "3" } else { ", 3" }) }
-                s.push("]\n        int[] faceVertexIndices = [${corners(q.3, ", ", "")}]\n        point3f[] points = [${spots(q.2, true, "(", ")")}]\n    }\n") }
-            s.push("}\n")
-            if fmt == "usdz" { return .Ok(stored("model.usda", s)) } }
-        "dae" => { s.push("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<COLLADA xmlns=\"http://www.collada.org/2005/11/COLLADASchema\" version=\"1.4.1\">\n<asset><unit name=\"unit\" meter=\"${sculptis.forms.dec(mm * 0.001, 9)}\"/><up_axis>Z_UP</up_axis></asset>\n<library_effects>\n")
-            for i in 0..ps.len() { s.push("<effect id=\"E$i\"><profile_COMMON><technique sid=\"common\"><lambert><diffuse><color>${hue(ps[i].1, " ", true)} ${sculptis.forms.cut(ps[i].1.alpha)}</color></diffuse></lambert></technique></profile_COMMON></effect>\n") }
-            s.push("</library_effects>\n<library_materials>\n")
-            for i in 0..ps.len() { s.push("<material id=\"M$i\" name=\"${safe(ps[i].1.name)}\"><instance_effect url=\"#E$i\"/></material>\n") }
-            s.push("</library_materials>\n<library_geometries>\n")
-            for i in 0..ps.len() { let q: view (str, sculptis.mesh.Material, Vec<sculptis.math.V3>, Vec<[u32; 3]>) = ps[i]
-                let n = q.2.len()
-                s.push("<geometry id=\"G$i\" name=\"${q.0}\"><mesh><source id=\"P$i\"><float_array id=\"A$i\" count=\"${n * 3}\">${spots(q.2, false, "", "")}</float_array><technique_common><accessor source=\"#A$i\" count=\"$n\" stride=\"3\"><param name=\"X\" type=\"float\"/><param name=\"Y\" type=\"float\"/><param name=\"Z\" type=\"float\"/></accessor></technique_common></source><vertices id=\"V$i\"><input semantic=\"POSITION\" source=\"#P$i\"/></vertices><triangles material=\"S\" count=\"${q.3.len()}\"><input semantic=\"VERTEX\" source=\"#V$i\" offset=\"0\"/><p>${corners(q.3, " ", "")}</p></triangles></mesh></geometry>\n") }
-            s.push("</library_geometries>\n<library_visual_scenes><visual_scene id=\"Scene\">\n")
-            for i in 0..ps.len() { s.push("<node id=\"N$i\" name=\"${ps[i].0}\"><instance_geometry url=\"#G$i\"><bind_material><technique_common><instance_material symbol=\"S\" target=\"#M$i\"/></technique_common></bind_material></instance_geometry></node>\n") }
-            s.push("</visual_scene></library_visual_scenes>\n<scene><instance_visual_scene url=\"#Scene\"/></scene>\n</COLLADA>\n") }
         "amf" => { // AMF has no centimetre, so what it cannot name is written in millimetres.
             let (u, k): (str, f64) = if mm == 1.0 { ("millimeter", 1.0) } else if mm == 1000.0 { ("meter", 1.0) } else if mm == 25.4 { ("inch", 1.0) } else if mm == 304.8 { ("feet", 1.0) } else if mm == 0.001 { ("micron", 1.0) } else { ("millimeter", mm) }
             s.push("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<amf unit=\"$u\" version=\"1.1\">\n")
@@ -845,20 +824,10 @@ pub fn write(fmt: str, parts: Vec<(view str, view sculptis.mesh.Mesh)>, unit: st
                 for t in q.3 { s.push("<triangle><v1>${t[0]}</v1><v2>${t[1]}</v2><v3>${t[2]}</v3></triangle>\n") }
                 s.push("</volume></mesh></object>\n") }
             s.push("</amf>\n") }
-        "x3d" => { s.push("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<X3D profile=\"Interchange\" version=\"3.3\">\n<Scene>\n")
-            for i in 0..ps.len() { let q: view (str, sculptis.mesh.Material, Vec<sculptis.math.V3>, Vec<[u32; 3]>) = ps[i]
-                s.push("<Group DEF=\"${q.0}\"><Shape><Appearance><Material diffuseColor=\"${hue(q.1, " ", true)}\" transparency=\"${sculptis.forms.cut(1.0 - q.1.alpha)}\"/></Appearance><IndexedFaceSet coordIndex=\"${corners(q.3, " ", " -1")}\"><Coordinate point=\"${spots(q.2, true, "", "")}\"/></IndexedFaceSet></Shape></Group>\n") }
-            s.push("</Scene>\n</X3D>\n") }
-        _ => { s.push("#VRML V2.0 utf8\n")
-            for i in 0..ps.len() { let q: view (str, sculptis.mesh.Material, Vec<sculptis.math.V3>, Vec<[u32; 3]>) = ps[i]
-                s.push("DEF ${q.0} Shape { appearance Appearance { material Material { diffuseColor ${hue(q.1, " ", true)} transparency ${sculptis.forms.cut(1.0 - q.1.alpha)} } } geometry IndexedFaceSet { coord Coordinate { point [ ${spots(q.2, true, "", "")} ] } coordIndex [ ${corners(q.3, " ", " -1")} ] } }\n") } }
+        _ => {}
     }
     .Ok(sculptis.forms.bytes(s))
 }
-
-pub fn safe(s: str) -> str { let o: str = ""
-    sculptis.export.Xml.piece_put_to(sculptis.export.Xml { f0: s }, mut o)
-    o }
 
 /// A zip of one file, not packed, whose content starts on a multiple of 64 as USDZ wants.
 pub fn stored(name: str, text: str) -> Vec<u8> {

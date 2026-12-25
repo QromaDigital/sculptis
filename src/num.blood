@@ -91,7 +91,11 @@ p = p.wrapping_add(1i32);
 };
 loop {
 let l: i64 = sculptis.num.sign(r_2, lo_2, false);
-let rest: sculptis.num.Big = sculptis.num.Big { f0: sculptis.rt.copy_of(one_2.f0) };
+let rest: sculptis.num.Big = sculptis.num.Big { f0: Vec.new<u32>() };
+for i_2 in 0u64..one_2.f0.len() {
+let x_2: u32 = one_2.f0[i_2];
+rest.f0.push(x_2);
+};
 let _ = sculptis.num.Big.take(mut rest, r_2);
 let h: i64 = sculptis.num.sign(hi_2, rest, false);
 let low_2: bool = ((l < 0i64) || (even && (l == 0i64)));
@@ -160,7 +164,12 @@ sculptis.text.piece_put_to_char(48u32, mut out);
 };
 return;
 };
-let t_1 = sculptis.num.shortest(sculptis.rt.f64_from_bits(a));
+let whole: u64 = (x.abs()).to_u64();
+let t_1 = if (whole < (1u64 << 31u64)) && ((whole).to_f64() == x.abs()) {
+(whole, 0i32)
+} else {
+sculptis.num.shortest(sculptis.rt.f64_from_bits(a))
+};
 let d: u64 = t_1.0;
 let p: i32 = t_1.1;
 if (p >= 0i32) {

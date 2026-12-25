@@ -22,52 +22,52 @@ false
 }
 
 @overflow(wrap)
-pub fn edges(m: sculptis.mesh.Mesh) -> Vec<sculptis.ops.EdgeInfo> {
+pub fn face_sides(m: sculptis.mesh.Mesh) -> Vec<(u32, u32, u64)> {
 let list: Vec<(u32, u32, u64)> = Vec.new<(u32, u32, u64)>();
-let fi: u64 = 0u64;
-while (fi < m.faces.len()) {
-let f: view Vec<u32> = m.faces[fi];
-let k: u64 = f.len();
-let i: u64 = 0u64;
-while (i < k) {
-let a: u32 = f[i];
-let b: u32 = f[((i + 1u64) % k)];
-if (a < b) {
-list.push((a, b, fi));
+let ks: Vec<u64> = Vec.new<u64>();
+for i_1 in 0u64..m.faces.len() {
+let fi: u64 = i_1;
+let f: view Vec<u32> = m.faces[i_1];
+let a: u32 = f[0u64];
+for i_3 in 0u64..f.len() {
+let i: u64 = i_3;
+let b: u32 = f[if ((i + 1u64) < f.len()) {
+(i + 1u64)
 } else {
-list.push((b, a, fi));
-};
-i = (i + 1u64);
-};
-fi = (fi + 1u64);
-};
-{
-let ks: Vec<u64> = sculptis.math.room<u64>(list.len());
-for i_1 in 0u64..list.len() {
-let x: (u32, u32, u64) = list[i_1];
-ks.push(sculptis.math.pkey(x.0, x.1));
+0u64
+}];
+let u: u32 = sculptis.rt.min(a, b);
+let v: u32 = sculptis.rt.max(a, b);
+list.push((u, v, fi));
+ks.push(sculptis.math.pkey(u, v));
+a = b;
+}
 };
 let ord: Vec<u64> = sculptis.math.sort_order(ks);
-let s: Vec<(u32, u32, u64)> = sculptis.math.room<(u32, u32, u64)>(list.len());
-for i_2 in 0u64..ord.len() {
-let i_2: u64 = ord[i_2];
-s.push(list[i_2]);
+let out: Vec<(u32, u32, u64)> = sculptis.math.room<(u32, u32, u64)>(list.len());
+for i_4 in 0u64..ord.len() {
+let i_2: u64 = ord[i_4];
+out.push(list[i_2]);
 };
-list = s;
-};
+out
+}
+
+@overflow(wrap)
+pub fn edges(m: sculptis.mesh.Mesh) -> Vec<sculptis.ops.EdgeInfo> {
+let list: Vec<(u32, u32, u64)> = sculptis.ops.face_sides(m);
 let normals: Vec<sculptis.math.V3> = sculptis.math.room<sculptis.math.V3>(m.faces.len());
-for i_3 in 0u64..m.faces.len() {
-let f_2: view Vec<u32> = m.faces[i_3];
-normals.push(sculptis.mesh.Mesh.face_normal(m, f_2));
+for i_1 in 0u64..m.faces.len() {
+let f: view Vec<u32> = m.faces[i_1];
+normals.push(sculptis.mesh.Mesh.face_normal(m, f));
 };
 let out: Vec<sculptis.ops.EdgeInfo> = Vec.new<sculptis.ops.EdgeInfo>();
-let i_3: u64 = 0u64;
-while ((i_3 + 1u64) < list.len()) {
-if (list[i_3].0 == list[(i_3 + 1u64)].0) && (list[i_3].1 == list[(i_3 + 1u64)].1) {
-out.push(sculptis.ops.EdgeInfo { a: list[i_3].0, b: list[i_3].1, n1: normals[list[i_3].2], n2: normals[list[(i_3 + 1u64)].2], fwd: sculptis.ops.runs(m.faces[list[i_3].2], list[i_3].0, list[i_3].1) });
-i_3 = (i_3 + 2u64);
+let i: u64 = 0u64;
+while ((i + 1u64) < list.len()) {
+if (list[i].0 == list[(i + 1u64)].0) && (list[i].1 == list[(i + 1u64)].1) {
+out.push(sculptis.ops.EdgeInfo { a: list[i].0, b: list[i].1, n1: normals[list[i].2], n2: normals[list[(i + 1u64)].2], fwd: sculptis.ops.runs(m.faces[list[i].2], list[i].0, list[i].1) });
+i = (i + 2u64);
 } else {
-i_3 = (i_3 + 1u64);
+i = (i + 1u64);
 }
 };
 out
@@ -182,10 +182,13 @@ out.push(c);
 c = (c + 1u32);
 }
 };
-{
-let a_3 = [s, t];
-for i_2 in 0u64..a_3.len() {
-let s_2: f64 = a_3[i_2];
+let k: i32 = 0i32;
+while (k < 2i32) {
+let s_2: f64 = if (k == 0i32) {
+s
+} else {
+t
+};
 let i: u64 = 0u64;
 let n: u64 = at.1.len();
 while (i < n) {
@@ -199,8 +202,8 @@ n = h;
 while (i < at.1.len()) && (at.0[at.1[i]] <= (s_2 + near)) {
 out.push(sculptis.rt.u32_of((at.1[i]).to_i64()));
 i = (i + 1u64);
-}
-}
+};
+k = (k + 1i32);
 }
 }
 
@@ -223,7 +226,7 @@ let n11: sculptis.math.V3 = es[i].2;
 let n12: sculptis.math.V3 = es[i].3;
 sculptis.ops.meeting(at, a1, b1, tol, mut near);
 for i_1 in 0u64..near.len() {
-near[i_1] = sculptis.rt.u32_of((sculptis.csg.uf_find(mut own, ((near[i_1]).to_u64() / 2u64))).to_i64());
+near[i_1] = sculptis.rt.u32_of((sculptis.mesh.find(mut own, ((near[i_1]).to_u64() / 2u64))).to_i64());
 };
 sculptis.math.sort_dedup_u32(mut near);
 let from_: u64 = j;
@@ -500,26 +503,33 @@ last = k_2;
 let qa: sculptis.math.V3 = sharp[k_2].0;
 let qb: sculptis.math.V3 = sharp[k_2].1;
 let shared: u64 = 0u64;
-{
-let a_17 = [(qa, pa), (qa, pb), (qb, pa), (qb, pb)];
-for i_16 in 0u64..a_17.len() {
-let x: sculptis.math.V3 = a_17[i_16].0;
-let y: sculptis.math.V3 = a_17[i_16].1;
+let i: i32 = 0i32;
+while (i < 4i32) {
+let x: sculptis.math.V3 = if (i < 2i32) {
+qa
+} else {
+qb
+};
+let y: sculptis.math.V3 = if ((i % 2i32) == 0i32) {
+pa
+} else {
+pb
+};
 if sculptis.ops.near(x, y, tol) {
 shared = (shared + 1u64);
-}
-}
+};
+i = (i + 1i32);
 };
 let q: sculptis.math.V3 = sculptis.math.V3.sub(qb, qa);
 if (shared == 1u64) && rim {
 if ((sculptis.math.V3.dot(q, ax)).abs() <= tol) {
-let t_18 = if ((sculptis.math.V3.to(qa, pa) <= tol) || (sculptis.math.V3.to(qb, pa) <= tol)) {
+let t_16 = if ((sculptis.math.V3.to(qa, pa) <= tol) || (sculptis.math.V3.to(qb, pa) <= tol)) {
 (pa, pb)
 } else {
 (pb, pa)
 };
-let s_2: sculptis.math.V3 = t_18.0;
-let f: sculptis.math.V3 = t_18.1;
+let s_2: sculptis.math.V3 = t_16.0;
+let f: sculptis.math.V3 = t_16.1;
 let c: f64 = sculptis.math.clamp(sculptis.math.V3.dot(sculptis.math.V3.norm(sculptis.math.V3.sub(f, s_2)), sculptis.math.V3.norm(sculptis.math.V3.sub(if (sculptis.math.V3.to(qa, s_2) <= tol) {
 qb
 } else {
@@ -533,7 +543,7 @@ let f2: bool = ((!prism) && ((sculptis.math.V3.dot(q, n2)).abs() <= plane_tol));
 let lim: f64 = ((sculptis.math.V3.len(q) * 0.5f64) * if prism {
 1.0f64
 } else {
-sculptis.math.V3.len(sculptis.math.V3.cross(sculptis.math.V3.norm(q), sculptis.math.V3.norm(sculptis.math.V3.sub(pb, pa))))
+sculptis.math.V3.len(sculptis.math.V3.cross(sculptis.math.V3.norm_in(q), sculptis.math.V3.norm_in(sculptis.math.V3.sub(pb, pa))))
 });
 if ((!f2) || f1) {
 w1 = sculptis.math.fmin(w1, lim);
@@ -552,16 +562,16 @@ ws.push((w1, w2));
 if convex {
 let polys: Vec<sculptis.ops.Side> = sculptis.ops.sides(m);
 let k_3: u64 = 0u64;
-for i_19 in 0u64..es_2.len() {
-let pa_2: sculptis.math.V3 = es_2[i_19].0;
-let pb_2: sculptis.math.V3 = es_2[i_19].1;
-let n1_2: sculptis.math.V3 = es_2[i_19].2;
-let n2_2: sculptis.math.V3 = es_2[i_19].3;
+for i_17 in 0u64..es_2.len() {
+let pa_2: sculptis.math.V3 = es_2[i_17].0;
+let pb_2: sculptis.math.V3 = es_2[i_17].1;
+let n1_2: sculptis.math.V3 = es_2[i_17].2;
+let n2_2: sculptis.math.V3 = es_2[i_17].3;
 {
-let a_21 = sculptis.ops.bevel_planes(pa_2, pb_2, n1_2, n2_2, ws[k_3].0, ws[k_3].1, segs_2, bow);
-for i_20 in 0u64..a_21.len() {
-let n: sculptis.math.V3 = a_21[i_20].0;
-let w_2: f64 = a_21[i_20].1;
+let a_19 = sculptis.ops.bevel_planes(pa_2, pb_2, n1_2, n2_2, ws[k_3].0, ws[k_3].1, segs_2, bow);
+for i_18 in 0u64..a_19.len() {
+let n: sculptis.math.V3 = a_19[i_18].0;
+let w_2: f64 = a_19[i_18].1;
 sculptis.ops.clip_convex(mut polys, n, w_2);
 }
 };
@@ -570,9 +580,9 @@ k_3 = (k_3 + 1u64);
 if (segs_2 == 1u64) {
 let ends: Vec<(sculptis.math.V3, sculptis.math.V3, f64)> = Vec.new<(sculptis.math.V3, sculptis.math.V3, f64)>();
 let k_4: u64 = 0u64;
-for i_22 in 0u64..es_2.len() {
-let pa_3: sculptis.math.V3 = es_2[i_22].0;
-let pb_3: sculptis.math.V3 = es_2[i_22].1;
+for i_20 in 0u64..es_2.len() {
+let pa_3: sculptis.math.V3 = es_2[i_20].0;
+let pb_3: sculptis.math.V3 = es_2[i_20].1;
 let d_2: sculptis.math.V3 = sculptis.math.V3.sub(pb_3, pa_3);
 let l: f64 = sculptis.math.V3.len(d_2);
 if (l > 1e-12f64) {
@@ -583,13 +593,13 @@ ends.push((pb_3, sculptis.math.V3.mul(d_2, ((-1.0f64) / l)), wk));
 k_4 = (k_4 + 1u64);
 };
 let used: Vec<bool> = sculptis.math.filled(ends.len(), false);
-let i: u64 = 0u64;
-while (i < ends.len()) {
-if (!used[i]) {
-let v: sculptis.math.V3 = ends[i].0;
+let i_2: u64 = 0u64;
+while (i_2 < ends.len()) {
+if (!used[i_2]) {
+let v: sculptis.math.V3 = ends[i_2].0;
 let dirs: Vec<sculptis.math.V3> = Vec.new<sculptis.math.V3>();
 let w_3: f64 = w;
-let j: u64 = i;
+let j: u64 = i_2;
 while (j < ends.len()) {
 if (!used[j]) && (sculptis.math.V3.to(ends[j].0, v) <= tol) {
 used[j] = true;
@@ -599,9 +609,21 @@ w_3 = sculptis.math.fmin(w_3, ends[j].2);
 j = (j + 1u64);
 };
 if (dirs.len() == 3u64) {
-let p0: sculptis.math.V3 = sculptis.math.V3.add(v, sculptis.math.V3.mul(sculptis.math.V3.add(dirs[0u64], dirs[1u64]), w_3));
-let p1: sculptis.math.V3 = sculptis.math.V3.add(v, sculptis.math.V3.mul(sculptis.math.V3.add(dirs[1u64], dirs[2u64]), w_3));
-let p2: sculptis.math.V3 = sculptis.math.V3.add(v, sculptis.math.V3.mul(sculptis.math.V3.add(dirs[2u64], dirs[0u64]), w_3));
+let p0: sculptis.math.V3 = {
+let a_2: sculptis.math.V3 = dirs[0u64];
+let b: sculptis.math.V3 = dirs[1u64];
+sculptis.math.V3.add(v, sculptis.math.V3.mul(sculptis.math.V3.add(a_2, b), (w_3 / sculptis.math.fmax(sculptis.math.V3.len(sculptis.math.V3.cross(a_2, b)), 1e-9f64))))
+};
+let p1: sculptis.math.V3 = {
+let a_2: sculptis.math.V3 = dirs[1u64];
+let b: sculptis.math.V3 = dirs[2u64];
+sculptis.math.V3.add(v, sculptis.math.V3.mul(sculptis.math.V3.add(a_2, b), (w_3 / sculptis.math.fmax(sculptis.math.V3.len(sculptis.math.V3.cross(a_2, b)), 1e-9f64))))
+};
+let p2: sculptis.math.V3 = {
+let a_2: sculptis.math.V3 = dirs[2u64];
+let b: sculptis.math.V3 = dirs[0u64];
+sculptis.math.V3.add(v, sculptis.math.V3.mul(sculptis.math.V3.add(a_2, b), (w_3 / sculptis.math.fmax(sculptis.math.V3.len(sculptis.math.V3.cross(a_2, b)), 1e-9f64))))
+};
 let n_2: sculptis.math.V3 = sculptis.math.V3.cross(sculptis.math.V3.sub(p1, p0), sculptis.math.V3.sub(p2, p0));
 if (sculptis.math.V3.len(n_2) > 1e-14f64) {
 n_2 = sculptis.math.V3.norm(n_2);
@@ -612,18 +634,18 @@ sculptis.ops.clip_convex(mut polys, n_2, sculptis.math.V3.dot(n_2, p0));
 }
 };
 };
-i = (i + 1u64);
+i_2 = (i_2 + 1u64);
 };
 };
 let out: sculptis.mesh.Mesh = sculptis.mesh.Mesh.new();
 sculptis.mesh.Mesh.look_of(mut out, m);
 {
-let a_24: Vec<sculptis.ops.Side> = move polys;
-a_24.reverse();
-for i_23 in 0u64..a_24.len() {
-let w_25: sculptis.ops.Side = match move a_24.try_pop() { .Some(o_) => o_
+let a_22: Vec<sculptis.ops.Side> = move polys;
+a_22.reverse();
+for i_21 in 0u64..a_22.len() {
+let w_23: sculptis.ops.Side = match move a_22.try_pop() { .Some(o_) => o_
 .None => break };
-let p: sculptis.ops.Side = move w_25;
+let p: sculptis.ops.Side = move w_23;
 sculptis.ops.add_face(mut out, p.v[..]);
 }
 };
@@ -631,37 +653,37 @@ sculptis.csg.cleanup(mut out);
 return out;
 };
 if move (match move foot {
-.Some(o_26) => if {
-let f_2: view (Vec<(f64, f64)>, sculptis.mesh.Mesh, f64, f64) = o_26;
+.Some(o_24) => if {
+let f_2: view (Vec<(f64, f64)>, sculptis.mesh.Mesh, f64, f64) = o_24;
 ((sel_2 != "sharp") && (f_2.1.faces.is_empty() || ((top || bot) && (sel_2 != "all"))))
-} { Option<(Vec<(f64, f64)>, sculptis.mesh.Mesh, f64, f64)>.Some(o_26) } else { Option<(Vec<(f64, f64)>, sculptis.mesh.Mesh, f64, f64)>.None }
+} { Option<(Vec<(f64, f64)>, sculptis.mesh.Mesh, f64, f64)>.Some(o_24) } else { Option<(Vec<(f64, f64)>, sculptis.mesh.Mesh, f64, f64)>.None }
 .None => Option<(Vec<(f64, f64)>, sculptis.mesh.Mesh, f64, f64)>.None
 }) is .Some((pts_2, holes, z0_3, z1_3)) {
-let t_28 = if (sel_2 == "all") && (segs_2 == 1u64) {
-(match move sculptis.ops.round_outline(pts_2, w, 1u64) {
-.Some(o_27) => o_27
+let t_26 = if (sel_2 == "all") && (segs_2 == 1u64) {
+(match move sculptis.ops.round_outline(pts_2, w, 1u64, (-1.0f64)) {
+.Some(o_25) => o_25
 .None => (Vec.new<(f64, f64)>(), Vec.new<u64>())
 })
 } else {
 (Vec.new<(f64, f64)>(), Vec.new<u64>())
 };
-let cut: Vec<(f64, f64)> = t_28.0;
-let own: Vec<u64> = t_28.1;
+let cut: Vec<(f64, f64)> = t_26.0;
+let own: Vec<u64> = t_26.1;
 let cap_2: Vec<(f64, f64)> = if cut.is_empty() {
 Vec.new<(f64, f64)>()
 } else {
 let c_2: Vec<(f64, f64)> = sculptis.ops.inset(pts_2, sculptis.ops.inset_dirs(pts_2, false), sculptis.math.fmin(w, ((z1_3 - z0_3) * 0.45f64)));
 let cap: Vec<(f64, f64)> = sculptis.math.room<(f64, f64)>(own.len());
-for i_29 in 0u64..own.len() {
-let i_2: u64 = own[i_29];
-cap.push(c_2[i_2]);
+for i_27 in 0u64..own.len() {
+let i_3: u64 = own[i_27];
+cap.push(c_2[i_3]);
 };
 cap
 };
 let r_2: Option<sculptis.mesh.Mesh> = if (sel_2 == "vertical") {
-(match move sculptis.ops.round_outline(pts_2, w, segs_2) {
-.Some(o_30) => Option<sculptis.mesh.Mesh>.Some({
-let o_2: (Vec<(f64, f64)>, Vec<u64>) = o_30;
+(match move sculptis.ops.round_outline(pts_2, w, segs_2, (-1.0f64)) {
+.Some(o_28) => Option<sculptis.mesh.Mesh>.Some({
+let o_2: (Vec<(f64, f64)>, Vec<u64>) = o_28;
 sculptis.mesh.extrude2d(o_2.0, z0_3, z1_3)
 })
 .None => Option<sculptis.mesh.Mesh>.None
@@ -706,33 +728,33 @@ k_5 = (k_5 + 1u64);
 let link: Vec<u64> = sculptis.math.filled((n_3 * 2u64), std.u64.MAX);
 let at_2: (Vec<f64>, Vec<u64>) = sculptis.ops.ends(es_2);
 let by_2: Vec<u32> = Vec.new<u32>();
-let a_2: u64 = 0u64;
-while (a_2 < (n_3 * 2u64)) {
-let p_2: sculptis.math.V3 = sculptis.ops.end_of(es_2, a_2);
+let a_3: u64 = 0u64;
+while (a_3 < (n_3 * 2u64)) {
+let p_2: sculptis.math.V3 = sculptis.ops.end_of(es_2, a_3);
 sculptis.ops.meeting(at_2, p_2, p_2, tol, mut by_2);
 sculptis.math.sort_dedup_u32(mut by_2);
-for i_31 in 0u64..by_2.len() {
-let b: u32 = by_2[i_31];
-let b_2: u64 = (b).to_u64();
-if ((b_2 / 2u64) != (a_2 / 2u64)) && (sculptis.math.V3.to(p_2, sculptis.ops.end_of(es_2, b_2)) <= tol) {
-link[a_2] = if (link[a_2] == std.u64.MAX) {
-b_2
+for i_29 in 0u64..by_2.len() {
+let b_2: u32 = by_2[i_29];
+let b_3: u64 = (b_2).to_u64();
+if ((b_3 / 2u64) != (a_3 / 2u64)) && (sculptis.math.V3.to(p_2, sculptis.ops.end_of(es_2, b_3)) <= tol) {
+link[a_3] = if (link[a_3] == std.u64.MAX) {
+b_3
 } else {
 (std.u64.MAX - 1u64)
 };
 }
 };
-a_2 = (a_2 + 1u64);
-};
-let a_3: u64 = 0u64;
-while (a_3 < (n_3 * 2u64)) {
-let b_3: u64 = link[a_3];
-if (b_3 < (n_3 * 2u64)) && (!(((((link[b_3] == a_3) && (!fills[(a_3 / 2u64)])) && (!fills[(b_3 / 2u64)])) && sculptis.ops.bends_in(es_2, a_3, b_3)) && sculptis.ops.bends_in(es_2, b_3, a_3))) {
-link[a_3] = std.u64.MAX;
-};
 a_3 = (a_3 + 1u64);
 };
-let cutters: Vec<(sculptis.mesh.Mesh, bool, sculptis.math.V3, f64)> = Vec.new<(sculptis.mesh.Mesh, bool, sculptis.math.V3, f64)>();
+let a_4: u64 = 0u64;
+while (a_4 < (n_3 * 2u64)) {
+let b_4: u64 = link[a_4];
+if (b_4 < (n_3 * 2u64)) && (!(((((link[b_4] == a_4) && (!fills[(a_4 / 2u64)])) && (!fills[(b_4 / 2u64)])) && sculptis.ops.bends_in(es_2, a_4, b_4)) && sculptis.ops.bends_in(es_2, b_4, a_4))) {
+link[a_4] = std.u64.MAX;
+};
+a_4 = (a_4 + 1u64);
+};
+let cutters: Vec<(sculptis.mesh.Mesh, bool, (sculptis.math.V3, sculptis.math.V3), f64)> = Vec.new<(sculptis.mesh.Mesh, bool, (sculptis.math.V3, sculptis.math.V3), f64)>();
 let done: Vec<bool> = sculptis.math.filled(n_3, false);
 let s_3: u64 = 0u64;
 while (s_3 < n_3) {
@@ -759,61 +781,63 @@ let w2_3: f64 = ws[s_3].1;
 let fill: bool = fills[s_3];
 let run: (bool, bool) = ({
 let end: u64 = (ch[0u64] ^ 1u64);
-let t_32 = es_2[(end / 2u64)];
-let n1_4: sculptis.math.V3 = t_32.2;
-let n2_4: sculptis.math.V3 = t_32.3;
+let t_30 = es_2[(end / 2u64)];
+let n1_4: sculptis.math.V3 = t_30.2;
+let n2_4: sculptis.math.V3 = t_30.3;
 let p_3: sculptis.math.V3 = sculptis.ops.end_of(es_2, end);
 let d_3: sculptis.math.V3 = sculptis.math.V3.norm(sculptis.math.V3.sub(p_3, sculptis.ops.end_of(es_2, (end ^ 1u64))));
 let w_4: f64 = sculptis.math.fmin(ws[(end / 2u64)].0, ws[(end / 2u64)].1);
 ((closed || fill) || (!({
-let r_33: bool = false;
-for i_34 in 0u64..hollow.len() {
+let r_31: bool = false;
+for i_32 in 0u64..hollow.len() {
 if {
-let a_4: sculptis.math.V3 = hollow[i_34].0;
-let b_4: sculptis.math.V3 = hollow[i_34].1;
-((sculptis.math.V3.to(a_4, p_3) <= tol) || (sculptis.math.V3.to(b_4, p_3) <= tol))
-} { r_33 = true
+let a_5: sculptis.math.V3 = hollow[i_32].0;
+let b_5: sculptis.math.V3 = hollow[i_32].1;
+((sculptis.math.V3.to(a_5, p_3) <= tol) || (sculptis.math.V3.to(b_5, p_3) <= tol))
+} { r_31 = true
 break }
 }
-r_33
+r_31
 } && sculptis.csg.RayGrid.inside(ray, sculptis.math.V3.sub(sculptis.math.V3.add(p_3, sculptis.math.V3.mul(d_3, (w_4 * 0.5f64))), sculptis.math.V3.mul(sculptis.math.V3.add(n1_4, n2_4), (w_4 * 0.01f64)))))))
 }, {
 let end: u64 = ch[(ch.len() - 1u64)];
-let t_35 = es_2[(end / 2u64)];
-let n1_4: sculptis.math.V3 = t_35.2;
-let n2_4: sculptis.math.V3 = t_35.3;
+let t_33 = es_2[(end / 2u64)];
+let n1_4: sculptis.math.V3 = t_33.2;
+let n2_4: sculptis.math.V3 = t_33.3;
 let p_3: sculptis.math.V3 = sculptis.ops.end_of(es_2, end);
 let d_3: sculptis.math.V3 = sculptis.math.V3.norm(sculptis.math.V3.sub(p_3, sculptis.ops.end_of(es_2, (end ^ 1u64))));
 let w_4: f64 = sculptis.math.fmin(ws[(end / 2u64)].0, ws[(end / 2u64)].1);
 ((closed || fill) || (!({
-let r_36: bool = false;
-for i_37 in 0u64..hollow.len() {
+let r_34: bool = false;
+for i_35 in 0u64..hollow.len() {
 if {
-let a_4: sculptis.math.V3 = hollow[i_37].0;
-let b_4: sculptis.math.V3 = hollow[i_37].1;
-((sculptis.math.V3.to(a_4, p_3) <= tol) || (sculptis.math.V3.to(b_4, p_3) <= tol))
-} { r_36 = true
+let a_5: sculptis.math.V3 = hollow[i_35].0;
+let b_5: sculptis.math.V3 = hollow[i_35].1;
+((sculptis.math.V3.to(a_5, p_3) <= tol) || (sculptis.math.V3.to(b_5, p_3) <= tol))
+} { r_34 = true
 break }
 }
-r_36
+r_34
 } && sculptis.csg.RayGrid.inside(ray, sculptis.math.V3.sub(sculptis.math.V3.add(p_3, sculptis.math.V3.mul(d_3, (w_4 * 0.5f64))), sculptis.math.V3.mul(sculptis.math.V3.add(n1_4, n2_4), (w_4 * 0.01f64)))))))
 });
 if move sculptis.ops.chain_cutter(es_2, ws, ch, closed, segs_2, bow, fill, run) is .Some(c_3) {
-let o_4: sculptis.math.V3 = sculptis.math.V3.mul(sculptis.math.V3.add(pa_5, pb_5), 0.5f64);
-let r_3: f64 = ((sculptis.math.V3.to(pb_5, pa_5) * 0.5f64) + (sculptis.math.fmax(w1_3, w2_3) * 3.0f64));
+let o_4: sculptis.math.V3 = pa_5;
+let e_3: sculptis.math.V3 = pb_5;
+let r_3: f64 = (sculptis.math.fmax(w1_3, w2_3) * 3.0f64);
 if (ch.len() > 1u64) {
 o_4 = sculptis.math.V3.splat(0.0f64);
-for i_38 in 0u64..c_3.verts.len() {
-let p_4: sculptis.math.V3 = c_3.verts[i_38];
+for i_36 in 0u64..c_3.verts.len() {
+let p_4: sculptis.math.V3 = c_3.verts[i_36];
 o_4 = sculptis.math.V3.add(o_4, sculptis.math.V3.mul(p_4, (1.0f64 / (c_3.verts.len()).to_f64())));
 };
 r_3 = pad;
-for i_39 in 0u64..c_3.verts.len() {
-let p_5: sculptis.math.V3 = c_3.verts[i_39];
+for i_37 in 0u64..c_3.verts.len() {
+let p_5: sculptis.math.V3 = c_3.verts[i_37];
 r_3 = sculptis.math.fmax(r_3, (sculptis.math.V3.to(p_5, o_4) + pad));
-}
 };
-cutters.push((c_3, fill, o_4, r_3));
+e_3 = o_4;
+};
+cutters.push((c_3, fill, (o_4, e_3), r_3));
 };
 s_3 = (s_3 + 1u64);
 };
@@ -827,65 +851,65 @@ let tries: i32 = 4i32;
 loop {
 let work: Vec<Vec<u64>> = Vec.new<Vec<u64>>();
 {
-let a_42 = [false, true];
-for i_41 in 0u64..a_42.len() {
-let pass: bool = a_42[i_41];
+let a_40 = [false, true];
+for i_39 in 0u64..a_40.len() {
+let pass: bool = a_40[i_39];
 let first: u64 = work.len();
-let i_3: u64 = cutters.len();
-while (i_3 > 0u64) {
-i_3 -= 1u64;
-if (cutters[i_3].1 == pass) {
-let c_4: sculptis.math.V3 = cutters[i_3].2;
-let r_4: f64 = cutters[i_3].3;
+let i_4: u64 = cutters.len();
+while (i_4 > 0u64) {
+i_4 -= 1u64;
+if (cutters[i_4].1 == pass) {
+let c_4: (sculptis.math.V3, sculptis.math.V3) = cutters[i_4].2;
+let r_4: f64 = cutters[i_4].3;
 let k_6: u64 = first;
 while (k_6 < work.len()) && ({
-let r_43: bool = false;
-let at_45: u64 = k_6;
-for i_44 in 0u64..work[at_45].len() {
+let r_41: bool = false;
+let at_43: u64 = k_6;
+for i_42 in 0u64..work[at_43].len() {
 if {
-let j_2: u64 = work[at_45][i_44];
-sculptis.ops.near(c_4, cutters[j_2].2, ((r_4 + cutters[j_2].3) + pad))
-} { r_43 = true
+let j_2: u64 = work[at_43][i_42];
+sculptis.ops.lines_near(c_4, cutters[j_2].2, ((r_4 + cutters[j_2].3) + pad))
+} { r_41 = true
 break }
 }
-r_43
+r_41
 }) {
 k_6 = (k_6 + 1u64);
 };
 if (k_6 < work.len()) {
-work[k_6].push(i_3);
+work[k_6].push(i_4);
 } else {
-work.push([i_3]);
+work.push([i_4]);
 }
 }
 }
 }
 };
-while move sculptis.rt.vec_pop(mut work) is .Some(b_5) {
-let op: sculptis.csg.Op = if cutters[b_5[0u64]].1 {
+while move sculptis.rt.vec_pop(mut work) is .Some(b_6) {
+let op: sculptis.csg.Op = if cutters[b_6[0u64]].1 {
 sculptis.csg.Op.Union
 } else {
 sculptis.csg.Op.Subtract
 };
 if quick {
 let rest: Vec<u64> = Vec.new<u64>();
-for i_46 in 0u64..(b_5.len() + 8u64 - 1) / 8u64 {
-let some: [u64] = b_5[i_46 * 8u64..sculptis.rt.min(i_46 * 8u64 + 8u64, b_5.len())];
+for i_44 in 0u64..(b_6.len() + 8u64 - 1) / 8u64 {
+let some: [u64] = b_6[i_44 * 8u64..sculptis.rt.min(i_44 * 8u64 + 8u64, b_6.len())];
 let c_5: sculptis.mesh.Mesh = sculptis.mesh.Mesh.new();
 let tools: Vec<view sculptis.mesh.Mesh> = Vec.new<view sculptis.mesh.Mesh>();
-for i_47 in 0u64..some.len() {
-let j_3: u64 = some[i_47];
+for i_45 in 0u64..some.len() {
+let j_3: u64 = some[i_45];
 sculptis.mesh.Mesh.append(mut c_5, cutters[j_3].0);
 {
-let p_48: view sculptis.mesh.Mesh = cutters[j_3].0;
-tools.push(p_48)
+let p_46: view sculptis.mesh.Mesh = cutters[j_3].0;
+tools.push(p_46)
 };
 };
-if (sculptis.csg.boolean_near(mut out_2, c_5, tools[..], op, true)).is_err() {
-for i_50 in 0u64..some.len() {
-let j_4: u64 = some[i_50];
+if (sculptis.csg.boolean_near(mut out_2, c_5, tools[..], op, true, true)).is_err() {
+for i_48 in 0u64..some.len() {
+let j_4: u64 = some[i_48];
 let t: view sculptis.mesh.Mesh = cutters[j_4].0;
-if (match sculptis.csg.boolean_near(mut out_2, t, [t], op, true) {
+if (match sculptis.csg.boolean_near(mut out_2, t, [t], op, true, true) {
 .Err(true) => true
 _ => false
 }) {
@@ -895,18 +919,18 @@ rest.push(j_4);
 };
 };
 {
-let _ = std.mem.replace(mut b_5, move rest);
+let _ = std.mem.replace(mut b_6, move rest);
 };
-if (b_5.is_empty() || (tries == 0i32)) {
+if (b_6.is_empty() || (tries == 0i32)) {
 continue;
 }
 };
 let c_6: sculptis.mesh.Mesh = sculptis.mesh.Mesh.new();
-for i_51 in 0u64..b_5.len() {
-let j_5: u64 = b_5[i_51];
+for i_49 in 0u64..b_6.len() {
+let j_5: u64 = b_6[i_49];
 sculptis.mesh.Mesh.append(mut c_6, cutters[j_5].0);
 };
-let next: sculptis.mesh.Mesh = if (r0).is_some() && ((b_5.len() > 1u64) || (tries == 0i32)) {
+let next: sculptis.mesh.Mesh = if (r0).is_some() && ((b_6.len() > 1u64) || (tries == 0i32)) {
 sculptis.csg.boolean_once(out_2, c_6, op)
 } else {
 sculptis.csg.boolean(out_2, c_6, op)
@@ -917,13 +941,19 @@ let _ = std.mem.replace(mut out_2, move next);
 };
 continue;
 };
-if (b_5.len() == 1u64) {
+if (b_6.len() == 1u64) {
 tries = (sculptis.rt.max(tries, 1i32) - 1i32);
 };
-if (b_5.len() > 1u64) {
-let h: u64 = (b_5.len() / 2u64);
-work.push(b_5[h..].to_vec());
-work.push(b_5[..h].to_vec());
+if (b_6.len() > 1u64) {
+let x_2: Vec<u64> = Vec.new<u64>();
+let y_2: Vec<u64> = Vec.new<u64>();
+for i_52 in 0u64..b_6.len() {
+let i_5: u64 = i_52;
+let j_6: u64 = b_6[i_52];
+if (i_5 < (b_6.len() / 2u64)) { x_2.push(j_6) } else { y_2.push(j_6) };
+};
+work.push(move y_2);
+work.push(move x_2);
 };
 };
 if quick {
@@ -936,6 +966,48 @@ quick = false;
 out_2 = sculptis.mesh.Mesh.dup(m);
 };
 out_2
+}
+
+@overflow(wrap)
+pub fn lines_near(p_1: (sculptis.math.V3, sculptis.math.V3), p_2: (sculptis.math.V3, sculptis.math.V3), s: f64) -> bool {
+let a: sculptis.math.V3 = p_1.0;
+let b: sculptis.math.V3 = p_1.1;
+let p: sculptis.math.V3 = p_2.0;
+let q: sculptis.math.V3 = p_2.1;
+let u: sculptis.math.V3 = sculptis.math.V3.sub(b, a);
+let v: sculptis.math.V3 = sculptis.math.V3.sub(q, p);
+let w: sculptis.math.V3 = sculptis.math.V3.sub(a, p);
+let uu: f64 = sculptis.math.V3.len2(u);
+let vv: f64 = sculptis.math.V3.len2(v);
+let uv: f64 = sculptis.math.V3.dot(u, v);
+let i: f64 = {
+let x: f64 = ((uv * sculptis.math.V3.dot(w, v)) - (vv * sculptis.math.V3.dot(w, u)));
+let y: f64 = ((uu * vv) - (uv * uv));
+if (y > 0.0f64) {
+sculptis.math.clamp((x / y), 0.0f64, 1.0f64)
+} else {
+0.0f64
+}
+};
+let j: f64 = {
+let x: f64 = sculptis.math.V3.dot(sculptis.math.V3.add(w, sculptis.math.V3.mul(u, i)), v);
+let y: f64 = vv;
+if (y > 0.0f64) {
+sculptis.math.clamp((x / y), 0.0f64, 1.0f64)
+} else {
+0.0f64
+}
+};
+let i_2: f64 = {
+let x: f64 = sculptis.math.V3.dot(sculptis.math.V3.sub(sculptis.math.V3.mul(v, j), w), u);
+let y: f64 = uu;
+if (y > 0.0f64) {
+sculptis.math.clamp((x / y), 0.0f64, 1.0f64)
+} else {
+0.0f64
+}
+};
+(sculptis.math.V3.len(sculptis.math.V3.sub(sculptis.math.V3.add(w, sculptis.math.V3.mul(u, i_2)), sculptis.math.V3.mul(v, j))) < s)
 }
 
 @overflow(wrap)
@@ -1113,7 +1185,7 @@ false
 }
 
 @overflow(wrap)
-pub fn round_outline(p: Vec<(f64, f64)>, w: f64, segs: u64) -> Option<(Vec<(f64, f64)>, Vec<u64>)> {
+pub fn round_outline(p: Vec<(f64, f64)>, w: f64, segs: u64, r: f64) -> Option<(Vec<(f64, f64)>, Vec<u64>)> {
 let out: Vec<(f64, f64)> = Vec.new<(f64, f64)>();
 let own: Vec<u64> = Vec.new<u64>();
 let i: u64 = 0u64;
@@ -1125,12 +1197,21 @@ let u2: (f64, f64) = t_1.2;
 let l1: f64 = t_1.3;
 let l2: f64 = t_1.4;
 let dot: f64 = ((u1.0 * u2.0) + (u1.1 * u2.1));
-if (dot < (-0.9396926f64)) {
+if ((dot < if (r < 0.0f64) {
+(-0.9396926f64)
+} else {
+((-1.0f64) + 1e-12f64)
+})) {
 out.push(b);
 own.push(i);
 } else {
-let d: f64 = sculptis.math.fmin(w, (sculptis.math.fmin(l1, l2) * 0.5f64));
 let half: f64 = (sculptis.elementary.arc_of_acos(dot) * 0.5f64);
+let side: f64 = sculptis.math.fmin(l1, l2);
+let d: f64 = if (r < 0.0f64) {
+sculptis.math.fmin(w, (side * 0.5f64))
+} else {
+sculptis.math.fmin((w + (r / sculptis.elementary.trig_of_tan(half))), (side * 0.48f64))
+};
 let dc: f64 = ((d / sculptis.elementary.trig_of_cos(half)) / ((2.0f64 + (2.0f64 * dot))).sqrt());
 let ctr: (f64, f64) = ((b.0 + ((u1.0 + u2.0) * dc)), (b.1 + ((u1.1 + u2.1) * dc)));
 let rr: f64 = (d * sculptis.elementary.trig_of_tan(half));
@@ -1784,7 +1865,7 @@ if (den > 0.15f64) {
 (sculptis.math.V3.norm(q_2), 1.0f64)
 }
 } else {
-let k_2: sculptis.math.V3 = sculptis.math.V3.norm(sculptis.math.V3.cross(n1, n2));
+let k_2: sculptis.math.V3 = sculptis.math.V3.norm_in(sculptis.math.V3.cross(n1, n2));
 (if (sculptis.math.V3.dot(k_2, q_2) < 0.0f64) {
 sculptis.math.V3.neg(k_2)
 } else {
@@ -2200,8 +2281,8 @@ let w: f64 = sculptis.math.V3.dot(n, m.verts[(f[0u64]).to_u64()]);
 let a: (i64, i64, i64) = sculptis.mesh.PGrid.key(grid, sculptis.math.V3.sub(n, sculptis.math.V3.splat(5e-5f64)));
 let b: (i64, i64, i64) = sculptis.mesh.PGrid.key(grid, sculptis.math.V3.add(n, sculptis.math.V3.splat(5e-5f64)));
 let dup: bool = false;
-for i_2 in 0u64..8u64 {
-let i: u64 = i_2;
+let i: u64 = 0u64;
+while (i < 8u64) {
 let at: u32 = sculptis.mesh.PGrid.first(grid, ({
 let bit: u64 = 1u64;
 let p: i64 = a.0;
@@ -2231,15 +2312,16 @@ q
 }
 }));
 while (at != std.u32.MAX) && (!dup) {
-let t_3 = sculptis.mesh.PGrid.next(grid, at);
-let id: u32 = t_3.0;
-let more: u32 = t_3.1;
+let t_2 = sculptis.mesh.PGrid.next(grid, at);
+let id: u32 = t_2.0;
+let more: u32 = t_2.1;
 at = more;
-let t_4 = planes[(id).to_u64()];
-let pn: sculptis.math.V3 = t_4.0;
-let pw: f64 = t_4.1;
+let t_3 = planes[(id).to_u64()];
+let pn: sculptis.math.V3 = t_3.0;
+let pw: f64 = t_3.1;
 dup = ((sculptis.math.V3.dot(pn, n) > (1.0f64 - 1e-9f64)) && (((pw - w)).abs() < 1e-7f64));
-}
+};
+i = (i + 1u64);
 };
 if (!dup) {
 sculptis.mesh.PGrid.insert(mut grid, n, sculptis.rt.u32_of((planes.len()).to_i64()));
@@ -2266,14 +2348,14 @@ c = sculptis.math.V3.mul(c, (1.0f64 / (sculptis.rt.max(v.len(), 1u64)).to_f64())
 let r: f64 = 0.0f64;
 for i_2 in 0u64..v.len() {
 let p_2: sculptis.math.V3 = v[i_2];
-r = sculptis.math.fmax(r, sculptis.math.V3.to(p_2, c));
+r = sculptis.rt.max(r, sculptis.math.V3.to(p_2, c));
 };
 sculptis.ops.Side { v: v, c: c, r: r }
 }
 
 @overflow(wrap)
 pub fn sides(m: sculptis.mesh.Mesh) -> Vec<sculptis.ops.Side> {
-let out: Vec<sculptis.ops.Side> = sculptis.math.room<sculptis.ops.Side>(m.faces.len());
+let out: Vec<sculptis.ops.Side> = Vec.with_capacity<sculptis.ops.Side>(m.faces.len());
 for i_1 in 0u64..m.faces.len() {
 let f: view Vec<u32> = m.faces[i_1];
 let v: Vec<sculptis.math.V3> = sculptis.math.room<sculptis.math.V3>(f.len());
@@ -2467,21 +2549,111 @@ tol
 if (sculptis.ops.turned(m, inner_2, tol) > 0.0f64) {
 return Option<sculptis.mesh.Mesh>.None;
 };
+let below: f64 = 1e300f64;
 if open_top {
 let i: u64 = 0u64;
 while (i < m.verts.len()) {
-if (((m.verts[i].z - hi.z)).abs() < tol) && (inner_2.verts[i].z < (hi.z + (0.5f64 * t))) {
-inner_2.verts[i].z = ((hi.z + t) + (0.1f64 * sculptis.math.V3.to(hi, lo)));
+let z: f64 = m.verts[i].z;
+if ((hi.z - z) < (0.045f64 * sculptis.math.V3.to(hi, lo))) {
+below = sculptis.math.fmin(below, (z - tol));
 };
-i += 1u64;
+if (((z - hi.z)).abs() < tol) && (inner_2.verts[i].z < (hi.z + (0.5f64 * t))) {
+inner_2.verts[i].z = ((hi.z + t) + (0.1f64 * sculptis.math.V3.to(hi, lo)));
+below = (-1e300f64);
+};
+i = (i + 1u64);
 }
 };
 let t_2 = sculptis.mesh.Mesh.bbox(inner_2);
 let ilo: sculptis.math.V3 = t_2.0;
 let ihi: sculptis.math.V3 = t_2.1;
 sculptis.mesh.weld(mut inner_2, (1e-6f64 * sculptis.math.fmax(1.0f64, sculptis.math.V3.to(ihi, ilo))));
+if sculptis.csg.pierced(inner_2) {
+let clean: sculptis.mesh.Mesh = sculptis.csg.untangle(inner_2);
+{
+let _ = std.mem.replace(mut inner_2, move clean);
+};
+};
 let out_2: sculptis.mesh.Mesh = sculptis.csg.boolean(m, inner_2, sculptis.csg.Op.Subtract);
+let thin: bool = sculptis.ops.no_wall(m, inner_2, out_2, below, (1e-6f64 * sculptis.math.V3.to(hi, lo)));
+if thin {
+return Option<sculptis.mesh.Mesh>.None;
+};
 Option<sculptis.mesh.Mesh>.Some(move out_2)
+}
+
+@overflow(wrap)
+pub fn no_wall(m: sculptis.mesh.Mesh, inner: sculptis.mesh.Mesh, out: sculptis.mesh.Mesh, below: f64, eps: f64) -> bool {
+let cap: u64 = 64u64;
+while ((cap / 2u64) < ((m.verts.len() + inner.verts.len()) + out.verts.len())) {
+cap = (cap * 2u64);
+};
+let set: Vec<u64> = sculptis.math.filled(cap, 0u64);
+let new: Vec<sculptis.math.V3> = Vec.new<sculptis.math.V3>();
+let touching: u64 = sculptis.ops.visit(mut set, m, 1u64, (-1e300f64), mut new);
+let _ = sculptis.ops.visit(mut set, inner, 2u64, (-1e300f64), mut new);
+let twice: u64 = sculptis.ops.visit(mut set, out, 3u64, below, mut new);
+sculptis.ops.only_on(mut new, m, eps);
+sculptis.ops.only_on(mut new, inner, eps);
+let crossed: bool = (!new.is_empty());
+(crossed || (twice > touching))
+}
+
+@overflow(wrap)
+pub fn only_on(mut ps: Vec<sculptis.math.V3>, m: sculptis.mesh.Mesh, eps: f64) {
+if ps.is_empty() {
+return;
+};
+let ts: Vec<(sculptis.math.V3, sculptis.math.V3, sculptis.math.V3)> = sculptis.csg.tri_list(m);
+let n: u64 = 0u64;
+let i: u64 = 0u64;
+while (i < ps.len()) {
+let p: sculptis.math.V3 = ps[i];
+i = (i + 1u64);
+for i_1 in 0u64..ts.len() {
+let t: (sculptis.math.V3, sculptis.math.V3, sculptis.math.V3) = ts[i_1];
+if (sculptis.lang.point_tri_dist(p, t.0, t.1, t.2) < eps) {
+ps[n] = p;
+n = (n + 1u64);
+break;
+}
+}
+};
+ps.truncate(n);
+}
+
+@overflow(wrap)
+pub fn visit(mut set: Vec<u64>, m: sculptis.mesh.Mesh, who: u64, below: f64, mut new: Vec<sculptis.math.V3>) -> u64 {
+let twice: u64 = 0u64;
+for i_1 in 0u64..m.verts.len() {
+let p: sculptis.math.V3 = m.verts[i_1];
+let h: u64 = 0u64;
+{
+let a_3 = [p.x, p.y, p.z];
+for i_2 in 0u64..a_3.len() {
+let c: f64 = a_3[i_2];
+h = (h ^ (c + 0.0f64).to_bits()).wrapping_mul(11400714819323198485u64);
+h ^= (h >> 32u64);
+}
+};
+h = ((h & (~3u64)) | who);
+let i: u64 = (h >> 8u64);
+let old: u64 = 0u64;
+loop {
+i = (i % set.len());
+old = set[i];
+if ((old == 0u64) || ((old ^ h) < 4u64)) {
+break;
+};
+i = (i + 1u64);
+};
+set[i] = h;
+if (old == 0u64) && (p.z < below) {
+new.push(p);
+};
+twice = (twice + (if (old == h) { 1u64 } else { 0u64 }));
+};
+twice
 }
 
 @overflow(wrap)
@@ -2506,74 +2678,43 @@ sculptis.elementary.trig_of_cos(sculptis.math.deg(crease))
 } else {
 (-2.0f64)
 };
-let list: Vec<(u32, u32, u64)> = Vec.new<(u32, u32, u64)>();
-let fi: u64 = 0u64;
-while (fi < m.faces.len()) {
-let f: view Vec<u32> = m.faces[fi];
-let k: u64 = f.len();
-let i: u64 = 0u64;
-while (i < k) {
-let a: u32 = f[i];
-let b: u32 = f[((i + 1u64) % k)];
-list.push(if (a < b) {
-(a, b, fi)
-} else {
-(b, a, fi)
-});
-i = (i + 1u64);
-};
-fi = (fi + 1u64);
-};
-{
-let ks: Vec<u64> = sculptis.math.room<u64>(list.len());
-for i_1 in 0u64..list.len() {
-let x: (u32, u32, u64) = list[i_1];
-ks.push(sculptis.math.pkey(x.0, x.1));
-};
-let ord: Vec<u64> = sculptis.math.sort_order(ks);
-let s: Vec<(u32, u32, u64)> = sculptis.math.room<(u32, u32, u64)>(list.len());
-for i_2 in 0u64..ord.len() {
-let i_2: u64 = ord[i_2];
-s.push(list[i_2]);
-};
-list = s;
-};
+let list: Vec<(u32, u32, u64)> = sculptis.ops.face_sides(m);
 let ekeys: Vec<(u32, u32)> = Vec.new<(u32, u32)>();
 let efaces: Vec<(u64, u64)> = Vec.new<(u64, u64)>();
-let i_3: u64 = 0u64;
-while (i_3 < list.len()) {
-let a_2: u32 = list[i_3].0;
-let b_2: u32 = list[i_3].1;
-let f0: u64 = list[i_3].2;
-if ((i_3 + 1u64) < list.len()) && (list[(i_3 + 1u64)].0 == a_2) && (list[(i_3 + 1u64)].1 == b_2) {
-ekeys.push((a_2, b_2));
-efaces.push((f0, list[(i_3 + 1u64)].2));
-i_3 += 2u64;
+let i: u64 = 0u64;
+while (i < list.len()) {
+let a: u32 = list[i].0;
+let b: u32 = list[i].1;
+let f0: u64 = list[i].2;
+if ((i + 1u64) < list.len()) && (list[(i + 1u64)].0 == a) && (list[(i + 1u64)].1 == b) {
+ekeys.push((a, b));
+efaces.push((f0, list[(i + 1u64)].2));
+i += 2u64;
 } else {
-ekeys.push((a_2, b_2));
+ekeys.push((a, b));
 efaces.push((f0, std.u64.MAX));
-i_3 = (i_3 + 1u64);
+i = (i + 1u64);
 }
 };
 let fpts: Vec<sculptis.math.V3> = sculptis.math.room<sculptis.math.V3>(m.faces.len());
-for i_3 in 0u64..m.faces.len() {
-let f_2: view Vec<u32> = m.faces[i_3];
+for i_1 in 0u64..m.faces.len() {
+let f: view Vec<u32> = m.faces[i_1];
 let c: sculptis.math.V3 = sculptis.math.V3.zero();
-for i_4 in 0u64..f_2.len() {
-let i_4: u32 = f_2[i_4];
-c = sculptis.math.V3.add(c, m.verts[(i_4).to_u64()]);
+for i_2 in 0u64..f.len() {
+let i_2: u32 = f[i_2];
+c = sculptis.math.V3.add(c, m.verts[(i_2).to_u64()]);
 };
-fpts.push(sculptis.math.V3.mul(c, (1.0f64 / (f_2.len()).to_f64())));
+fpts.push(sculptis.math.V3.mul(c, (1.0f64 / (f.len()).to_f64())));
 };
 let epts: Vec<sculptis.math.V3> = sculptis.math.room<sculptis.math.V3>(ekeys.len());
 let e: u64 = 0u64;
 while (e < ekeys.len()) {
-let a_3: u32 = ekeys[e].0;
-let b_3: u32 = ekeys[e].1;
+let a_2: u32 = ekeys[e].0;
+let b_2: u32 = ekeys[e].1;
 let f0_2: u64 = efaces[e].0;
 let f1: u64 = efaces[e].1;
-let pa: sculptis.math.V3 = m.verts[(a_3).to_u64()];
-let pb: sculptis.math.V3 = m.verts[(b_3).to_u64()];
+let pa: sculptis.math.V3 = m.verts[(a_2).to_u64()];
+let pb: sculptis.math.V3 = m.verts[(b_2).to_u64()];
 if ((f1 == std.u64.MAX) || ((crease > 0.0f64) && (sculptis.math.V3.dot(sculptis.mesh.Mesh.face_normal(m, m.faces[f0_2]), sculptis.mesh.Mesh.face_normal(m, m.faces[f1])) < ct))) {
 efaces[e].1 = std.u64.MAX;
 epts.push(sculptis.math.V3.mul(sculptis.math.V3.add(pa, pb), 0.5f64));
@@ -2584,17 +2725,17 @@ e = (e + 1u64);
 };
 let fsum: Vec<sculptis.math.V3> = sculptis.math.filled(nv, sculptis.math.V3.zero());
 let fcount: Vec<u64> = sculptis.math.filled(nv, 0u64);
-let fi_2: u64 = 0u64;
-while (fi_2 < m.faces.len()) {
+let fi: u64 = 0u64;
+while (fi < m.faces.len()) {
 {
-let at_6: u64 = fi_2;
-for i_5 in 0u64..m.faces[at_6].len() {
-let i_5: u32 = m.faces[at_6][i_5];
-fsum[(i_5).to_u64()] = sculptis.math.V3.add(fsum[(i_5).to_u64()], fpts[fi_2]);
-fcount[(i_5).to_u64()] = (fcount[(i_5).to_u64()] + 1u64);
+let at_4: u64 = fi;
+for i_3 in 0u64..m.faces[at_4].len() {
+let i_3: u32 = m.faces[at_4][i_3];
+fsum[(i_3).to_u64()] = sculptis.math.V3.add(fsum[(i_3).to_u64()], fpts[fi]);
+fcount[(i_3).to_u64()] = (fcount[(i_3).to_u64()] + 1u64);
 }
 };
-fi_2 = (fi_2 + 1u64);
+fi = (fi + 1u64);
 };
 let esum: Vec<sculptis.math.V3> = sculptis.math.filled(nv, sculptis.math.V3.zero());
 let ecount: Vec<u64> = sculptis.math.filled(nv, 0u64);
@@ -2602,18 +2743,18 @@ let bsum: Vec<sculptis.math.V3> = sculptis.math.filled(nv, sculptis.math.V3.zero
 let boundary: Vec<u64> = sculptis.math.filled(nv, 0u64);
 let e_2: u64 = 0u64;
 while (e_2 < ekeys.len()) {
-let a_4: u32 = ekeys[e_2].0;
-let b_4: u32 = ekeys[e_2].1;
-let mid: sculptis.math.V3 = sculptis.math.V3.mul(sculptis.math.V3.add(m.verts[(a_4).to_u64()], m.verts[(b_4).to_u64()]), 0.5f64);
-esum[(a_4).to_u64()] = sculptis.math.V3.add(esum[(a_4).to_u64()], mid);
-esum[(b_4).to_u64()] = sculptis.math.V3.add(esum[(b_4).to_u64()], mid);
-ecount[(a_4).to_u64()] = (ecount[(a_4).to_u64()] + 1u64);
-ecount[(b_4).to_u64()] = (ecount[(b_4).to_u64()] + 1u64);
+let a_3: u32 = ekeys[e_2].0;
+let b_3: u32 = ekeys[e_2].1;
+let mid: sculptis.math.V3 = sculptis.math.V3.mul(sculptis.math.V3.add(m.verts[(a_3).to_u64()], m.verts[(b_3).to_u64()]), 0.5f64);
+esum[(a_3).to_u64()] = sculptis.math.V3.add(esum[(a_3).to_u64()], mid);
+esum[(b_3).to_u64()] = sculptis.math.V3.add(esum[(b_3).to_u64()], mid);
+ecount[(a_3).to_u64()] = (ecount[(a_3).to_u64()] + 1u64);
+ecount[(b_3).to_u64()] = (ecount[(b_3).to_u64()] + 1u64);
 if (efaces[e_2].1 == std.u64.MAX) {
 {
-let a_8 = [a_4, b_4];
-for i_7 in 0u64..a_8.len() {
-let v: u32 = a_8[i_7];
+let a_6 = [a_3, b_3];
+for i_5 in 0u64..a_6.len() {
+let v: u32 = a_6[i_5];
 boundary[(v).to_u64()] = (boundary[(v).to_u64()] + 1u64);
 bsum[(v).to_u64()] = sculptis.math.V3.add(bsum[(v).to_u64()], mid);
 }
@@ -2629,51 +2770,51 @@ m.smooth
 180.0f64
 };
 out.pivot = sculptis.rt.copy_of(m.pivot);
-let i_6: u64 = 0u64;
-while (i_6 < nv) {
-let p: sculptis.math.V3 = m.verts[i_6];
-let n: f64 = (fcount[i_6]).to_f64();
-let k_2: u64 = boundary[i_6];
-let bs: sculptis.math.V3 = bsum[i_6];
-if (((fcount[i_6] == 0u64) || (k_2 > 2u64)) || ((k_2 > 0u64) && (crease <= 0.0f64))) {
+let i_4: u64 = 0u64;
+while (i_4 < nv) {
+let p: sculptis.math.V3 = m.verts[i_4];
+let n: f64 = (fcount[i_4]).to_f64();
+let k: u64 = boundary[i_4];
+let bs: sculptis.math.V3 = bsum[i_4];
+if (((fcount[i_4] == 0u64) || (k > 2u64)) || ((k > 0u64) && (crease <= 0.0f64))) {
 let _ = sculptis.mesh.Mesh.add_vert(mut out, p);
-} else if (k_2 == 2u64) {
+} else if (k == 2u64) {
 let _ = sculptis.mesh.Mesh.add_vert(mut out, sculptis.math.V3.add(sculptis.math.V3.mul(bs, 0.25f64), sculptis.math.V3.mul(p, 0.5f64)));
-} else if (k_2 == 1u64) {
+} else if (k == 1u64) {
 let _ = sculptis.mesh.Mesh.add_vert(mut out, sculptis.math.V3.mul(sculptis.math.V3.add(bs, p), 0.5f64));
 } else {
-let fa: sculptis.math.V3 = sculptis.math.V3.mul(fsum[i_6], (1.0f64 / n));
-let r: sculptis.math.V3 = sculptis.math.V3.mul(esum[i_6], (1.0f64 / (ecount[i_6]).to_f64()));
+let fa: sculptis.math.V3 = sculptis.math.V3.mul(fsum[i_4], (1.0f64 / n));
+let r: sculptis.math.V3 = sculptis.math.V3.mul(esum[i_4], (1.0f64 / (ecount[i_4]).to_f64()));
 let _ = sculptis.mesh.Mesh.add_vert(mut out, sculptis.math.V3.mul(sculptis.math.V3.add(sculptis.math.V3.add(fa, sculptis.math.V3.mul(r, 2.0f64)), sculptis.math.V3.mul(p, (n - 3.0f64))), (1.0f64 / n)));
 };
-i_6 = (i_6 + 1u64);
+i_4 = (i_4 + 1u64);
 };
 let fbase: u32 = sculptis.rt.u32_of((out.verts.len()).to_i64());
-for i_10 in 0u64..fpts.len() {
-let p_2: sculptis.math.V3 = fpts[i_10];
+for i_8 in 0u64..fpts.len() {
+let p_2: sculptis.math.V3 = fpts[i_8];
 let _ = sculptis.mesh.Mesh.add_vert(mut out, p_2);
 };
 let ebase: u32 = sculptis.rt.u32_of((out.verts.len()).to_i64());
-for i_11 in 0u64..epts.len() {
-let p_3: sculptis.math.V3 = epts[i_11];
+for i_9 in 0u64..epts.len() {
+let p_3: sculptis.math.V3 = epts[i_9];
 let _ = sculptis.mesh.Mesh.add_vert(mut out, p_3);
 };
-let fi_3: u64 = 0u64;
-while (fi_3 < m.faces.len()) {
-let f_3: view Vec<u32> = m.faces[fi_3];
-let k_3: u64 = f_3.len();
-let i_7: u64 = 0u64;
-while (i_7 < k_3) {
-let prev: u32 = f_3[(((i_7 + k_3) - 1u64) % k_3)];
-let cur: u32 = f_3[i_7];
-let next: u32 = f_3[((i_7 + 1u64) % k_3)];
+let fi_2: u64 = 0u64;
+while (fi_2 < m.faces.len()) {
+let f_2: view Vec<u32> = m.faces[fi_2];
+let k_2: u64 = f_2.len();
+let i_5: u64 = 0u64;
+while (i_5 < k_2) {
+let prev: u32 = f_2[(((i_5 + k_2) - 1u64) % k_2)];
+let cur: u32 = f_2[i_5];
+let next: u32 = f_2[((i_5 + 1u64) % k_2)];
 let e_prev: u32 = (ebase + {
-let a_5: u32 = prev;
-let b_5: u32 = cur;
-let key: (u32, u32) = if (a_5 < b_5) {
-(a_5, b_5)
+let a_4: u32 = prev;
+let b_4: u32 = cur;
+let key: (u32, u32) = if (a_4 < b_4) {
+(a_4, b_4)
 } else {
-(b_5, a_5)
+(b_4, a_4)
 };
 let lo: u64 = 0u64;
 let hi: u64 = ekeys.len();
@@ -2688,12 +2829,12 @@ hi = mid_2;
 sculptis.rt.u32_of((lo).to_i64())
 });
 let e_next: u32 = (ebase + {
-let a_5: u32 = cur;
-let b_5: u32 = next;
-let key: (u32, u32) = if (a_5 < b_5) {
-(a_5, b_5)
+let a_4: u32 = cur;
+let b_4: u32 = next;
+let key: (u32, u32) = if (a_4 < b_4) {
+(a_4, b_4)
 } else {
-(b_5, a_5)
+(b_4, a_4)
 };
 let lo: u64 = 0u64;
 let hi: u64 = ekeys.len();
@@ -2707,10 +2848,10 @@ hi = mid_2;
 };
 sculptis.rt.u32_of((lo).to_i64())
 });
-sculptis.mesh.Mesh.quad(mut out, cur, e_next, (fbase + sculptis.rt.u32_of((fi_3).to_i64())), e_prev);
-i_7 = (i_7 + 1u64);
+sculptis.mesh.Mesh.quad(mut out, cur, e_next, (fbase + sculptis.rt.u32_of((fi_2).to_i64())), e_prev);
+i_5 = (i_5 + 1u64);
 };
-fi_3 = (fi_3 + 1u64);
+fi_2 = (fi_2 + 1u64);
 };
 out
 }
@@ -2738,19 +2879,6 @@ sculptis.math.V3.add(sculptis.math.V3.add(a, sculptis.math.V3.mul(sculptis.math.
 }
 
 @overflow(wrap)
-pub fn add_tri(mut o: sculptis.mesh.Mesh, a: sculptis.math.V3, b: sculptis.math.V3, c: sculptis.math.V3) {
-let v: u32 = sculptis.rt.u32_of((o.verts.len()).to_i64());
-{
-let a_2 = [a, b, c];
-for i_1 in 0u64..a_2.len() {
-let p: sculptis.math.V3 = a_2[i_1];
-o.verts.push(p);
-}
-};
-sculptis.mesh.Mesh.tri(mut o, v, (v + 1u32), (v + 2u32));
-}
-
-@overflow(wrap)
 pub fn deform_grid(m: sculptis.mesh.Mesh, tv: Vec<sculptis.math.V3>, ts: Vec<[u32; 3]>, n: u64, tol: f64) -> sculptis.mesh.Mesh {
 let o: sculptis.mesh.Mesh = sculptis.mesh.Mesh.dup(m);
 o.verts = Vec.new<sculptis.math.V3>();
@@ -2760,16 +2888,50 @@ let t: [u32; 3] = ts[i_1];
 let a: sculptis.math.V3 = tv[(t[0u64]).to_u64()];
 let b: sculptis.math.V3 = tv[(t[1u64]).to_u64()];
 let c: sculptis.math.V3 = tv[(t[2u64]).to_u64()];
+let ids: Vec<u32> = sculptis.math.filled(((n + 1u64) * (n + 1u64)), std.u32.MAX);
 let i: u64 = 0u64;
 while (i < n) {
 let j: u64 = 0u64;
 while ((j + i) < n) {
-let p: sculptis.math.V3 = sculptis.ops.grid(a, b, c, n, i, j);
-let q: sculptis.math.V3 = sculptis.ops.grid(a, b, c, n, (i + 1u64), j);
-let r: sculptis.math.V3 = sculptis.ops.grid(a, b, c, n, i, (j + 1u64));
-sculptis.ops.add_tri(mut o, p, q, r);
-if (((j + i) + 1u64) < n) {
-sculptis.ops.add_tri(mut o, q, sculptis.ops.grid(a, b, c, n, (i + 1u64), (j + 1u64)), r);
+let p: u32 = {
+let i_2: u64 = i;
+let j_2: u64 = j;
+if (ids[((i_2 * (n + 1u64)) + j_2)] == std.u32.MAX) {
+ids[((i_2 * (n + 1u64)) + j_2)] = sculptis.mesh.Mesh.add_vert(mut o, sculptis.ops.grid(a, b, c, n, i_2, j_2));
+};
+ids[((i_2 * (n + 1u64)) + j_2)]
+};
+let q: u32 = {
+let i_2: u64 = (i + 1u64);
+let j_2: u64 = j;
+if (ids[((i_2 * (n + 1u64)) + j_2)] == std.u32.MAX) {
+ids[((i_2 * (n + 1u64)) + j_2)] = sculptis.mesh.Mesh.add_vert(mut o, sculptis.ops.grid(a, b, c, n, i_2, j_2));
+};
+ids[((i_2 * (n + 1u64)) + j_2)]
+};
+let r: u32 = {
+let i_2: u64 = i;
+let j_2: u64 = (j + 1u64);
+if (ids[((i_2 * (n + 1u64)) + j_2)] == std.u32.MAX) {
+ids[((i_2 * (n + 1u64)) + j_2)] = sculptis.mesh.Mesh.add_vert(mut o, sculptis.ops.grid(a, b, c, n, i_2, j_2));
+};
+ids[((i_2 * (n + 1u64)) + j_2)]
+};
+let s: u32 = if (((j + i) + 1u64) < n) {
+{
+let i_2: u64 = (i + 1u64);
+let j_2: u64 = (j + 1u64);
+if (ids[((i_2 * (n + 1u64)) + j_2)] == std.u32.MAX) {
+ids[((i_2 * (n + 1u64)) + j_2)] = sculptis.mesh.Mesh.add_vert(mut o, sculptis.ops.grid(a, b, c, n, i_2, j_2));
+};
+ids[((i_2 * (n + 1u64)) + j_2)]
+}
+} else {
+p
+};
+sculptis.mesh.Mesh.tri(mut o, p, q, r);
+if (s != p) {
+sculptis.mesh.Mesh.tri(mut o, q, s, r);
 };
 j = (j + 1u64);
 };
@@ -2778,6 +2940,23 @@ i += 1u64;
 };
 sculptis.mesh.weld(mut o, tol);
 o
+}
+
+@overflow(wrap)
+pub fn longest_edge(tv: Vec<sculptis.math.V3>, ts: Vec<[u32; 3]>) -> f64 {
+let most: f64 = 0.0f64;
+for i_1 in 0u64..ts.len() {
+let t: [u32; 3] = ts[i_1];
+let a: sculptis.math.V3 = tv[(t[2u64]).to_u64()];
+let i: u64 = 0u64;
+while (i < 3u64) {
+let b: sculptis.math.V3 = tv[(t[i]).to_u64()];
+most = sculptis.math.fmax(most, sculptis.math.V3.len2(sculptis.math.V3.sub(b, a)));
+a = b;
+i = (i + 1u64);
+}
+};
+(most).sqrt()
 }
 
 @overflow(wrap)
@@ -2805,21 +2984,14 @@ sculptis.rt.max(steps, 2u64)
 } else {
 (sculptis.math.clamp((((ang).abs() / 12.0f64)).ceil(), 8.0f64, 24.0f64)).to_u64()
 };
-let longest: f64 = 0.0f64;
-for i_3 in 0u64..ts.len() {
-let t: [u32; 3] = ts[i_3];
-let a: sculptis.math.V3 = tv[(t[0u64]).to_u64()];
-let b: sculptis.math.V3 = tv[(t[1u64]).to_u64()];
-let c: sculptis.math.V3 = tv[(t[2u64]).to_u64()];
-longest = sculptis.math.fmax(longest, sculptis.math.fmax(sculptis.math.V3.to(a, b), sculptis.math.fmax(sculptis.math.V3.to(b, c), sculptis.math.V3.to(c, a))));
-};
+let longest: f64 = sculptis.ops.longest_edge(tv, ts);
 let n: u64 = 1u64;
 while (n < 16u64) && (longest > (sculptis.math.fmax((len / (st).to_f64()), 1e-4f64) * 1.15f64)) && ((((ts.len() * n) * n) * 4u64) <= 40000u64) {
 n = (n * 2u64);
 longest = (longest * 0.5f64);
 };
 let o: sculptis.mesh.Mesh = sculptis.ops.deform_grid(m, tv, ts, n, (1e-9f64 * ((sculptis.math.V3.len(lo) + sculptis.math.V3.len(hi)) + 1.0f64)));
-let c_2: sculptis.math.V3 = sculptis.math.V3.lerp(lo, hi, 0.5f64);
+let c: sculptis.math.V3 = sculptis.math.V3.lerp(lo, hi, 0.5f64);
 let span: f64 = sculptis.math.fmax(len, 1e-6f64);
 let g: f64 = sculptis.math.deg(ang);
 let ia: u64 = ((ax_2 + 1u64) % 3u64);
@@ -2830,59 +3002,59 @@ let bx: u64 = if (ax_2 == 2u64) {
 2u64
 };
 sculptis.mesh.Mesh.hold(mut o);
-for i_4 in 0u64..o.verts.len() {
-let p: sculptis.math.V3 = o.verts[i_4];
-let r: sculptis.math.V3 = sculptis.math.V3.sub(p, c_2);
+for i_3 in 0u64..o.verts.len() {
+let p: sculptis.math.V3 = o.verts[i_3];
+let r: sculptis.math.V3 = sculptis.math.V3.sub(p, c);
 let u: f64 = ((sculptis.math.V3.axis(p, ax_2) - l0) / span);
-o.verts[i_4] = if (md == 0u64) {
+o.verts[i_3] = if (md == 0u64) {
 if ((g).abs() <= 1e-5f64) {
 p
 } else {
 let rad: f64 = (span / g);
 let th: f64 = (sculptis.math.V3.axis(r, ax_2) / rad);
 let q: f64 = (rad - sculptis.math.V3.axis(r, bx));
-sculptis.ops.put(sculptis.ops.put(p, ax_2, (sculptis.math.V3.axis(c_2, ax_2) + (q * sculptis.elementary.trig_of_sin(th)))), bx, ((sculptis.math.V3.axis(c_2, bx) + rad) - (q * sculptis.elementary.trig_of_cos(th))))
+sculptis.ops.put(sculptis.ops.put(p, ax_2, (sculptis.math.V3.axis(c, ax_2) + (q * sculptis.elementary.trig_of_sin(th)))), bx, ((sculptis.math.V3.axis(c, bx) + rad) - (q * sculptis.elementary.trig_of_cos(th))))
 }
 } else if (md < 3u64) {
-let t_5 = if (md == 1u64) {
+let t_4 = if (md == 1u64) {
 (sculptis.elementary.trig_of_sin((g * (u - 0.5f64))), sculptis.elementary.trig_of_cos((g * (u - 0.5f64))), 1.0f64)
 } else {
 (0.0f64, 1.0f64, sculptis.math.fmax((1.0f64 + (sculptis.math.clamp(k, (-0.95f64), 4.0f64) * u)), 0.05f64))
 };
-let s: f64 = t_5.0;
-let cs: f64 = t_5.1;
-let sc: f64 = t_5.2;
+let s: f64 = t_4.0;
+let cs: f64 = t_4.1;
+let sc: f64 = t_4.2;
 let x: f64 = sculptis.math.V3.axis(r, ia);
 let y: f64 = sculptis.math.V3.axis(r, ja);
-sculptis.ops.put(sculptis.ops.put(p, ia, (sculptis.math.V3.axis(c_2, ia) + (((x * cs) - (y * s)) * sc))), ja, (sculptis.math.V3.axis(c_2, ja) + (((x * s) + (y * cs)) * sc)))
+sculptis.ops.put(sculptis.ops.put(p, ia, (sculptis.math.V3.axis(c, ia) + (((x * cs) - (y * s)) * sc))), ja, (sculptis.math.V3.axis(c, ja) + (((x * s) + (y * cs)) * sc)))
 } else {
 sculptis.math.V3.lerp({
+let a: u64 = 0u64;
+sculptis.math.V3.lerp(sculptis.math.V3.lerp(c8[a], c8[(a + 1u64)], {
 let a_2: u64 = 0u64;
-sculptis.math.V3.lerp(sculptis.math.V3.lerp(c8[a_2], c8[(a_2 + 1u64)], {
-let a_3: u64 = 0u64;
-sculptis.math.clamp(((sculptis.math.V3.axis(r, a_3) / sculptis.math.fmax(sculptis.math.V3.axis(sz, a_3), 1e-6f64)) + 0.5f64), 0.0f64, 1.0f64)
-}), sculptis.math.V3.lerp(c8[(a_2 + 2u64)], c8[(a_2 + 3u64)], {
-let a_3: u64 = 0u64;
-sculptis.math.clamp(((sculptis.math.V3.axis(r, a_3) / sculptis.math.fmax(sculptis.math.V3.axis(sz, a_3), 1e-6f64)) + 0.5f64), 0.0f64, 1.0f64)
+sculptis.math.clamp(((sculptis.math.V3.axis(r, a_2) / sculptis.math.fmax(sculptis.math.V3.axis(sz, a_2), 1e-6f64)) + 0.5f64), 0.0f64, 1.0f64)
+}), sculptis.math.V3.lerp(c8[(a + 2u64)], c8[(a + 3u64)], {
+let a_2: u64 = 0u64;
+sculptis.math.clamp(((sculptis.math.V3.axis(r, a_2) / sculptis.math.fmax(sculptis.math.V3.axis(sz, a_2), 1e-6f64)) + 0.5f64), 0.0f64, 1.0f64)
 }), {
-let a_3: u64 = 1u64;
-sculptis.math.clamp(((sculptis.math.V3.axis(r, a_3) / sculptis.math.fmax(sculptis.math.V3.axis(sz, a_3), 1e-6f64)) + 0.5f64), 0.0f64, 1.0f64)
+let a_2: u64 = 1u64;
+sculptis.math.clamp(((sculptis.math.V3.axis(r, a_2) / sculptis.math.fmax(sculptis.math.V3.axis(sz, a_2), 1e-6f64)) + 0.5f64), 0.0f64, 1.0f64)
 })
 }, {
-let a_2: u64 = 4u64;
-sculptis.math.V3.lerp(sculptis.math.V3.lerp(c8[a_2], c8[(a_2 + 1u64)], {
-let a_3: u64 = 0u64;
-sculptis.math.clamp(((sculptis.math.V3.axis(r, a_3) / sculptis.math.fmax(sculptis.math.V3.axis(sz, a_3), 1e-6f64)) + 0.5f64), 0.0f64, 1.0f64)
-}), sculptis.math.V3.lerp(c8[(a_2 + 2u64)], c8[(a_2 + 3u64)], {
-let a_3: u64 = 0u64;
-sculptis.math.clamp(((sculptis.math.V3.axis(r, a_3) / sculptis.math.fmax(sculptis.math.V3.axis(sz, a_3), 1e-6f64)) + 0.5f64), 0.0f64, 1.0f64)
+let a: u64 = 4u64;
+sculptis.math.V3.lerp(sculptis.math.V3.lerp(c8[a], c8[(a + 1u64)], {
+let a_2: u64 = 0u64;
+sculptis.math.clamp(((sculptis.math.V3.axis(r, a_2) / sculptis.math.fmax(sculptis.math.V3.axis(sz, a_2), 1e-6f64)) + 0.5f64), 0.0f64, 1.0f64)
+}), sculptis.math.V3.lerp(c8[(a + 2u64)], c8[(a + 3u64)], {
+let a_2: u64 = 0u64;
+sculptis.math.clamp(((sculptis.math.V3.axis(r, a_2) / sculptis.math.fmax(sculptis.math.V3.axis(sz, a_2), 1e-6f64)) + 0.5f64), 0.0f64, 1.0f64)
 }), {
-let a_3: u64 = 1u64;
-sculptis.math.clamp(((sculptis.math.V3.axis(r, a_3) / sculptis.math.fmax(sculptis.math.V3.axis(sz, a_3), 1e-6f64)) + 0.5f64), 0.0f64, 1.0f64)
+let a_2: u64 = 1u64;
+sculptis.math.clamp(((sculptis.math.V3.axis(r, a_2) / sculptis.math.fmax(sculptis.math.V3.axis(sz, a_2), 1e-6f64)) + 0.5f64), 0.0f64, 1.0f64)
 })
 }, {
-let a_3: u64 = 2u64;
-sculptis.math.clamp(((sculptis.math.V3.axis(r, a_3) / sculptis.math.fmax(sculptis.math.V3.axis(sz, a_3), 1e-6f64)) + 0.5f64), 0.0f64, 1.0f64)
+let a_2: u64 = 2u64;
+sculptis.math.clamp(((sculptis.math.V3.axis(r, a_2) / sculptis.math.fmax(sculptis.math.V3.axis(sz, a_2), 1e-6f64)) + 0.5f64), 0.0f64, 1.0f64)
 })
 };
 };
@@ -3004,25 +3176,12 @@ let pp: sculptis.math.V3 = sculptis.math.V3.lerp(cln[idx], cln[(idx + 1u64)], fr
 let f0: (sculptis.math.V3, sculptis.math.V3) = frames[idx];
 let f1: (sculptis.math.V3, sculptis.math.V3) = frames[(idx + 1u64)];
 let nn: sculptis.math.V3 = sculptis.math.V3.norm_in(sculptis.math.V3.lerp(f0.0, f1.0, frac));
-let nb: sculptis.math.V3 = sculptis.math.V3.norm(sculptis.math.V3.lerp(f0.1, f1.1, frac));
+let nb: sculptis.math.V3 = sculptis.math.V3.norm_in(sculptis.math.V3.lerp(f0.1, f1.1, frac));
 o.verts[i_5] = sculptis.math.V3.add(sculptis.math.V3.add(pp, sculptis.math.V3.mul(nn, lx)), sculptis.math.V3.mul(nb, ly));
 };
 sculptis.mesh.Mesh.drape(mut o, Option<Vec<sculptis.rig.Bind>>.None);
 sculptis.mesh.Mesh.orient(mut o);
 Result<sculptis.mesh.Mesh, str>.Ok(move o)
-}
-
-@overflow(wrap)
-pub fn mirror(m: sculptis.mesh.Mesh, axis: u64) -> sculptis.mesh.Mesh {
-let s: sculptis.math.V3 = if (axis == 0u64) {
-sculptis.math.vf((-1.0f64), 1.0f64, 1.0f64)
-} else if (axis == 1u64) {
-sculptis.math.vf(1.0f64, (-1.0f64), 1.0f64)
-} else {
-sculptis.math.vf(1.0f64, 1.0f64, (-1.0f64))
-};
-let mm: sculptis.mesh.Mesh = sculptis.mesh.Mesh.transformed(m, sculptis.math.Mat.scale(s));
-sculptis.csg.boolean(m, mm, sculptis.csg.Op.Union)
 }
 
 @overflow(wrap)
@@ -3086,88 +3245,119 @@ pub fn section(m: sculptis.mesh.Mesh, z: f64) -> (f64, u64) {
 let t_1 = sculptis.mesh.Mesh.tri_mesh(m);
 let vs: Vec<sculptis.math.V3> = t_1.0;
 let ts: Vec<[u32; 3]> = t_1.1;
-let segs: Vec<(sculptis.math.V3, sculptis.math.V3)> = Vec.new<(sculptis.math.V3, sculptis.math.V3)>();
+let pts: Vec<sculptis.math.V3> = Vec.new<sculptis.math.V3>();
+let keys: Vec<u64> = Vec.new<u64>();
+let flat: Vec<u64> = Vec.new<u64>();
+let flat_seg: Vec<u64> = Vec.new<u64>();
 for i_2 in 0u64..ts.len() {
 let t: [u32; 3] = ts[i_2];
-let p: [sculptis.math.V3; 3] = [vs[(t[0u64]).to_u64()], vs[(t[1u64]).to_u64()], vs[(t[2u64]).to_u64()]];
-let pts: Vec<sculptis.math.V3> = Vec.new<sculptis.math.V3>();
+let ends: [(sculptis.math.V3, u32, u32); 2] = [(sculptis.math.V3.zero(), 0u32, 0u32); 2];
 let i: u64 = 0u64;
 while (i < 3u64) {
-let a: sculptis.math.V3 = p[i];
-let b: sculptis.math.V3 = p[((i + 1u64) % 3u64)];
-if ((a.z >= z) != (b.z >= z)) {
-let t_3 = if (a.z < z) {
+let a: u32 = t[i];
+let b: u32 = t[((i + 1u64) % 3u64)];
+let up: bool = (vs[(a).to_u64()].z < z);
+if (up != (vs[(b).to_u64()].z < z)) {
+let t_3 = if up {
 (a, b)
 } else {
 (b, a)
 };
-let lo: sculptis.math.V3 = t_3.0;
-let hi: sculptis.math.V3 = t_3.1;
-pts.push(if (hi.z <= z) {
-hi
+let low: u32 = t_3.0;
+let high: u32 = t_3.1;
+let lo: sculptis.math.V3 = vs[(low).to_u64()];
+let hi: sculptis.math.V3 = vs[(high).to_u64()];
+ends[if up {
+1u64
 } else {
-sculptis.math.V3.lerp(lo, hi, ((z - lo.z) / (hi.z - lo.z)))
-});
+0u64
+}] = if (hi.z == z) {
+(hi, high, high)
+} else {
+(sculptis.math.V3.lerp(lo, hi, ((z - lo.z) / (hi.z - lo.z))), low, high)
+};
 };
 i = (i + 1u64);
 };
-if (pts.len() == 2u64) && (sculptis.math.V3.to(pts[0u64], pts[1u64]) > 0.0f64) {
-let n: sculptis.math.V3 = sculptis.math.V3.cross(sculptis.math.V3.sub(p[1u64], p[0u64]), sculptis.math.V3.sub(p[2u64], p[0u64]));
-let d: sculptis.math.V3 = sculptis.math.V3.sub(pts[1u64], pts[0u64]);
-if (sculptis.math.V3.dot(sculptis.math.V3.cross(d, sculptis.math.vf(0.0f64, 0.0f64, 1.0f64)), n) >= 0.0f64) {
-segs.push((pts[0u64], pts[1u64]));
+let a_2: sculptis.math.V3 = ends[0].0;
+let u: u32 = ends[0].1;
+let v: u32 = ends[0].2;
+let b_2: sculptis.math.V3 = ends[1].0;
+let x: u32 = ends[1].1;
+let y: u32 = ends[1].2;
+if (u == x) && (v == y) {
+continue;
+};
+if (u == v) && (x == y) {
+flat.push(if (u < x) {
+sculptis.math.pkey(u, x)
 } else {
-segs.push((pts[1u64], pts[0u64]));
+sculptis.math.pkey(x, u)
+});
+flat_seg.push((pts.len() / 2u64));
+};
+pts.push(a_2);
+pts.push(b_2);
+keys.push(sculptis.math.pkey(u, v));
+keys.push(sculptis.math.pkey(x, y));
+};
+let n: u64 = (pts.len() / 2u64);
+let skip: Vec<bool> = sculptis.math.filled(n, false);
+let previous: Option<u64> = Option<u64>.None;
+{
+let a_5 = sculptis.math.sort_order(flat);
+for i_4 in 0u64..a_5.len() {
+let b_3: u64 = a_5[i_4];
+if previous is .Some(a_3) {
+if (flat[a_3] == flat[b_3]) {
+let j: u64 = flat_seg[a_3];
+let k: u64 = flat_seg[b_3];
+if (keys[(j * 2u64)] != keys[(k * 2u64)]) {
+skip[j] = true;
+skip[k] = true;
+}
 }
 };
+previous = Option<u64>.Some(b_3);
+}
+};
+let parent: Vec<u64> = sculptis.math.iota(n);
+let order: Vec<u64> = sculptis.math.sort_order(keys);
+let prev: Option<(u64, u64)> = Option<(u64, u64)>.None;
+for i_6 in 0u64..order.len() {
+let j_2: u64 = order[i_6];
+let k_2: u64 = (j_2 / 2u64);
+if skip[k_2] {
+continue;
+};
+let key: u64 = keys[j_2];
+if prev is .Some((last, p)) {
+if (key == last) {
+let a_4: u64 = sculptis.mesh.find(mut parent, p);
+let b_4: u64 = sculptis.mesh.find(mut parent, k_2);
+parent[a_4] = b_4;
+}
+};
+prev = Option<(u64, u64)>.Some((key, k_2));
 };
 let area: f64 = 0.0f64;
-for i_4 in 0u64..segs.len() {
-let a_2: sculptis.math.V3 = segs[i_4].0;
-let b_2: sculptis.math.V3 = segs[i_4].1;
-area += ((a_2.x * b_2.y) - (b_2.x * a_2.y));
-};
-let parent: Vec<u64> = Vec.new<u64>();
-let i_2: u64 = 0u64;
-while (i_2 < segs.len()) {
-parent.push(i_2);
-i_2 = (i_2 + 1u64);
-};
-let i_3: u64 = 0u64;
-while (i_3 < segs.len()) {
-let j: u64 = (i_3 + 1u64);
-while (j < segs.len()) {
-let a_3: (sculptis.math.V3, sculptis.math.V3) = segs[i_3];
-let b_3: (sculptis.math.V3, sculptis.math.V3) = segs[j];
-if ((((sculptis.math.V3.to(a_3.0, b_3.0) < 1e-7f64) || (sculptis.math.V3.to(a_3.0, b_3.1) < 1e-7f64)) || (sculptis.math.V3.to(a_3.1, b_3.0) < 1e-7f64)) || (sculptis.math.V3.to(a_3.1, b_3.1) < 1e-7f64)) {
-let ri: u64 = sculptis.ops.root(mut parent, i_3);
-let rj: u64 = sculptis.ops.root(mut parent, j);
-if (ri != rj) {
-parent[ri] = rj;
-}
-};
-j = (j + 1u64);
-};
-i_3 = (i_3 + 1u64);
-};
 let loops: u64 = 0u64;
-let i_4: u64 = 0u64;
-while (i_4 < segs.len()) {
-if (sculptis.ops.root(mut parent, i_4) == i_4) {
+let i_2: u64 = 0u64;
+while (i_2 < parent.len()) {
+let j_3: u64 = (i_2 * 2u64);
+if (!skip[i_2]) {
+let r: u64 = sculptis.mesh.find(mut parent, i_2);
+if (r == i_2) {
 loops = (loops + 1u64);
 };
-i_4 = (i_4 + 1u64);
+let p_2: sculptis.math.V3 = pts[(r * 2u64)];
+let a_5: sculptis.math.V3 = sculptis.math.V3.sub(pts[j_3], p_2);
+let b_5: sculptis.math.V3 = sculptis.math.V3.sub(pts[(j_3 + 1u64)], p_2);
+area += ((a_5.x * b_5.y) - (a_5.y * b_5.x));
+};
+i_2 = (i_2 + 1u64);
 };
 (((area * 0.5f64)).abs(), loops)
-}
-
-@overflow(wrap)
-pub fn root(mut p: Vec<u64>, x: u64) -> u64 {
-let x = x;
-while (p[x] != x) {
-x = p[x];
-};
-x
 }
 
 @overflow(wrap)
@@ -3360,7 +3550,7 @@ sculptis.math.vf((sculptis.rt.u32_of((x).to_i64())).to_f64(), (sculptis.rt.u32_o
 }
 
 @overflow(wrap)
-pub fn surface_net(dims: [u64; 3], step: [u64; 3], votes: Vec<u8>, dist: Vec<f64>) -> sculptis.mesh.Mesh {
+pub fn surface_net(dims: [u64; 3], step: [u64; 3], votes: Vec<u8>, dist: Vec<f64>, rim: f64) -> sculptis.mesh.Mesh {
 let out: sculptis.mesh.Mesh = sculptis.mesh.Mesh.new();
 let window: u64 = (step[2u64] * 2u64);
 let ids: Vec<u32> = sculptis.math.filled32(window, 0u32);
@@ -3394,7 +3584,7 @@ let inside: bool = (votes[i] >= 2u8);
 if (inside == (votes[j] >= 2u8)) {
 continue;
 };
-let t: f64 = sculptis.math.clamp((dist[i] / (dist[i] + dist[j])), 0.2f64, 0.8f64);
+let t: f64 = sculptis.math.clamp((dist[i] / (dist[i] + dist[j])), rim, (1.0f64 - rim));
 let pt: sculptis.math.V3 = sculptis.math.V3.mul(unit[axis], t);
 if ((corner == 1u64) || (corner == 3u64)) {
 pt = sculptis.math.V3.add(pt, unit[b]);
@@ -3474,50 +3664,48 @@ sculptis.math.V3.add(sculptis.math.V3.mul(sculptis.math.V3.sub(sculptis.math.V3.
 });
 };
 let simple: bool = true;
-{
-let a_4 = [0u64, 1u64, 2u64];
-for i_3 in 0u64..a_4.len() {
-let a: u64 = a_4[i_3];
+let a: u64 = 0u64;
+while (a < 3u64) {
 if (!sculptis.ops.voxel_sweep(tris, dims, step, a, mut votes, mut dist)) {
 simple = false;
-}
-}
+};
+a = (a + 1u64);
 };
 if (!sculptis.ops.separate_cells(step, mut votes, dist)) {
 return Result<sculptis.mesh.Mesh, str>.Err(sculptis.text.Tight.text("remesh: ambiguous cells, try a smaller voxel_size"));
 };
 let thin: bool = (closed && (!sculptis.ops.sampled(tris, step, votes)));
-let out: sculptis.mesh.Mesh = sculptis.ops.surface_net(dims, step, votes, dist);
+let out: sculptis.mesh.Mesh = sculptis.ops.surface_net(dims, step, votes, dist, 0.2f64);
 if (out.faces.is_empty() || (!sculptis.mesh.is_watertight(out))) {
 return Result<sculptis.mesh.Mesh, str>.Err(sculptis.text.Tight.text("remesh: no closed surface at this voxel size, try a smaller voxel_size"));
 };
-for i_5 in 0u64..out.verts.len() {
-out.verts[i_5] = sculptis.math.V3.sub(out.verts[i_5], shift);
+for i_3 in 0u64..out.verts.len() {
+out.verts[i_3] = sculptis.math.V3.sub(out.verts[i_3], shift);
 };
 if simple && closed {
 let target: f64 = 0.0f64;
-for i_6 in 0u64..tris.len() {
-let a_2: sculptis.math.V3 = tris[i_6].0;
-let b: sculptis.math.V3 = tris[i_6].1;
-let c: sculptis.math.V3 = tris[i_6].2;
+for i_4 in 0u64..tris.len() {
+let a_2: sculptis.math.V3 = tris[i_4].0;
+let b: sculptis.math.V3 = tris[i_4].1;
+let c: sculptis.math.V3 = tris[i_4].2;
 target += sculptis.math.V3.dot(sculptis.math.V3.sub(a_2, shift), sculptis.math.V3.cross(sculptis.math.V3.sub(b, shift), sculptis.math.V3.sub(c, shift)));
 };
 let target_2: f64 = ((target).abs() / 6.0f64);
 let normals: Vec<sculptis.math.V3> = sculptis.math.filled(out.verts.len(), sculptis.math.V3.zero());
-for i_7 in 0u64..out.faces.len() {
-let f: view Vec<u32> = out.faces[i_7];
+for i_5 in 0u64..out.faces.len() {
+let f: view Vec<u32> = out.faces[i_5];
 let unit: sculptis.math.V3 = sculptis.mesh.Mesh.face_normal(out, f);
-for i_8 in 0u64..f.len() {
-let i: u32 = f[i_8];
+for i_6 in 0u64..f.len() {
+let i: u32 = f[i_6];
 normals[(i).to_u64()] = sculptis.math.V3.add(normals[(i).to_u64()], unit);
 }
 };
 let budget: f64 = 0.45f64;
 let iter: i32 = 0i32;
 while (iter < 4i32) && (budget > 1e-7f64) {
-let t_9 = sculptis.mesh.Mesh.tri_mesh(out);
-let vs: Vec<sculptis.math.V3> = t_9.0;
-let ts: Vec<[u32; 3]> = t_9.1;
+let t_7 = sculptis.mesh.Mesh.tri_mesh(out);
+let vs: Vec<sculptis.math.V3> = t_7.0;
+let ts: Vec<[u32; 3]> = t_7.1;
 let volume: f64 = sculptis.mesh.tri_volume(vs, ts);
 thin = (thin || ((iter == 0i32) && (volume > (target_2 * 2.0f64))));
 let delta: f64 = sculptis.math.clamp(((target_2 - volume) / sculptis.mesh.tri_area(vs, ts)), (-budget), budget);
@@ -3534,8 +3722,8 @@ iter += 1i32;
 }
 };
 sculptis.mesh.Mesh.look_of(mut out, m);
-for i_10 in 0u64..out.verts.len() {
-out.verts[i_10] = sculptis.math.V3.add(sculptis.math.V3.mul(out.verts[i_10], h), center);
+for i_8 in 0u64..out.verts.len() {
+out.verts[i_8] = sculptis.math.V3.add(sculptis.math.V3.mul(out.verts[i_8], h), center);
 };
 let fine: bool = ((size > 0.0f64) && (size < h));
 if fine {

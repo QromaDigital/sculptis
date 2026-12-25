@@ -1,0 +1,90 @@
+namespace sculptis.gauge
+
+@overflow(wrap)
+pub fn between(p: sculptis.math.V3, q: sculptis.math.V3, r: sculptis.math.V3, s: sculptis.math.V3) -> f64 {
+let d: sculptis.math.V3 = sculptis.math.V3.sub(q, p);
+let e: sculptis.math.V3 = sculptis.math.V3.sub(s, r);
+let w: sculptis.math.V3 = sculptis.math.V3.sub(p, r);
+let dd: f64 = sculptis.math.V3.len2(d);
+let ee: f64 = sculptis.math.V3.len2(e);
+let de: f64 = sculptis.math.V3.dot(d, e);
+let m: f64 = ((dd * ee) - (de * de));
+let t: f64 = (((de * sculptis.math.V3.dot(e, w)) - (ee * sculptis.math.V3.dot(d, w))) / m);
+let u: f64 = (((dd * sculptis.math.V3.dot(e, w)) - (de * sculptis.math.V3.dot(d, w))) / m);
+if (m > ((dd * ee) * 1e-12f64)) && (t > 0.0f64) && (t < 1.0f64) && (u > 0.0f64) && (u < 1.0f64) {
+sculptis.math.V3.len(sculptis.math.V3.sub(sculptis.math.V3.add(w, sculptis.math.V3.mul(d, t)), sculptis.math.V3.mul(e, u)))
+} else {
+1e300f64
+}
+}
+
+@overflow(wrap)
+pub fn rims(t: (sculptis.math.V3, sculptis.math.V3, sculptis.math.V3), u: (sculptis.math.V3, sculptis.math.V3, sculptis.math.V3)) -> f64 {
+let t_2: [sculptis.math.V3; 3] = [t.0, t.1, t.2];
+let u_2: [sculptis.math.V3; 3] = [u.0, u.1, u.2];
+let best: f64 = 1e300f64;
+let i: u64 = 0u64;
+while (i < 3u64) {
+let j: u64 = 0u64;
+while (j < 3u64) {
+best = sculptis.math.fmin(best, sculptis.gauge.between(t_2[i], t_2[((i + 1u64) % 3u64)], u_2[j], u_2[((j + 1u64) % 3u64)]));
+j = (j + 1u64);
+};
+i = (i + 1u64);
+};
+best
+}
+
+@overflow(wrap)
+pub fn gap(a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh) -> f64 {
+let t_1 = sculptis.mesh.Mesh.bbox(a);
+let al: sculptis.math.V3 = t_1.0;
+let ah: sculptis.math.V3 = t_1.1;
+let t_2 = sculptis.mesh.Mesh.bbox(b);
+let bl: sculptis.math.V3 = t_2.0;
+let bh: sculptis.math.V3 = t_2.1;
+if sculptis.csg.boxes_overlap(al, ah, bl, bh, 0.0f64) {
+let both: sculptis.mesh.Mesh = sculptis.csg.boolean(a, b, sculptis.csg.Op.Intersect);
+let least: f64 = sculptis.math.fmin(sculptis.math.V3.to(al, ah), sculptis.math.V3.to(bl, bh));
+let v: f64 = sculptis.mesh.Mesh.volume(both);
+if (v > (((least * least) * least) * 1e-12f64)) {
+return (-1e-6f64);
+}
+};
+let p: (Vec<sculptis.math.V3>, Vec<[u32; 3]>) = sculptis.mesh.Mesh.tri_mesh(a);
+let q: (Vec<sculptis.math.V3>, Vec<[u32; 3]>) = sculptis.mesh.Mesh.tri_mesh(b);
+let d: f64 = sculptis.lang.clearance(p, q, 1e300f64, 0.0f64);
+d
+}
+
+@overflow(wrap)
+pub fn gap_on_way(a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, end: f64, steps: u64, more: f64, to: (sculptis.math.V3, f64) -> sculptis.math.V3) -> (f64, f64) {
+let more_2: f64 = if (end < 0.0f64) {
+(-more)
+} else {
+more
+};
+let best: (f64, f64) = (1e300f64, 0.0f64);
+for i_1 in 0u64..(steps + 3u64) {
+let i: u64 = i_1;
+let t: f64 = if (i == 0u64) {
+(-more_2)
+} else if (i > (steps + 1u64)) {
+(end + more_2)
+} else {
+((end * ((i - 1u64)).to_f64()) / (steps).to_f64())
+};
+let m: sculptis.mesh.Mesh = sculptis.mesh.Mesh.dup(a);
+for i_2 in 0u64..m.verts.len() {
+m.verts[i_2] = to(m.verts[i_2], t);
+};
+let d: f64 = sculptis.gauge.gap(m, b);
+if (d < best.0) {
+best = (d, t);
+};
+if (d <= 0.0f64) {
+break;
+}
+};
+best
+}

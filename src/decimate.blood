@@ -34,6 +34,8 @@ pub struct Work {
     pub fans: Vec<Vec<u32>>
     pub ts: Vec<[u32; 3]>
     pub boxes: Vec<(sculptis.math.V3, sculptis.math.V3)>
+    pub seen: Vec<u32>
+    pub turn: u32
     pub cells: Vec<Vec<u32>>
     pub n: u64
     pub lo: sculptis.math.V3
@@ -53,6 +55,8 @@ pub struct Lists {
     pub fan: Vec<u32>
     pub ring: Vec<u32>
     pub near: Vec<u32>
+    pub at: Vec<sculptis.math.V3>
+    pub to: Vec<((sculptis.math.V3, sculptis.math.V3, sculptis.math.V3), (sculptis.math.V3, sculptis.math.V3))>
     pub es: Vec<u64>
     pub ks: Vec<u64>
 }
@@ -87,7 +91,7 @@ faces
 };
 let goal_2: u64 = (sculptis.math.fmax(goal, 4.0f64)).to_u64();
 let qs: Vec<[f64; 11]> = sculptis.decimate.blank(ps.len());
-let g: sculptis.decimate.Work = sculptis.decimate.Work { from_: sculptis.math.iota32(sculptis.rt.u32_of((ps.len()).to_i64())), ps: ps, qs: qs, fans: Vec.new<Vec<u32>>(), ts: ts, boxes: Vec.new<(sculptis.math.V3, sculptis.math.V3)>(), cells: Vec.new<Vec<u32>>(), n: 1u64, lo: lo, ext: sculptis.math.V3.max(sculptis.math.V3.sub(hi, lo), sculptis.math.V3.splat(1e-9f64)), size: size, lim: ((size * size) * if keep {
+let g: sculptis.decimate.Work = sculptis.decimate.Work { from_: sculptis.math.iota32(sculptis.rt.u32_of((ps.len()).to_i64())), ps: ps, qs: qs, fans: Vec.new<Vec<u32>>(), seen: sculptis.math.filled32(ts.len(), 0u32), ts: ts, boxes: Vec.new<(sculptis.math.V3, sculptis.math.V3)>(), turn: 0u32, cells: Vec.new<Vec<u32>>(), n: 1u64, lo: lo, ext: sculptis.math.V3.max(sculptis.math.V3.sub(hi, lo), sculptis.math.V3.splat(1e-9f64)), size: size, lim: ((size * size) * if keep {
 1e-5f64
 } else {
 1e-4f64
@@ -221,20 +225,26 @@ let t_2 = sculptis.decimate.Work.cell(this, b.1);
 let x1: u64 = t_2.0;
 let y1: u64 = t_2.1;
 let z1: u64 = t_2.2;
+this.turn = this.turn.wrapping_add(1u32);
 let z: u64 = z0;
 while (z <= z1) {
 let y: u64 = y0;
 while (y <= y1) {
 let x: u64 = x0;
 while (x <= x1) {
-let at_3: u64 = ((((z * this.n) + y) * this.n) + x);
+let c: u64 = ((((z * this.n) + y) * this.n) + x);
 if (i != sculptis.decimate.NONE) {
-this.cells[at_3].push(i);
+this.cells[c].push(i);
 } else {
 {
-let at_5: u64 = at_3;
-for i_4 in 0u64..this.cells[at_5].len() {
-let j: u32 = this.cells[at_5][i_4];
+let at_4: u64 = c;
+for i_3 in 0u64..this.cells[at_4].len() {
+let j: u32 = this.cells[at_4][i_3];
+let at_5: u64 = (j).to_u64();
+if (this.seen[at_5] == this.turn) {
+continue;
+};
+this.seen[at_5] = this.turn;
 let t_6 = this.boxes[(j).to_u64()];
 let lo: sculptis.math.V3 = t_6.0;
 let hi: sculptis.math.V3 = t_6.1;
@@ -249,9 +259,6 @@ x = (x + 1u64);
 y = (y + 1u64);
 };
 z = (z + 1u64);
-};
-if (i == sculptis.decimate.NONE) {
-sculptis.math.sort_dedup_u32(mut out);
 }
 }
 
@@ -315,31 +322,44 @@ return false;
 }
 };
 let b: (sculptis.math.V3, sculptis.math.V3) = (p, p);
+s.at.clear();
 for i_2 in 0u64..s.ring.len() {
 let w: u32 = s.ring[i_2];
-sculptis.decimate.grow(mut b, sculptis.decimate.Work.moved(this, w, u, v, p));
+let q: sculptis.math.V3 = sculptis.decimate.Work.moved(this, w, u, v, p);
+s.at.push(q);
+sculptis.decimate.grow(mut b, q);
+};
+s.to.clear();
+for i_3 in 0u64..s.fan.len() {
+let i_2: u32 = s.fan[i_3];
+let t_2: (sculptis.math.V3, sculptis.math.V3, sculptis.math.V3) = sculptis.decimate.Work.at(this, i_2, u, v, p);
+s.to.push((t_2, sculptis.csg.tri_box(t_2.0, t_2.1, t_2.2)));
 };
 s.near.clear();
 sculptis.decimate.Work.cells(mut this, b, sculptis.decimate.NONE, mut s.near);
 let eps: f64 = (this.size * 1e-9f64);
-for i_3 in 0u64..s.near.len() {
-let j: u32 = s.near[i_3];
+for i_4 in 0u64..s.near.len() {
+let j: u32 = s.near[i_4];
 let r: (sculptis.math.V3, sculptis.math.V3, sculptis.math.V3) = sculptis.decimate.Work.at(this, j, u, v, p);
 let n: sculptis.math.V3 = sculptis.math.V3.cross(sculptis.math.V3.sub(r.1, r.0), sculptis.math.V3.sub(r.2, r.0));
 let lo: f64 = 0.0f64;
 let hi: f64 = 0.0f64;
-for i_4 in 0u64..s.ring.len() {
-let w_2: u32 = s.ring[i_4];
-let d: f64 = sculptis.math.V3.dot(n, sculptis.math.V3.sub(sculptis.decimate.Work.moved(this, w_2, u, v, p), r.0));
+for i_5 in 0u64..s.at.len() {
+let q_2: sculptis.math.V3 = s.at[i_5];
+let d: f64 = sculptis.math.V3.dot(n, sculptis.math.V3.sub(q_2, r.0));
 lo = sculptis.rt.min(lo, d);
 hi = sculptis.rt.max(hi, d);
 };
 let far: f64 = (eps * sculptis.math.V3.len(n));
 if (lo < (-far)) && (hi > far) {
-for i_5 in 0u64..s.fan.len() {
-let i_2: u32 = s.fan[i_5];
-let t_2: (sculptis.math.V3, sculptis.math.V3, sculptis.math.V3) = sculptis.decimate.Work.at(this, i_2, u, v, p);
-if (sculptis.csg.enters(r, t_2, eps) || sculptis.csg.enters(t_2, r, eps)) {
+let t_6 = sculptis.csg.tri_box(r.0, r.1, r.2);
+let l: sculptis.math.V3 = t_6.0;
+let h: sculptis.math.V3 = t_6.1;
+for i_7 in 0u64..s.to.len() {
+let t_3: (sculptis.math.V3, sculptis.math.V3, sculptis.math.V3) = s.to[i_7].0;
+let a_2: sculptis.math.V3 = s.to[i_7].1.0;
+let b_2: sculptis.math.V3 = s.to[i_7].1.1;
+if sculptis.csg.boxes_overlap(l, h, a_2, b_2, 0.0f64) && (sculptis.csg.enters(r, t_3, eps) || sculptis.csg.enters(t_3, r, eps)) {
 return false;
 }
 }
@@ -501,7 +521,7 @@ this.ts.truncate((n).to_u64());
 
 @overflow(wrap)
 pub fn Work.run(mut this: sculptis.decimate.Work, goal: u64) -> bool {
-let s: sculptis.decimate.Lists = sculptis.decimate.Lists { fan: Vec.new<u32>(), ring: Vec.new<u32>(), near: Vec.new<u32>(), es: Vec.new<u64>(), ks: Vec.new<u64>() };
+let s: sculptis.decimate.Lists = sculptis.decimate.Lists { fan: Vec.new<u32>(), ring: Vec.new<u32>(), near: Vec.new<u32>(), at: Vec.new<sculptis.math.V3>(), to: Vec.new<((sculptis.math.V3, sculptis.math.V3, sculptis.math.V3), (sculptis.math.V3, sculptis.math.V3))>(), es: Vec.new<u64>(), ks: Vec.new<u64>() };
 sculptis.decimate.Work.index(mut this);
 let i: u64 = 0u64;
 while (i < this.ps.len()) {

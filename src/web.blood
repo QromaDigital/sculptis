@@ -138,7 +138,7 @@ fn make(j: sculptis.forms.J, move code: str, other: str, key: str) needs { sculp
     let chosen: Vec<u64> = []
     let written: Vec<str> = []
     let src: Result<str, str> = .Ok(sculptis.text.st(code))
-    if sculptis.cli.eval_with(mut it, mut chosen, mut written, o, src, "") is .Err(e) {
+    if sculptis.cli.eval_with(mut it, mut chosen, mut written, o, src, "", []) is .Err(e) {
         if !e.is_empty() { no("422 Unprocessable Entity", e) } else { let s = if written.is_empty() { "" } else { sculptis.text.st(written[written.len() - 1]) }
             if s.starts_with("{") { json("422 Unprocessable Entity", s) } else { no("422 Unprocessable Entity", if s.is_empty() { "the script failed" } else { s }) } }
         return }
@@ -178,7 +178,7 @@ pub fn doctor(as_json: bool) -> Result<(), str> needs { sculptis.host.Sys, std.t
         let _ = sculptis.mcp.run(if i == 2 { "new a box 1 1 1\nsub a cyl 0.2 2" } else { try_[i].1 }, o, false, mut good)
         if !good { bad.push(sculptis.text.st(try_[i].0)) } }
     for f in ["glb", "stl", "obj", "3mf", "ply", "off", "usda", "usdz", "dae", "amf", "x3d", "wrl"] {
-        let fine = match sculptis.cli.load_mesh("t.$f") { .Ok(m) => sculptis.mesh.report(m).watertight
+        let fine = match sculptis.cli.load_file("t.$f") { .Ok(m) => m.parts.len() > 0 && sculptis.mesh.report(m.parts[0].1).watertight
             .Err(_) => false }
         if !fine { bad.push(sculptis.text.st(f)) } }
     if !sculptis.host.read("t.png").is_ok() { bad.push("png") }

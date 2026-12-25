@@ -154,8 +154,6 @@ pub fn whole(mut m: sculptis.mesh.Mesh) {
     sculptis.mesh.Material.set_paint(mut m.mat[0], move s, [])
 }
 
-pub fn shown(c: sculptis.math.V3) -> sculptis.math.V3 { sculptis.math.v3(sculptis.forms.shown(c.x), sculptis.forms.shown(c.y), sculptis.forms.shown(c.z)) }
-
 pub fn ramp(r: Vec<(f64, sculptis.math.V3)>, h: f64) -> sculptis.math.V3 {
     for i in 0..r.len() { if h <= r[i].0 { if i == 0 { return r[0].1 }
             let (p, q) = (r[i - 1], r[i])

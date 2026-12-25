@@ -8,7 +8,7 @@ plate = box(60, 40, 5, z0=0) | bevel(vertical, 4, segs=6) | cut(cyl(2.5, 20), at
 assert section_loops(plate, 2.5) == 5, "four holes"
 ```
 
-Download `sculptis.exe` from the [latest release](https://github.com/GamerDubz/sculptis/releases/latest), or build it as shown below. It is 1.1 MB and needs nothing else. Its code is stored packed and unpacked at each start, which takes about 3 ms; some virus scanners distrust programs that do that.
+Download `sculptis.exe` from the [latest release](https://github.com/GamerDubz/sculptis/releases/latest), or build it as shown below. The Windows program is about 1.1 MB. It unpacks frequently used code at startup and the rest on demand.
 
 ## Use
 
@@ -19,7 +19,7 @@ sculptis eval part.pipe --render part.png                a path-traced picture; 
 sculptis draw part.pipe --out part.svg                   three-view drawing with sizes
 sculptis lint part.pipe                                  thin walls, loose pieces, parts that overlap
 sculptis convert a.stl b.glb                             change the format
-sculptis inspect part.glb                                size, volume, closed or not
+sculptis inspect --json part.glb                         dimensions, volume and mesh checks per part
 sculptis mcp --local                                     MCP server for AI agents, kept to the current folder
 sculptis serve --bind 127.0.0.1:8080                     HTTP server
 sculptis doctor                                          checks that everything works on this computer
@@ -27,7 +27,18 @@ sculptis ledger session.jsonl                            sums up a recorded sess
 sculptis spec                                            the language; also: spec more, stdlib, gbnf, compact
 ```
 
-Writes GLB, glTF, STEP, 3MF, STL, OBJ, PLY, OFF, DXF, SVG, USDA, USDZ, Collada, AMF, X3D, VRML, MagicaVoxel, PNG, GIF and Y4M, and FBX and Blender files if Blender is installed (set `BLENDER_BIN`). Reads all of the mesh formats except STEP and Blender files.
+By default, `--out` saves the last part. Add `--scene` to save all visible parts. GLB preserves vertex colours, materials on individual faces, tangents and decal anchors. See `sculptis spec more` for the script commands.
+
+To build several scripts in one process, create the output folder first. Each job prints one JSON report. A failed job leaves later jobs free to run.
+
+```
+sculptis eval --scene --out-dir models --ext glb --ext 3mf plate.pipe bracket.pipe
+sculptis eval --out-dir models --variant "width=20" --variant "width=30" bracket.pipe
+```
+
+The second command requires a top-level `width` assignment in `bracket.pipe` and writes `bracket_0.glb` and `bracket_1.glb`. Use `--set width=20` to override a value for a single run.
+
+Writes GLB, glTF, STEP, 3MF, STL, OBJ, PLY, OFF, DXF, SVG, USDA, USDZ, Collada, AMF, X3D, VRML, MagicaVoxel, PNG, GIF and Y4M, and FBX and Blender files if Blender is installed (set `BLENDER_BIN`). Reads all of the mesh formats except STEP and Blender files. X3D and VRML coordinates are interpreted as metres and converted to millimetres on import.
 
 `--dialect compact` takes a shorter language with one command a line; `sculptis spec compact` describes it.
 

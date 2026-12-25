@@ -1,5 +1,7 @@
 // What the program asks of Windows. A result below 0 is minus the system's error number.
+#if defined(_MSC_VER) && !defined(__clang__)
 #pragma function(memcpy, memcmp)
+#endif
 void *memcpy(void *, const void *, size_t); int memcmp(const void *, const void *, size_t);
 #include "box.c"
 static int64_t bad(void) { DWORD e = GetLastError(); return e ? -(int64_t)e : -1; }

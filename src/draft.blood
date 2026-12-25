@@ -85,7 +85,7 @@ pub fn struck(c: sculptis.render.Ctx, id: u32, o: sculptis.math.V3, d: sculptis.
 @overflow(wrap)
 pub fn draft_rows(c: sculptis.render.Ctx, cam: sculptis.render.Cam, flat: Vec<[f64; 9]>, bin: Vec<u32>, light: Vec<f32>, w: u64, h: u64, y: u64, aspect: f64, exp: f64) -> Vec<Vec<f32>> {
     let ids = nearest(flat, bin, w, y)
-    let st: [(u32, u32, f64); 64] = [(0, 0, 0.0); 64]
+    let st: [(u32, f32); 512] = [(0u32, 0.0f32); 512]
     let out: Vec<Vec<f32>> = []
     let top = (light.len() - 1).to_f64()
     for r in 0..STRIP { if y + r >= h { break }

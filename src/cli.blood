@@ -1,6 +1,6 @@
 namespace sculptis.cli
 
-pub const VERSION: str = "0.1.2"
+pub const VERSION: str = "0.1.3"
 
 pub const PROJECT_URL: str = "https://github.com/GamerDubz/sculptis"
 
@@ -26,6 +26,7 @@ pub struct Opts {
     pub variants: Vec<str>
     pub out_dir: str
     pub exts: Vec<str>
+    pub units: [str; 2]
     pub view_: u64
     pub mode: u64
     pub lint: u64
@@ -42,7 +43,7 @@ pub struct Opts {
 
 pub const VIEWS: str = "front back left right top iso quad"
 
-pub fn bare() -> sculptis.cli.Opts { sculptis.cli.Opts { draft: false, json: false, outs: Vec.new<str>(), format: "", renders: Vec.new<str>(), scene: false, visibility: false, spp: 0u64, size: (0u64, 0u64), script: sculptis.text.st("-"), quiet: false, frames: 0u64, fps: 0u64, full: false, preview: false, strict: true, scripts: Vec.new<str>(), sets: Vec.new<str>(), variants: Vec.new<str>(), out_dir: "", exts: Vec.new<str>(), view_: 0u64, mode: 0u64, lint: 0u64, only: "", at: Option<f64>.None, notes: Vec.new<str>(), head: "", tail: "", held: false, local: false, res: 32u64, compact: false } }
+pub fn bare() -> sculptis.cli.Opts { sculptis.cli.Opts { draft: false, json: false, outs: Vec.new<str>(), format: "", renders: Vec.new<str>(), scene: false, visibility: false, spp: 0u64, size: (0u64, 0u64), script: sculptis.text.st("-"), quiet: false, frames: 0u64, fps: 0u64, full: false, preview: false, strict: true, scripts: Vec.new<str>(), sets: Vec.new<str>(), variants: Vec.new<str>(), out_dir: "", exts: Vec.new<str>(), view_: 0u64, mode: 0u64, lint: 0u64, only: "", at: Option<f64>.None, notes: Vec.new<str>(), head: "", tail: "", held: false, local: false, res: 32u64, compact: false, units: ["", ""] } }
 
 /// The options of a call from the server: the report is kept, not printed.
 pub fn plain() -> sculptis.cli.Opts {
@@ -85,19 +86,22 @@ i += 1u64;
 true
 }
 
-@overflow(wrap)
-pub fn is_stl(path: str) -> bool {
-sculptis.cli.ends_with_ci(path, ".stl")
-}
+pub const READS: str = "stl obj ply off 3mf glb gltf"
+
+pub const WRITES: str = "stl obj glb 3mf step stp ply off amf dae x3d wrl usda usdz svg"
 
 @overflow(wrap)
-pub fn is_obj(path: str) -> bool {
-sculptis.cli.ends_with_ci(path, ".obj")
+pub fn kind(path: str, list: str) -> u64 {
+let b: [u8] = sculptis.rt.bytes_of(path);
+let i: u64 = b.len();
+while (i > 0u64) && (b[(i - 1u64)] != 46u8) {
+i = (i - 1u64);
+};
+if (i == 0u64) {
+std.u64.MAX
+} else {
+sculptis.text.which(sculptis.text.lower(path[i..b.len()]), list)
 }
-
-@overflow(wrap)
-pub fn read_failed(path: str, e: str) -> str {
-sculptis.cli.io_failed("reading ", path, e)
 }
 
 @overflow(wrap)
@@ -122,6 +126,16 @@ sculptis.host.exit(1i32);
 @overflow(wrap)
 pub fn say_s(move s: str) needs { sculptis.host.Sys, std.tasks.Tasks } {
 sculptis.cli.say(s);
+}
+
+@overflow(wrap)
+pub fn say_line(s: str) needs { sculptis.host.Sys, std.tasks.Tasks } {
+sculptis.cli.say_s({
+let out: str = "";
+sculptis.text.piece_put_to_view_str(s, mut out);
+sculptis.text.piece_put_to_char(10u32, mut out);
+out
+});
 }
 
 @overflow(wrap)
@@ -227,7 +241,7 @@ sculptis.cli.more_opt(mut o, a, args[i])?;
 "--visibility" => { o.visibility = true }
 "--strict" => { o.strict = true }
 "--no-strict" => { o.strict = false }
-"--out" | "-o" => {
+"--out" | "-o" | "--draw" => {
 let v: str = ({
 let i_2: u64 = i;
 if ((i_2 + 1u64) < args.len()) {
@@ -242,13 +256,13 @@ out
 }
 })?;
 if ((sculptis.cli.ends_with_ci(v, ".png") || sculptis.cli.ends_with_ci(v, ".gif")) || sculptis.cli.ends_with_ci(v, ".y4m")) {
-o.renders.push(move v);
+sculptis.lang.once(mut o.renders, move v);
 } else {
 o.outs.push(move v);
 };
 i = (i + 1u64);
 }
-"--render" | "--set" | "--variant" | "--ext" | "--out-dir" | "--format" => {
+"--render" | "--set" | "--variant" | "--ext" | "--out-dir" | "--format" | "--from" | "--to" => {
 let v_2: str = ({
 let i_2: u64 = i;
 if ((i_2 + 1u64) < args.len()) {
@@ -276,16 +290,20 @@ sculptis.text.piece_put_to_view_str(v_2, mut out_2);
 out_2
 });
 };
-o.renders.push(move v_2);
+sculptis.lang.once(mut o.renders, move v_2);
 }
 "--set" => o.sets.push(move v_2)
+"--from" => { o.units[0u64] = v_2 }
+"--to" => { o.units[1u64] = v_2 }
 "--variant" => o.variants.push(move v_2)
-"--ext" => o.exts.push(sculptis.text.st(v_2[(if (sculptis.rt.slice_first_c(sculptis.rt.bytes_of(v_2)) == Option<u8>.Some(46u8)) { 1u64 } else { 0u64 })..v_2.len()]))
+"--ext" => sculptis.lang.once(mut o.exts, sculptis.text.st(v_2[(if (sculptis.rt.slice_first_c(sculptis.rt.bytes_of(v_2)) == Option<u8>.Some(46u8)) { 1u64 } else { 0u64 })..v_2.len()]))
 "--format" => {
-if (!sculptis.forms.known(v_2)) && (!sculptis.text.Word.is_("gltf", v_2)) && (!sculptis.text.Word.is_("glb", v_2)) && (!sculptis.text.Word.is_("stl", v_2)) && (!sculptis.text.Word.is_("obj", v_2)) && (!sculptis.text.Word.is_("3mf", v_2)) {
+if (sculptis.text.which(v_2, sculptis.cli.WRITES) > 99u64) && (!sculptis.forms.known(v_2)) {
 return Result<sculptis.cli.Opts, str>.Err({
 let out_3: str = "";
-sculptis.text.Tight.piece_put_to("--format expects glb, stl, obj or 3mf, not '", mut out_3);
+sculptis.text.Tight.piece_put_to("--format expects one of ", mut out_3);
+sculptis.text.piece_put_to_view_str(sculptis.cli.WRITES, mut out_3);
+sculptis.text.Word.piece_put_to(", not '", mut out_3);
 sculptis.text.piece_put_to_view_str(v_2, mut out_3);
 sculptis.text.Word.piece_put_to("'", mut out_3);
 out_3
@@ -358,7 +376,7 @@ let h: u64 = (match sculptis.text.parse_usize(v_3[(at + 1u64)..v_3.len()]) {
 })?;
 o.size = (w, h);
 }
-.Some(_) => { return Result<sculptis.cli.Opts, str>.Err(sculptis.text.Word.text("bad --size")) }
+.Some(_) => { return Result<sculptis.cli.Opts, str>.Err(sculptis.text.fail_(sculptis.text.Word.text("bad --size"))) }
 .None => {
 let w_2: u64 = (match sculptis.text.parse_usize(v_3) {
 .Some(o_5) => Result<u64, str>.Ok(o_5)
@@ -370,7 +388,7 @@ o.size = (w_2, w_2);
 i = (i + 1u64);
 }
 _ => {
-if a.starts_with("--") {
+if sculptis.text.starts(a, "--") {
 return Result<sculptis.cli.Opts, str>.Err({
 let out_6: str = "";
 sculptis.text.piece_put_to_view_str("unknown option ", mut out_6);
@@ -388,26 +406,72 @@ Result<sculptis.cli.Opts, str>.Ok(move o)
 }
 
 @overflow(wrap)
-pub fn read_script(path: str) -> Result<str, str> needs { sculptis.host.Sys, std.tasks.Tasks } {
-if sculptis.text.Word.is_("-", path) {
-(match move sculptis.host.stdin() {
+pub fn utf8(path: str, move b: Vec<u8>) -> Result<str, str> {
+(match move sculptis.rt.string_from_utf8(move b) {
 .Err(o_1) => Result<str, str>.Err({
-let e: str = o_1;
+let _ = o_1;
 let out: str = "";
-sculptis.text.piece_put_to_view_str("reading stdin: ", mut out);
-sculptis.text.piece_put_to_view_str(e, mut out);
+sculptis.text.piece_put_to_view_str("reading ", mut out);
+sculptis.text.piece_put_to_view_str(path, mut out);
+sculptis.text.Tight.piece_put_to(": stream did not contain valid UTF-8", mut out);
 out
 })
 .Ok(x_) => Result<str, str>.Ok(x_)
 })
+}
+
+@overflow(wrap)
+pub fn read_script(path: str, units: [str; 2]) -> Result<str, str> needs { sculptis.host.Sys, std.tasks.Tasks } {
+if (sculptis.cli.kind(path, sculptis.cli.READS) < 99u64) {
+let q: u32 = if sculptis.text.has(path, "\"") {
+39u32
 } else {
-(match move sculptis.host.read_text(path) {
-.Err(o_2) => Result<str, str>.Err({
-let e_2: str = o_2;
-sculptis.cli.read_failed(path, e_2)
+34u32
+};
+let s: str = {
+let out: str = "";
+sculptis.text.Word.piece_put_to("load(", mut out);
+sculptis.text.piece_put_to_char(q, mut out);
+sculptis.text.piece_put_to_view_str(path, mut out);
+sculptis.text.piece_put_to_char(q, mut out);
+sculptis.text.Word.piece_put_to(",parts=true", mut out);
+out
+};
+{
+let a_2 = [",from=\"", ",to=\""];
+let z_3: u64 = 0;
+for i_1 in 0u64..a_2.len() {
+if z_3 >= units.len() { break }
+let q_4 = z_3;
+z_3 += 1;
+let k: view str = a_2[i_1];
+let u: view str = units[q_4];
+if (!u.is_empty()) {
+{
+sculptis.text.Word.piece_put_to(k, mut s);
+sculptis.text.piece_put_to_view_str(u, mut s);
+sculptis.text.piece_put_to_char(34u32, mut s);
+};
+}
+}
+};
+{
+sculptis.text.piece_put_to_char(41u32, mut s);
+};
+Result<str, str>.Ok(move s)
+} else if sculptis.text.Word.is_("-", path) {
+(match move sculptis.host.stdin() {
+.Err(o_5) => Result<str, str>.Err({
+let e: str = o_5;
+let out_2: str = "";
+sculptis.text.piece_put_to_view_str("reading stdin: ", mut out_2);
+sculptis.text.piece_put_to_view_str(e, mut out_2);
+out_2
 })
 .Ok(x_) => Result<str, str>.Ok(x_)
 })
+} else {
+sculptis.cli.utf8(path, sculptis.cli.read_bytes("reading ", path)?)
 }
 }
 
@@ -438,9 +502,8 @@ out
 }
 
 @overflow(wrap)
-pub fn part_json(name: str, m: sculptis.mesh.Mesh, full: bool, file: bool) -> (str, str) {
-let r: sculptis.mesh.Report = sculptis.mesh.report(m);
-r.watertight = (r.watertight && (!(file && m.faces.is_empty())));
+pub fn part_json(name: str, m: sculptis.mesh.Mesh, r: sculptis.mesh.Report, full: bool, file: bool) -> (str, str) {
+let tight: bool = (r.watertight && (!(file && m.faces.is_empty())));
 let t_1 = sculptis.mesh.Mesh.bbox(m);
 let lo: sculptis.math.V3 = t_1.0;
 let hi: sculptis.math.V3 = t_1.1;
@@ -450,7 +513,7 @@ sculptis.text.Quoted.piece_put_to(sculptis.text.Quoted { f0: name, f1: true }, m
 sculptis.text.Word.piece_put_to(":{\"faces\":", mut out);
 sculptis.text.piece_put_to_u64(r.faces, mut out);
 sculptis.text.piece_put_to_view_str(",\"watertight\":", mut out);
-sculptis.text.piece_put_to_bool(r.watertight, mut out);
+sculptis.text.piece_put_to_bool(tight, mut out);
 out
 };
 if (full || (r.shells != 1u64)) {
@@ -489,7 +552,7 @@ sculptis.text.Word.piece_put_to(",\"material\":", mut json);
 sculptis.text.Quoted.piece_put_to(sculptis.text.Quoted { f0: m.mat[0].name, f1: true }, mut json);
 };
 };
-if (full || (!r.watertight)) {
+if (full || (!tight)) {
 {
 sculptis.text.Tight.piece_put_to(",\"boundary_edges\":", mut json);
 sculptis.text.piece_put_to_u64(r.boundary_edges, mut json);
@@ -497,7 +560,7 @@ sculptis.text.Tight.piece_put_to(",\"non_manifold_edges\":", mut json);
 sculptis.text.piece_put_to_u64(r.nonmanifold_edges, mut json);
 };
 };
-if (!r.watertight) {
+if (!tight) {
 {
 sculptis.text.Word.piece_put_to(",\"open_at\":", mut json);
 sculptis.text.piece_put_to_view_str(sculptis.cli.jv(r.open_at, full), mut json);
@@ -515,7 +578,7 @@ sculptis.text.piece_put_to_u64(r.verts, mut out_2);
 sculptis.text.Word.piece_put_to(" F=", mut out_2);
 sculptis.text.piece_put_to_u64(r.faces, mut out_2);
 sculptis.text.Word.piece_put_to(" WT=", mut out_2);
-sculptis.text.piece_put_to_view_str(if r.watertight {
+sculptis.text.piece_put_to_view_str(if tight {
 sculptis.rt.vw("ok")
 } else {
 sculptis.rt.vw("NO")
@@ -555,8 +618,7 @@ pub struct Line {
 }
 
 @overflow(wrap)
-pub fn line_of(name: str, m: sculptis.mesh.Mesh) -> sculptis.cli.Line {
-let r: sculptis.mesh.Report = sculptis.mesh.report(m);
+pub fn line_of(name: str, m: sculptis.mesh.Mesh, r: sculptis.mesh.Report) -> sculptis.cli.Line {
 let t_1 = sculptis.mesh.Mesh.bbox(m);
 let lo: sculptis.math.V3 = t_1.0;
 let hi: sculptis.math.V3 = t_1.1;
@@ -707,7 +769,7 @@ break }
 }
 r_1
 }));
-let prog: Vec<sculptis.lang.Stmt> = sculptis.lang.Interp.parsed(mut it, src, o.sets)?;
+let prog: Vec<sculptis.lang.Stmt> = sculptis.lang.Interp.parsed(mut it, src, std.u64.MAX, o.sets)?;
 let r: Result<(), str> = sculptis.lang.Interp.run(mut it, prog);
 sculptis.lang.Interp.put_back(mut it, src, move prog);
 r?;
@@ -796,9 +858,18 @@ Result<(), str>.Ok(())
 
 @overflow(wrap)
 pub fn numbered(path: str, k: u64) -> str {
-let i_2: u64 = match sculptis.rt.str_rfind(path, 46u32) {
-.Some(i) if (!path[i..path.len()].contains("/")) => i
-_ => path.len()
+let b: [u8] = sculptis.rt.bytes_of(path);
+let i: u64 = b.len();
+while (i > 0u64) && ((!match b[(i - 1u64)] {
+46u8 | 47u8 | 92u8 => true
+_ => false
+})) {
+i = (i - 1u64);
+};
+i = if (i > 0u64) && (b[(i - 1u64)] == 46u8) {
+(i - 1u64)
+} else {
+b.len()
 };
 let d: str = {
 let out: str = "";
@@ -807,10 +878,10 @@ out
 };
 {
 let out_2: str = "";
-sculptis.text.piece_put_to_view_str(path[0u64..i_2], mut out_2);
+sculptis.text.piece_put_to_view_str(path[0u64..i], mut out_2);
 sculptis.text.piece_put_to_char(95u32, mut out_2);
 sculptis.text.piece_put_to_view_str(d[1u64..5u64], mut out_2);
-sculptis.text.piece_put_to_view_str(path[i_2..path.len()], mut out_2);
+sculptis.text.piece_put_to_view_str(path[i..path.len()], mut out_2);
 out_2
 }
 }
@@ -825,7 +896,7 @@ let r_1: bool = false;
 for i_2 in 0u64..sc.tex.len() {
 if {
 let f: view str = sc.tex[i_2];
-sculptis.rt.str_trim(f).is_empty()
+sculptis.text.nth(f, 0u64).is_empty()
 } { r_1 = true
 break }
 }
@@ -839,33 +910,22 @@ for i_3 in 0u64..sc.tex.len() {
 let i: u64 = i_3;
 let f_2: view str = sc.tex[i_3];
 if (!f_2.is_empty()) {
-let d: Vec<u8> = (match move sculptis.host.read(f_2) {
-.Err(o_5) => Result<Vec<u8>, str>.Err({
-let e: str = o_5;
-let out: str = "";
-sculptis.text.Tight.piece_put_to("can't read the picture ", mut out);
-sculptis.text.piece_put_to_view_str(f_2, mut out);
-sculptis.text.Word.piece_put_to(": ", mut out);
-sculptis.text.piece_put_to_view_str(e, mut out);
-out
-})
-.Ok(x_) => Result<Vec<u8>, str>.Ok(x_)
-})?;
+let d: Vec<u8> = sculptis.cli.read_bytes("can't read the picture ", f_2)?;
 let png: bool = std.bytes.starts_with(d[..], [137u8, 80u8, 78u8, 71u8]);
 let got: Option<(u64, u64, Vec<sculptis.math.V3>)> = if png {
 sculptis.uv.decode_png(d[..], ({
-let r_6: bool = false;
-for i_7 in 0u64..sc.parts.len() {
+let r_5: bool = false;
+for i_6 in 0u64..sc.parts.len() {
 if {
-let p: view (str, sculptis.mesh.Mesh) = sc.parts[i_7];
+let p: view (str, sculptis.mesh.Mesh) = sc.parts[i_6];
 {
 let m: view sculptis.mesh.Material = p.1.mat[0];
 ((m.ti[0u64]).to_u64() == (i + 1u64))
 }
-} { r_6 = true
+} { r_5 = true
 break }
 }
-r_6
+r_5
 } || {
 let m: view sculptis.mesh.Material = sc.render.ground_mat;
 ((m.ti[0u64]).to_u64() == (i + 1u64))
@@ -875,11 +935,11 @@ sculptis.cli.decode_hdr(d[..])
 };
 let .Some((w, h, px)) = got else {
 return Result<(), str>.Err({
-let out_2: str = "";
-sculptis.text.Tight.piece_put_to("can't read the picture ", mut out_2);
-sculptis.text.piece_put_to_view_str(f_2, mut out_2);
-sculptis.text.Tight.piece_put_to(": not a whole Radiance .hdr or PNG of 8 or 16 bits (tools/totex.py converts others)", mut out_2);
-out_2
+let out: str = "";
+sculptis.text.Tight.piece_put_to("can't read the picture ", mut out);
+sculptis.text.piece_put_to_view_str(f_2, mut out);
+sculptis.text.Tight.piece_put_to(": not a whole Radiance .hdr or PNG of 8 or 16 bits (tools/totex.py converts others)", mut out);
+out
 });
 }
 let im: sculptis.mesh.Img = sculptis.mesh.Img { w: w, h: h, px: px };
@@ -921,7 +981,7 @@ sculptis.uv.byte(b, i_2)
 if ((d < 48u64) || (d > 57u64)) {
 k += 1u64;
 }
-}
+};
 };
 i = (i + 1u64);
 let w: u64 = nums[1u64];
@@ -1048,7 +1108,7 @@ it.scene.render.threads = sculptis.host.threads();
 };
 it.scene.render.threads = sculptis.rt.min(it.scene.render.threads, 256u64);
 if (sculptis.rt.num_saturating_mul_u64(it.scene.render.width, it.scene.render.height) > (1u64 << 25u64)) {
-return Result<(), str>.Err(sculptis.text.st("render: size is at most 8192x4096 pixels in all"));
+return Result<(), str>.Err(sculptis.text.fail_(sculptis.text.st("render: size is at most 8192x4096 pixels in all")));
 };
 if (it.scene.render.spp > (1u64 << 16u64)) {
 return Result<(), str>.Err(sculptis.text.Tight.text("render: spp is at most 65536"));
@@ -1057,57 +1117,86 @@ sculptis.cli.load_images(mut it.scene)
 }
 
 @overflow(wrap)
-pub fn render_image(sc: sculptis.lang.Scene, o: sculptis.cli.Opts, mut sum: Vec<Vec<f32>>, moment: u64, last: bool, mut held: sculptis.lang.Held) -> sculptis.render.Image needs { sculptis.host.Sys, std.tasks.Tasks } {
+pub fn render_image(sc: sculptis.lang.Scene, o: sculptis.cli.Opts, mut sum: Vec<Vec<f32>>, moment: u64, last: bool, mut held: sculptis.lang.Held) -> Result<sculptis.render.Image, str> needs { sculptis.host.Sys, std.tasks.Tasks } {
 let all_: Vec<view sculptis.mesh.Mesh> = Vec.new<view sculptis.mesh.Mesh>();
-for i_1 in 0u64..sc.parts.len() {
-let n: view str = sc.parts[i_1].0;
-let m: view sculptis.mesh.Mesh = sc.parts[i_1].1;
-if (o.scene || sculptis.lang.Scene.shown(sc, n)) {
 {
-let p_2: view sculptis.mesh.Mesh = m;
-all_.push(p_2)
-};
-}
-};
-if all_.is_empty() {
+let a_2 = [false, true];
+for i_1 in 0u64..a_2.len() {
+let every: bool = a_2[i_1];
 for i_3 in 0u64..sc.parts.len() {
-let p: view (str, sculptis.mesh.Mesh) = sc.parts[i_3];
+let n: view str = sc.parts[i_3].0;
+let m: view sculptis.mesh.Mesh = sc.parts[i_3].1;
+if (all_.len() < sc.parts.len()) && ((every || o.scene) || sculptis.lang.Scene.shown(sc, n)) {
 {
-let p_4: view sculptis.mesh.Mesh = p.1;
+let p_4: view sculptis.mesh.Mesh = m;
 all_.push(p_4)
 };
 }
 };
+if (!all_.is_empty()) {
+break;
+}
+}
+};
+if (held.hi.x < held.lo.x) && ({
+let r_5: bool = true;
+for i_6 in 0u64..all_.len() {
+if !({
+let m_2: view sculptis.mesh.Mesh = all_[i_6];
+m_2.faces.is_empty()
+}) { r_5 = false
+break }
+}
+r_5
+}) {
+return Result<sculptis.render.Image, str>.Err(sculptis.text.Tight.text("nothing to render: the script makes no part, or only empty ones (names that start with _ are not parts)"));
+};
 let start: f64 = sculptis.host.now();
-sculptis.render.render(sc, all_, start, mut sum, moment, last, mut held)
+Result<sculptis.render.Image, str>.Ok(sculptis.render.render(sc, all_, start, mut sum, moment, last, mut held))
 }
 
 @overflow(wrap)
 pub fn render_frame(mut it: sculptis.lang.Interp, src: str, o: sculptis.cli.Opts, k: u64, n: u64, fps: u64, mut written: Vec<str>) -> Result<str, str> needs { sculptis.host.Sys, std.tasks.Tasks } {
 sculptis.cli.prepare_frame(mut it, src, o, (k).to_f64(), n, fps, (n > 1u64))?;
-let open: f64 = sculptis.math.fmin(it.scene.render.shutter, 1.0f64);
+let open: f64 = sculptis.rt.min(it.scene.render.shutter, 1.0f64);
 let moments: u64 = if (open > 0.0f64) {
 sculptis.rt.min(sculptis.rt.max((it.scene.render.spp / 2u64), 1u64), 32u64)
 } else {
 1u64
 };
+let look: (u64, u64, bool, u64) = (it.scene.render.width, it.scene.render.height, it.scene.render.transparent, (((it.scene.render.spp + moments) - 1u64) / moments));
+let air: sculptis.lang.Air = it.scene.air;
 let sum: Vec<Vec<f32>> = Vec.new<Vec<f32>>();
 let j: u64 = 0u64;
 loop {
 if (moments > 1u64) {
-sculptis.cli.prepare_frame(mut it, src, o, (((open * ((j).to_f64() + 0.5f64)) / (moments).to_f64()) + (k).to_f64()), n, fps, true)?;
-it.scene.render.spp = (((it.scene.render.spp + moments) - 1u64) / moments);
+let at: f64 = (((open * ((j).to_f64() + 0.5f64)) / (moments).to_f64()) + (k).to_f64());
+sculptis.cli.prepare_frame(mut it, src, o, at, n, fps, true)?;
 it.scene.render.shutter = (open / (moments).to_f64());
+{
+let lhs: u64 = look.0;
+let lhs_2: u64 = look.1;
+let lhs_3: bool = look.2;
+let lhs_4: u64 = look.3;
+it.scene.render.width = lhs;
+it.scene.render.height = lhs_2;
+it.scene.render.transparent = lhs_3;
+it.scene.render.spp = lhs_4;
+};
+if ((it.scene.air.much > 0.0f64) != (air.much > 0.0f64)) {
+air.t = (at / (fps).to_f64());
+it.scene.air = air;
+}
 };
 j = (j + 1u64);
 if (o.mode > 0u64) && (j == 1u64) {
 sculptis.cli.dress(mut it.scene, o.mode);
 };
 if (o.view_ == 7u64) {
-let quad: sculptis.render.Image = sculptis.cli.four(mut it, o);
+let quad: sculptis.render.Image = sculptis.cli.four(mut it, o)?;
 return sculptis.cli.write_frame(move quad, o, k, n, fps, mut written);
 };
-let img: sculptis.render.Image = sculptis.cli.render_image(it.scene, o, mut sum, (j - 1u64), (j == moments), mut it.held);
+let img: sculptis.render.Image = sculptis.cli.render_image(it.scene, o, mut sum, (j - 1u64), (j == moments), mut it.held)?;
 if (j == moments) {
 return sculptis.cli.write_frame(move img, o, k, n, fps, mut written);
 };
@@ -1338,7 +1427,7 @@ Result<Vec<u8>, str>.Ok(move data)
 
 @overflow(wrap)
 pub fn picked(sc: sculptis.lang.Scene, chosen: Vec<u64>) -> Vec<(view str, view sculptis.mesh.Mesh)> {
-let out: Vec<(view str, view sculptis.mesh.Mesh)> = sculptis.math.room<(view str, view sculptis.mesh.Mesh)>(chosen.len());
+let out: Vec<(view str, view sculptis.mesh.Mesh)> = Vec.with_capacity<(view str, view sculptis.mesh.Mesh)>(chosen.len());
 for i_1 in 0u64..chosen.len() {
 let i: u64 = chosen[i_1];
 out.push(sculptis.cli.named(sc.parts[i]));
@@ -1376,11 +1465,83 @@ sc.warn.push(move left);
 }
 
 @overflow(wrap)
-pub fn cmd_eval(o: sculptis.cli.Opts, src: Result<str, str>, tag: str) -> Result<(), str> needs { sculptis.host.Sys, std.tasks.Tasks } {
+pub fn path_key(path: str) -> u64 {
+{
+let r_1: u64 = 5381u64;
+let a_3 = sculptis.rt.bytes_of(path);
+for i_2 in 0u64..a_3.len() {
+r_1 = {
+let h: u64 = r_1;
+let b: u8 = a_3[i_2];
+(h ^ (b).to_u64()).wrapping_mul(11400714819323198485u64).rotate_left((29u32).to_u64())
+}
+}
+r_1
+}
+}
+
+@overflow(wrap)
+pub fn allowed(o: sculptis.cli.Opts, n: u64, fps: u64, past: Vec<u64>) -> Result<(), str> {
+if ((((n < 1u64) || (n > 10000u64)) || (fps < 1u64)) || (fps > 1000u64)) {
+return Result<(), str>.Err(sculptis.text.Tight.text("frames must be 1 to 10000 and fps 1 to 1000"));
+};
+let m: u64 = o.outs.len();
+let i: u64 = 0u64;
+let k: u64 = 0u64;
+while (i < (m + o.renders.len())) {
+let path: view str = if (i < m) {
+o.outs[i]
+} else {
+o.renders[(i - m)]
+};
+let many: bool = ((n > 1u64) && sculptis.cli.ends_with_ci(path, ".png"));
+let f: str = if many {
+sculptis.cli.numbered(path, k)
+} else {
+sculptis.text.st(path)
+};
+let key: u64 = sculptis.cli.path_key(f);
+if ({
+let r_1: bool = false;
+for i_2 in 0u64..past.len() {
+if {
+let p: u64 = past[i_2];
+(p == key)
+} { r_1 = true
+break }
+}
+r_1
+}) {
+return Result<(), str>.Err({
+let out: str = "";
+sculptis.text.Tight.piece_put_to("batch already wrote ", mut out);
+sculptis.text.piece_put_to_view_str(f, mut out);
+out
+});
+};
+k = (k + 1u64);
+if ((!many) || (k == n)) {
+{
+let lhs: u64 = (i + 1u64);
+let lhs_2: u64 = 0u64;
+i = lhs;
+k = lhs_2;
+};
+}
+};
+Result<(), str>.Ok(())
+}
+
+@overflow(wrap)
+pub fn cmd_eval(o: sculptis.cli.Opts, src: Result<str, str>, tag: str, mut past: Vec<u64>) -> Result<(), str> needs { sculptis.host.Sys, std.tasks.Tasks } {
 let it: sculptis.lang.Interp = sculptis.lang.Interp.new();
 let chosen: Vec<u64> = Vec.new<u64>();
 let written: Vec<str> = Vec.new<str>();
-let r: Result<(), str> = sculptis.cli.eval_with(mut it, mut chosen, mut written, o, src, tag);
+let r: Result<(), str> = sculptis.cli.eval_with(mut it, mut chosen, mut written, o, src, tag, past);
+for i_1 in 0u64..written.len() {
+let f: view str = written[i_1];
+past.push(sculptis.cli.path_key(f));
+};
 if (tag.is_empty() && (r).is_ok()) {
 // Done: Windows takes the memory back at once, which freeing the parts one by one does not.
 sculptis.host.exit(0i32);
@@ -1389,7 +1550,7 @@ r
 }
 
 @overflow(wrap)
-pub fn eval_with(mut it: sculptis.lang.Interp, mut chosen: Vec<u64>, mut written: Vec<str>, o: sculptis.cli.Opts, src: Result<str, str>, tag: str) -> Result<(), str> needs { sculptis.host.Sys, std.tasks.Tasks } {
+pub fn eval_with(mut it: sculptis.lang.Interp, mut chosen: Vec<u64>, mut written: Vec<str>, o: sculptis.cli.Opts, src: Result<str, str>, tag: str, past: Vec<u64>) -> Result<(), str> needs { sculptis.host.Sys, std.tasks.Tasks } {
 let t0: f64 = sculptis.host.now();
 let src_2: view str = (match src {
 .Err(o_2) => Result<view str, str>.Err({
@@ -1411,30 +1572,28 @@ let res: Result<(), str> = sculptis.cli.eval_loaded(mut it, src_2, o, 0.0f64, sc
 let t_eval: f64 = ((sculptis.host.now() - t0) * 1000.0f64);
 if move res is .Err(e_2) {
 if o.json {
-let ms: str = if o.full {
-{
+let j: str = {
 let out: str = "";
-sculptis.text.piece_put_to_view_str(",\"elapsed_ms\":", mut out);
-sculptis.cli.Jn.piece_put_to(sculptis.cli.Jn { f0: t_eval }, mut out);
+sculptis.text.piece_put_to_char(123u32, mut out);
+sculptis.text.piece_put_to_view_str(tag, mut out);
+sculptis.text.Tight.piece_put_to("\"ok\":false,\"error\":", mut out);
+sculptis.text.Quoted.piece_put_to(sculptis.text.Quoted { f0: e_2, f1: true }, mut out);
 out
-}
-} else {
-""
 };
-sculptis.cli.tell(o, mut written, {
-let out_2: str = "";
-sculptis.text.piece_put_to_char(123u32, mut out_2);
-sculptis.text.piece_put_to_view_str(tag, mut out_2);
-sculptis.text.Tight.piece_put_to("\"ok\":false,\"error\":", mut out_2);
-sculptis.text.Quoted.piece_put_to(sculptis.text.Quoted { f0: e_2, f1: true }, mut out_2);
-sculptis.text.piece_put_to_view_str(ms, mut out_2);
-sculptis.text.Word.piece_put_to("}\n", mut out_2);
-out_2
-});
+if o.full {
+{
+sculptis.text.piece_put_to_view_str(",\"elapsed_ms\":", mut j);
+sculptis.cli.Jn.piece_put_to(sculptis.cli.Jn { f0: t_eval }, mut j);
+};
+};
+{
+sculptis.text.Word.piece_put_to("}\n", mut j);
+};
+sculptis.cli.tell(o, mut written, move j);
 } else if o.held { return .Err(e_2) } else {
 sculptis.cli.complain(e_2);
 };
-return Result<(), str>.Err("");
+return Result<(), str>.Err(sculptis.text.fail_(""));
 };
 let sc: view sculptis.lang.Scene = it.scene;
 let n: u64 = if (o.frames > 0u64) {
@@ -1460,9 +1619,7 @@ r_3 += m_5
 r_3
 };
 };
-if ((((n < 1u64) || (n > 10000u64)) || (fps < 1u64)) || (fps > 1000u64)) {
-return Result<(), str>.Err(sculptis.text.Tight.text("frames must be 1 to 10000 and fps 1 to 1000"));
-};
+sculptis.cli.allowed(o, n, fps, past)?;
 let bound: bool = {
 let r_6: bool = false;
 for i_7 in 0u64..sc.parts.len() {
@@ -1503,29 +1660,20 @@ return Result<(), str>.Err("no part named ${o.only}");
 };
 for i_14 in 0u64..o.outs.len() {
 let path: view str = o.outs[i_14];
-let fmt: view str = if (!o.format.is_empty()) {
-o.format
-} else if sculptis.cli.is_stl(path) {
-sculptis.rt.vw("stl")
-} else if sculptis.cli.is_obj(path) {
-sculptis.rt.vw("obj")
-} else if sculptis.cli.ends_with_ci(path, ".glb") {
-sculptis.rt.vw("glb")
-} else if sculptis.cli.ends_with_ci(path, ".3mf") {
-sculptis.rt.vw("3mf")
-} else if sculptis.text.which(sculptis.forms.ext(path), "gltf blend fbx") < 3 {
-sculptis.rt.vw("glb")
-} else if sculptis.forms.known(sculptis.forms.ext(path)) {
-sculptis.rt.vw("more")
+let name: str = if o.format.is_empty() {
+sculptis.text.st(path)
 } else {
-return Result<(), str>.Err({
-let out_3: str = "";
-sculptis.text.Tight.piece_put_to("unsupported output format: ", mut out_3);
-sculptis.text.piece_put_to_view_str(path, mut out_3);
-out_3
-});
+{
+let out_2: str = "";
+sculptis.text.piece_put_to_char(46u32, mut out_2);
+sculptis.text.piece_put_to_view_str(o.format, mut out_2);
+out_2
+}
 };
-let data: Vec<u8> = if sculptis.text.Word.is_("stl", fmt) {
+let kind_o: str = sculptis.forms.ext(name);
+// gltf, blend and fbx start as a GLB; dxf, vox and a drawing with a cut height or notes are written by forms.
+let to: u64 = if sculptis.text.which(kind_o, "gltf blend fbx") < 3 { 2u64 } else if (kind_o == "svg") && (o.at.is_some() || (!o.notes.is_empty())) { 100u64 } else { sculptis.cli.kind(name, sculptis.cli.WRITES) };
+let data: Vec<u8> = if (to == 0u64) {
 sculptis.export.stl({
 let r_15: Vec<view sculptis.mesh.Mesh> = [];
 let a_17 = sculptis.cli.picked(it.scene, chosen);
@@ -1538,17 +1686,24 @@ r_15.push(m_18)
 }
 r_15
 })
-} else if sculptis.text.Word.is_("obj", fmt) {
+} else if (to == 1u64) {
 sculptis.export.obj(sculptis.cli.picked(it.scene, chosen))
-} else if sculptis.text.Word.is_("3mf", fmt) {
-sculptis.export.mf3(sculptis.cli.picked(it.scene, chosen), it.scene.units)?
-} else if sculptis.text.Word.is_("more", fmt) {
-sculptis.forms.write(sculptis.forms.ext(path), sculptis.cli.picked(it.scene, chosen), it.scene.units, o.at, o.notes, o.res)?
-} else {
+} else if (to == 2u64) {
 if sculptis.lang.Scene.uv_maps(it.scene) {
 sculptis.cli.load_images(mut it.scene)?;
 };
 sculptis.cli.animated(mut it, chosen, src_2, o, n, fps)?
+} else if (to < 99u64) {
+sculptis.cli.written(to, sculptis.cli.picked(it.scene, chosen), it.scene.units)?
+} else if sculptis.forms.known(kind_o) {
+sculptis.forms.write(kind_o, sculptis.cli.picked(it.scene, chosen), it.scene.units, o.at, o.notes, o.res)?
+} else {
+return Result<(), str>.Err({
+let out_3: str = "";
+sculptis.text.Tight.piece_put_to("unsupported output format: ", mut out_3);
+sculptis.text.piece_put_to_view_str(path, mut out_3);
+out_3
+});
 };
 let kind_o: str = sculptis.forms.ext(path);
 if (kind_o == "gltf") { data = sculptis.formats.gltf(data) };
@@ -1589,7 +1744,7 @@ break }
 }
 r_19
 }) {
-warns.push(sculptis.text.Tight.text("GLB export omits clearcoat_tex (CPU render only)"));
+warns.push(sculptis.text.Tight.text("GLB export omits clearcoat_tex"));
 };
 if (!o.outs.is_empty()) && ({
 let r_21: bool = false;
@@ -1607,44 +1762,60 @@ warns.push(sculptis.text.Tight.text("fur() shows in renders only: the file has t
 };
 let pj: str = "";
 let lines: Vec<sculptis.cli.Line> = Vec.new<sculptis.cli.Line>();
+let known: Vec<view sculptis.mesh.Mesh> = Vec.new<view sculptis.mesh.Mesh>();
+let reports: Vec<sculptis.mesh.Report> = Vec.new<sculptis.mesh.Report>();
 for i_25 in 0u64..sc_2.parts.len() {
 let n_3: view str = sc_2.parts[i_25].0;
 let m_2: view sculptis.mesh.Mesh = sc_2.parts[i_25].1;
 if o.quiet {
-} else if o.json {
+continue;
+};
+let i_4: u64 = match sculptis.mesh.twin(known, m_2) {
+.Some(i_3) if (!o.full) => i_3
+_ => {
+{
+let p_26: view sculptis.mesh.Mesh = m_2;
+known.push(p_26)
+};
+reports.push(sculptis.mesh.report(m_2));
+(known.len() - 1u64)
+}
+};
+let r: view sculptis.mesh.Report = reports[i_4];
+if o.json {
 {
 sculptis.text.Sep.piece_put_to(sculptis.text.Sep {  }, mut pj);
 };
 {
-sculptis.text.piece_put_to_view_str(sculptis.cli.part_json(n_3, m_2, o.full, false).0, mut pj);
+sculptis.text.piece_put_to_view_str(sculptis.cli.part_json(n_3, m_2, r, o.full, false).0, mut pj);
 };
 } else {
-lines.push(sculptis.cli.line_of(n_3, m_2));
+lines.push(sculptis.cli.line_of(n_3, m_2, r));
 }
 };
 let t1: f64 = sculptis.host.now();
 if (n > 1u64) && (!o.renders.is_empty()) {
 let held: sculptis.lang.Held = sculptis.lang.Held.new();
 let top: f64 = (-1e300f64);
-let j: u64 = 0u64;
+let j_2: u64 = 0u64;
 let m_3: u64 = (sculptis.rt.min(n, 9u64) - 1u64);
-while (j <= m_3) {
-let _ = sculptis.cli.eval_loaded(mut it, src_2, o, ((((n - 1u64) * j) / sculptis.rt.max(m_3, 1u64))).to_f64(), n, fps);
+while (j_2 <= m_3) {
+let _ = sculptis.cli.eval_loaded(mut it, src_2, o, ((((n - 1u64) * j_2) / sculptis.rt.max(m_3, 1u64))).to_f64(), n, fps);
 let low: f64 = 1e300f64;
-for i_26 in 0u64..it.scene.parts.len() {
-let name: view str = it.scene.parts[i_26].0;
-let m_4: view sculptis.mesh.Mesh = it.scene.parts[i_26].1;
-if (o.scene || sculptis.lang.Scene.shown(it.scene, name)) {
-let t_27 = sculptis.mesh.Mesh.bbox(m_4);
-let lo: sculptis.math.V3 = t_27.0;
-let hi: sculptis.math.V3 = t_27.1;
+for i_27 in 0u64..it.scene.parts.len() {
+let name_2: view str = it.scene.parts[i_27].0;
+let m_4: view sculptis.mesh.Mesh = it.scene.parts[i_27].1;
+if (!m_4.faces.is_empty()) && (o.scene || sculptis.lang.Scene.shown(it.scene, name_2)) {
+let t_28 = sculptis.mesh.Mesh.bbox(m_4);
+let lo: sculptis.math.V3 = t_28.0;
+let hi: sculptis.math.V3 = t_28.1;
 low = sculptis.math.fmin(low, lo.z);
 held.lo = sculptis.math.V3.min(held.lo, lo);
 held.hi = sculptis.math.V3.max(held.hi, hi);
 }
 };
 top = sculptis.math.fmax(top, low);
-j = (j + 1u64);
+j_2 = (j_2 + 1u64);
 };
 let h: f64 = (held.hi.z - held.lo.z);
 if (held.lo.z > (h * (-0.1f64))) && (top > (h * (-1e-3f64))) {
@@ -1662,245 +1833,153 @@ let spent_2: f64 = (spent + (sculptis.host.now() - t1));
 let sc_3: view sculptis.lang.Scene = it.scene;
 let total: f64 = (spent_2 * 1000.0f64);
 if o.quiet {
-for i_28 in 0u64..warns.len() {
-let w: view str = warns[i_28];
+for i_29 in 0u64..warns.len() {
+let w: view str = warns[i_29];
 sculptis.cli.complain_as("warning: ", w);
 };
 return Result<(), str>.Ok(());
 };
 if o.json {
-let head: str = if o.full {
-{
+let j_3: str = {
 let out_4: str = "";
-sculptis.cli.Jn.piece_put_to(sculptis.cli.Jn { f0: total }, mut out_4);
-sculptis.text.Word.piece_put_to(",\"eval_ms\":", mut out_4);
-sculptis.cli.Jn.piece_put_to(sculptis.cli.Jn { f0: t_eval }, mut out_4);
+sculptis.text.piece_put_to_char(123u32, mut out_4);
+sculptis.text.piece_put_to_view_str(tag, mut out_4);
+sculptis.text.Tight.piece_put_to("\"ok\":true,\"elapsed_ms\":", mut out_4);
 out_4
-}
+};
+if o.full {
+{
+sculptis.cli.Jn.piece_put_to(sculptis.cli.Jn { f0: total }, mut j_3);
+sculptis.text.Word.piece_put_to(",\"eval_ms\":", mut j_3);
+sculptis.cli.Jn.piece_put_to(sculptis.cli.Jn { f0: t_eval }, mut j_3);
+};
 } else {
 {
-let out_5: str = "";
-sculptis.text.Fixed.piece_put_to(sculptis.text.Fixed { f0: total, f1: 0u64 }, mut out_5);
-out_5
-}
+sculptis.text.Fixed.piece_put_to(sculptis.text.Fixed { f0: total, f1: 0u64 }, mut j_3);
 };
-let lights: str = if (o.full || (!sc_3.lights.is_empty())) {
+};
 {
-let out_6: str = "";
-sculptis.text.Word.piece_put_to(",\"lights\":", mut out_6);
-sculptis.text.piece_put_to_u64(sc_3.lights.len(), mut out_6);
-out_6
-}
-} else {
-""
+sculptis.text.Word.piece_put_to(",\"parts\":{", mut j_3);
+sculptis.text.piece_put_to_view_str(pj, mut j_3);
+sculptis.text.Word.piece_put_to("}", mut j_3);
 };
-let rs: str = if render_stats.is_empty() && (!o.full) {
-""
-} else {
+if (o.full || (!sc_3.lights.is_empty())) {
 {
-let out_7: str = "";
-sculptis.text.Word.piece_put_to(",\"render\":", mut out_7);
-sculptis.text.Quoted.piece_put_to(sculptis.text.Quoted { f0: render_stats, f1: true }, mut out_7);
-out_7
+sculptis.text.Word.piece_put_to(",\"lights\":", mut j_3);
+sculptis.text.piece_put_to_u64(sc_3.lights.len(), mut j_3);
+};
+};
+{
+let a_31 = [("warnings", warns), ("log", log), ("written", written.clone())];
+for i_30 in 0u64..a_31.len() {
+let key: view str = a_31[i_30].0;
+let xs: view Vec<str> = a_31[i_30].1;
+if (o.full || (!xs.is_empty())) {
+{
+sculptis.text.Word.piece_put_to(",\"", mut j_3);
+sculptis.text.piece_put_to_view_str(key, mut j_3);
+sculptis.text.Word.piece_put_to("\":[", mut j_3);
+};
+for i_32 in 0u64..xs.len() {
+let x: view str = xs[i_32];
+{
+sculptis.text.Sep.piece_put_to(sculptis.text.Sep {  }, mut j_3);
+};
+{
+sculptis.text.Quoted.piece_put_to(sculptis.text.Quoted { f0: x, f1: true }, mut j_3);
+};
+};
+{
+sculptis.text.piece_put_to_char(93u32, mut j_3);
+};
+}
 }
 };
-let vj: str = if o.visibility {
+if o.visibility {
 let vis: sculptis.render.Visibility = sculptis.render.visibility(sc_3);
-let s: str = "";
 {
-sculptis.text.Tight.piece_put_to(",\"visibility\":{\"width\":", mut s);
-sculptis.text.piece_put_to_u64(vis.w, mut s);
-sculptis.text.Word.piece_put_to(",\"height\":", mut s);
-sculptis.text.piece_put_to_u64(vis.h, mut s);
-sculptis.text.Word.piece_put_to(",\"parts\":{", mut s);
+sculptis.text.Tight.piece_put_to(",\"visibility\":{\"width\":", mut j_3);
+sculptis.text.piece_put_to_u64(vis.w, mut j_3);
+sculptis.text.Word.piece_put_to(",\"height\":", mut j_3);
+sculptis.text.piece_put_to_u64(vis.h, mut j_3);
+sculptis.text.Word.piece_put_to(",\"parts\":{", mut j_3);
 };
-let i_3: u64 = 0u64;
-while (i_3 < sc_3.parts.len()) {
+for i_33 in 0u64..sc_3.parts.len() {
+let i_5: u64 = i_33;
+let name_3: view str = sc_3.parts[i_33].0;
 {
-sculptis.text.piece_put_to_view_str(if (i_3 > 0u64) {
-sculptis.rt.vw(",")
-} else {
-sculptis.rt.vw("")
-}, mut s);
-sculptis.text.Quoted.piece_put_to(sculptis.text.Quoted { f0: sc_3.parts[i_3].0, f1: true }, mut s);
-sculptis.text.Tight.piece_put_to(":{\"visible_pixels\":", mut s);
-sculptis.text.piece_put_to_u64(vis.pixels[i_3], mut s);
-sculptis.text.Tight.piece_put_to(",\"visible_bbox_px\":", mut s);
+sculptis.text.Sep.piece_put_to(sculptis.text.Sep {  }, mut j_3);
 };
-match vis.bbox[i_3] {
+{
+sculptis.text.Quoted.piece_put_to(sculptis.text.Quoted { f0: name_3, f1: true }, mut j_3);
+sculptis.text.Tight.piece_put_to(":{\"visible_pixels\":", mut j_3);
+sculptis.text.piece_put_to_u64(vis.pixels[i_5], mut j_3);
+sculptis.text.Tight.piece_put_to(",\"visible_bbox_px\":", mut j_3);
+};
+match vis.bbox[i_5] {
 .Some(b) => {
-sculptis.text.piece_put_to_char(91u32, mut s);
-sculptis.text.piece_put_to_u64(b[0u64], mut s);
-sculptis.text.piece_put_to_char(44u32, mut s);
-sculptis.text.piece_put_to_u64(b[1u64], mut s);
-sculptis.text.piece_put_to_char(44u32, mut s);
-sculptis.text.piece_put_to_u64(b[2u64], mut s);
-sculptis.text.piece_put_to_char(44u32, mut s);
-sculptis.text.piece_put_to_u64(b[3u64], mut s);
-sculptis.text.piece_put_to_char(93u32, mut s);
+sculptis.text.piece_put_to_char(91u32, mut j_3);
+sculptis.text.piece_put_to_u64(b[0u64], mut j_3);
+sculptis.text.piece_put_to_char(44u32, mut j_3);
+sculptis.text.piece_put_to_u64(b[1u64], mut j_3);
+sculptis.text.piece_put_to_char(44u32, mut j_3);
+sculptis.text.piece_put_to_u64(b[2u64], mut j_3);
+sculptis.text.piece_put_to_char(44u32, mut j_3);
+sculptis.text.piece_put_to_u64(b[3u64], mut j_3);
+sculptis.text.piece_put_to_char(93u32, mut j_3);
 }
 .None => {
-sculptis.text.Word.piece_put_to("null", mut s);
+sculptis.text.Word.piece_put_to("null", mut j_3);
 }
 };
 {
-sculptis.text.piece_put_to_char(125u32, mut s);
-};
-i_3 = (i_3 + 1u64);
-};
-{
-sculptis.text.Word.piece_put_to("}}", mut s);
-};
-s
-} else {
-""
-};
-let told: str = {
-let out_8: str = "";
-sculptis.text.piece_put_to_char(123u32, mut out_8);
-sculptis.text.piece_put_to_view_str(tag, mut out_8);
-sculptis.text.Tight.piece_put_to("\"ok\":true,\"elapsed_ms\":", mut out_8);
-sculptis.text.piece_put_to_view_str(head, mut out_8);
-sculptis.text.Word.piece_put_to(",\"parts\":{", mut out_8);
-sculptis.text.piece_put_to_view_str(pj, mut out_8);
-sculptis.text.Word.piece_put_to("}", mut out_8);
-sculptis.text.piece_put_to_view_str(lights, mut out_8);
-sculptis.text.piece_put_to_view_str(sculptis.rt.run({ => {
-let key: view str = "warnings";
-let xs: view Vec<str> = warns;
-if xs.is_empty() && (!o.full) {
-return "";
-};
-let l: str = {
-let out_9: str = "";
-sculptis.text.Word.piece_put_to(",\"", mut out_9);
-sculptis.text.piece_put_to_view_str(key, mut out_9);
-sculptis.text.Word.piece_put_to("\":[", mut out_9);
-out_9
-};
-for i_29 in 0u64..xs.len() {
-let i_4: u64 = i_29;
-let x: view str = xs[i_29];
-{
-sculptis.text.piece_put_to_view_str(if (i_4 > 0u64) {
-sculptis.rt.vw(",")
-} else {
-sculptis.rt.vw("")
-}, mut l);
-sculptis.text.Quoted.piece_put_to(sculptis.text.Quoted { f0: x, f1: true }, mut l);
+sculptis.text.piece_put_to_char(125u32, mut j_3);
 };
 };
 {
-sculptis.text.piece_put_to_char(93u32, mut l);
+sculptis.text.Word.piece_put_to("}}", mut j_3);
 };
-l
-} }), mut out_8);
-sculptis.text.piece_put_to_view_str(sculptis.rt.run({ => {
-let key: view str = "log";
-let xs: view Vec<str> = log;
-if xs.is_empty() && (!o.full) {
-return "";
 };
-let l: str = {
-let out_9: str = "";
-sculptis.text.Word.piece_put_to(",\"", mut out_9);
-sculptis.text.piece_put_to_view_str(key, mut out_9);
-sculptis.text.Word.piece_put_to("\":[", mut out_9);
-out_9
-};
-for i_31 in 0u64..xs.len() {
-let i_4: u64 = i_31;
-let x: view str = xs[i_31];
+if (o.full || (!render_stats.is_empty())) {
 {
-sculptis.text.piece_put_to_view_str(if (i_4 > 0u64) {
-sculptis.rt.vw(",")
-} else {
-sculptis.rt.vw("")
-}, mut l);
-sculptis.text.Quoted.piece_put_to(sculptis.text.Quoted { f0: x, f1: true }, mut l);
+sculptis.text.Word.piece_put_to(",\"render\":", mut j_3);
+sculptis.text.Quoted.piece_put_to(sculptis.text.Quoted { f0: render_stats, f1: true }, mut j_3);
 };
 };
 {
-sculptis.text.piece_put_to_char(93u32, mut l);
+sculptis.text.Word.piece_put_to("}\n", mut j_3);
 };
-l
-} }), mut out_8);
-sculptis.text.piece_put_to_view_str(sculptis.rt.run({ => {
-let key: view str = "written";
-let xs: view Vec<str> = written;
-if xs.is_empty() && (!o.full) {
-return "";
-};
-let l: str = {
-let out_9: str = "";
-sculptis.text.Word.piece_put_to(",\"", mut out_9);
-sculptis.text.piece_put_to_view_str(key, mut out_9);
-sculptis.text.Word.piece_put_to("\":[", mut out_9);
-out_9
-};
-for i_33 in 0u64..xs.len() {
-let i_4: u64 = i_33;
-let x: view str = xs[i_33];
-{
-sculptis.text.piece_put_to_view_str(if (i_4 > 0u64) {
-sculptis.rt.vw(",")
-} else {
-sculptis.rt.vw("")
-}, mut l);
-sculptis.text.Quoted.piece_put_to(sculptis.text.Quoted { f0: x, f1: true }, mut l);
-};
-};
-{
-sculptis.text.piece_put_to_char(93u32, mut l);
-};
-l
-} }), mut out_8);
-sculptis.text.piece_put_to_view_str(vj, mut out_8);
-sculptis.text.piece_put_to_view_str(rs, mut out_8);
-sculptis.text.Word.piece_put_to("}\n", mut out_8);
-out_8
-};
-sculptis.cli.tell(o, mut written, move told);
+sculptis.cli.tell(o, mut written, move j_3);
 } else {
 for i_35 in 0u64..warns.len() {
 let w_2: view str = warns[i_35];
 if o.held { written.push("warning: $w_2\n") } else { sculptis.cli.complain_as("warning: ", w_2) };
 };
 sculptis.cli.tell(o, mut written, {
-let out_10: str = "";
-sculptis.text.Word.piece_put_to("OK [", mut out_10);
-sculptis.text.Fixed.piece_put_to(sculptis.text.Fixed { f0: total, f1: 2u64 }, mut out_10);
-sculptis.text.Word.piece_put_to("ms] parts=", mut out_10);
-sculptis.text.piece_put_to_u64(sc_3.parts.len(), mut out_10);
-sculptis.text.piece_put_to_char(10u32, mut out_10);
-out_10
+let out_5: str = "";
+sculptis.text.Word.piece_put_to("OK [", mut out_5);
+sculptis.text.Fixed.piece_put_to(sculptis.text.Fixed { f0: total, f1: 2u64 }, mut out_5);
+sculptis.text.Word.piece_put_to("ms] parts=", mut out_5);
+sculptis.text.piece_put_to_u64(sc_3.parts.len(), mut out_5);
+sculptis.text.piece_put_to_char(10u32, mut out_5);
+out_5
 });
 sculptis.cli.say_parts(o, mut written, lines);
 for i_36 in 0u64..log.len() {
-let l_2: view str = log[i_36];
-sculptis.cli.tell(o, mut written, {
-let out_11: str = "";
-sculptis.text.piece_put_to_view_str(l_2, mut out_11);
-sculptis.text.piece_put_to_char(10u32, mut out_11);
-out_11
-});
+let l: view str = log[i_36];
+sculptis.cli.tell(o, mut written, "$l\n");
 };
 if (!render_stats.is_empty()) {
-sculptis.cli.tell(o, mut written, {
-let out_12: str = "";
-sculptis.text.piece_put_to_view_str(render_stats, mut out_12);
-sculptis.text.piece_put_to_char(10u32, mut out_12);
-out_12
-});
+sculptis.cli.tell(o, mut written, "$render_stats\n");
 };
 for i_37 in 0u64..if o.held { 0u64 } else { written.len() } {
 let w_3: view str = written[i_37];
 sculptis.cli.tell(o, mut written, {
-let out_13: str = "";
-sculptis.text.Word.piece_put_to("wrote ", mut out_13);
-sculptis.text.piece_put_to_view_str(w_3, mut out_13);
-sculptis.text.piece_put_to_char(10u32, mut out_13);
-out_13
+let out_6: str = "";
+sculptis.text.Word.piece_put_to("wrote ", mut out_6);
+sculptis.text.piece_put_to_view_str(w_3, mut out_6);
+sculptis.text.piece_put_to_char(10u32, mut out_6);
+out_6
 });
 }
 };
@@ -1908,29 +1987,18 @@ Result<(), str>.Ok(())
 }
 
 @overflow(wrap)
-pub fn read_u32(b: [u8], i: u64) -> u32 {
-if ((i >= b.len()) || ((b.len() - i) < 4u64)) {
-return 0u32;
-};
-((((b[i]).to_u32() | ((b[(i + 1u64)]).to_u32() << 8u32)) | ((b[(i + 2u64)]).to_u32() << 16u32)) | ((b[(i + 3u64)]).to_u32() << 24u32))
-}
-
-@overflow(wrap)
 pub fn line_point(line: str) -> (sculptis.math.V3, u64) {
 let xs: [f64; 3] = [0.0f64; 3];
 let n: u64 = 0u64;
-{
-let s_2: u64 = 1u64;
-for i_1 in sculptis.rt.words(line) {
-if s_2 > 0 { s_2 -= 1
-continue }
-let t: view str = i_1;
+let i: u64 = 0u64;
+let t: view str = sculptis.text.word(line, mut i);
+while (!t.is_empty()) {
+t = sculptis.text.word(line, mut i);
 if sculptis.num.parse_f64(t) is .Some(v) {
 if (n < 3u64) {
 xs[n] = v;
 };
 n = (n + 1u64);
-}
 }
 };
 (sculptis.math.v3(xs[0u64], xs[1u64], xs[2u64]), n)
@@ -1939,13 +2007,25 @@ n = (n + 1u64);
 @overflow(wrap)
 pub fn line_face(line: str, n: u64, k: u64) -> Vec<u32> {
 let f: Vec<u32> = Vec.new<u32>();
-{
-let s_2: u64 = 1u64;
-for i_1 in sculptis.rt.words(line) {
-if s_2 > 0 { s_2 -= 1
-continue }
-let tok: view str = i_1;
-if (match sculptis.cli.nth_piece(tok, k) {
+let at: u64 = 0u64;
+let tok: view str = sculptis.text.word(line, mut at);
+while (!tok.is_empty()) {
+tok = sculptis.text.word(line, mut at);
+let from_: u64 = 0u64;
+let end: u64 = 0u64;
+for i_1 in 0u64..(k + 1u64) {
+let n_2: u64 = i_1;
+from_ = if (n_2 > 0u64) {
+(end + 1u64)
+} else {
+0u64
+};
+end = (match sculptis.text.find(tok, "/", from_) {
+.Some(o_2) => o_2
+.None => tok.len()
+});
+};
+if (match sculptis.rt.get_str(tok, from_, end) {
 .Some(o_3) => sculptis.text.parse_i64(o_3)
 .None => Option<i64>.None
 }) is .Some(i) {
@@ -1956,7 +2036,6 @@ sculptis.rt.num_saturating_add_i64(i, (sculptis.rt.min(n, (std.u32.MAX).to_u64()
 };
 if (idx >= 0i64) && (idx <= (std.u32.MAX).to_i64()) {
 f.push((idx).to_u32());
-}
 }
 }
 };
@@ -1974,83 +2053,209 @@ if x.is_nan() {
 }
 
 @overflow(wrap)
-pub fn load_mesh(path: str) -> Result<sculptis.mesh.Mesh, str> needs { sculptis.host.Sys, std.tasks.Tasks } {
-// load_scene asks for one part of a GLB file as "f.glb#3".
-if sculptis.text.find(path, ".glb#", 0) is .Some(k_g) {
-let h: (sculptis.forms.J, Vec<Vec<u8>>) = sculptis.forms.opened(sculptis.host.read(path[0..k_g + 4])?) ?? return .Err("$path: not a GLB file");
-let ps: Vec<sculptis.forms.Piece> = sculptis.forms.pieces(h.0, h.1) ?? [];
-let i_g: u64 = (sculptis.num.parse_f64(path[k_g + 5..path.len()]) ?? 1e9).to_u64();
-if i_g >= ps.len() { return .Err("$path: no such part") };
-let m_g: sculptis.mesh.Mesh = ps[i_g].m.dup();
-sculptis.mesh.weld(mut m_g, 1e-6f64 * sculptis.math.fmax(1.0f64, m_g.bbox().0.to(m_g.bbox().1)));
-return .Ok(move m_g);
-};
-let data: Vec<u8> = (match move sculptis.host.read(path) {
+pub fn base(path: str) -> view str {
+sculptis.text.after(sculptis.text.after(path, 47u8), 92u8)
+}
+
+pub fn stem(path: str) -> view str {
+    let file = base(path)
+    let ext = sculptis.text.after(file, 46u8)
+    if ext.len() + 1 < file.len() { file[0..file.len() - ext.len() - 1] } else { file }
+}
+
+@overflow(wrap)
+pub fn read_bytes(what: str, path: str) -> Result<Vec<u8>, str> needs { sculptis.host.Sys, std.tasks.Tasks } {
+(match move sculptis.host.read(path) {
 .Err(o_1) => Result<Vec<u8>, str>.Err({
 let e: str = o_1;
-sculptis.cli.read_failed(path, e)
+sculptis.cli.io_failed(what, path, e)
 })
 .Ok(x_) => Result<Vec<u8>, str>.Ok(x_)
-})?;
+})
+}
+
+@overflow(wrap)
+pub fn load_gltf(data: Vec<u8>, mut f: sculptis.read.Loaded) needs { sculptis.host.Sys, std.tasks.Tasks } {
+let (text, bin) = sculptis.read.gltf_text(data[..]);
+let j: sculptis.read.Json = sculptis.read.Json.new(text);
+let files: Vec<(str, Vec<u8>)> = sculptis.read.buffers(j, mut f.why);
+for i_2 in 0u64..files.len() {
+if files[i_2].0.is_empty() {
+continue;
+};
+if (((sculptis.text.starts(files[i_2].0, "/") || sculptis.text.has(files[i_2].0, "..")) || sculptis.text.has(files[i_2].0, "\\")) || sculptis.text.has(files[i_2].0, ":")) {
+{
+sculptis.text.Tight.piece_put_to(": its data is not beside it: ", mut f.why);
+sculptis.text.piece_put_to_view_str(files[i_2].0, mut f.why);
+};
+break;
+};
+let p: str = {
+let out: str = "";
+sculptis.text.piece_put_to_view_str(f.path[0u64..(f.path.len() - sculptis.cli.base(f.path).len())], mut out);
+sculptis.text.piece_put_to_view_str(files[i_2].0, mut out);
+out
+};
+match move sculptis.cli.read_bytes("reading ", p) {
+.Ok(b) => { files[i_2].1 = b }
+.Err(e) => {
+sculptis.text.Word.piece_put_to(": ", mut f.why);
+sculptis.text.piece_put_to_view_str(e, mut f.why);
+}
+};
+};
+{
+sculptis.text.piece_put_to_char(109u32, mut f.unit);
+};
+if f.why.is_empty() {
+sculptis.read.gltf(j, files, bin, mut f);
+}
+}
+
+@overflow(wrap)
+pub fn load_file(move path: str) -> Result<sculptis.read.Loaded, str> needs { sculptis.host.Sys, std.tasks.Tasks } {
+let k: u64 = sculptis.cli.kind(path, sculptis.cli.READS);
+if (k > 99u64) {
+return sculptis.cli.load_more(move path);
+};
+let data: Vec<u8> = sculptis.cli.read_bytes("reading ", path)?;
+let all_: sculptis.read.Loaded = sculptis.read.Loaded { path: path, parts: Vec.new<(str, sculptis.mesh.Mesh)>(), unit: "", bad: false, why: "", left: ((data.len() * 32u64) + (1u64 << 27u64)) };
 let m: sculptis.mesh.Mesh = sculptis.mesh.Mesh.new();
+match k {
+0u64 | 1u64 => sculptis.cli.load_mesh(data, (k == 0u64), mut all_, mut m)
+2u64 | 3u64 => sculptis.read.ply(data[..], mut all_, mut m)
+4u64 => sculptis.read.mf3(data[..], mut all_)
+_ => sculptis.cli.load_gltf(data, mut all_)
+};
+if (k < 4u64) {
+let b_2 = sculptis.cli.stem(all_.path);
+all_.bad = (all_.bad || ((k > 1u64) && m.faces.is_empty()));
+all_.parts.push((sculptis.text.st(b_2), m));
+};
+if (all_.bad || all_.parts.is_empty()) && all_.why.is_empty() {
+{
+sculptis.text.Tight.piece_put_to(": the file is empty, broken or cut short", mut all_.why);
+};
+};
+for i_1 in 0u64..all_.parts.len() {
+if (k > 1u64) {
+sculptis.cli.finish(mut all_.parts[i_1].1, 0.0f64, mut all_.why);
+}
+};
+if all_.why.is_empty() {
+Result<sculptis.read.Loaded, str>.Ok(move all_)
+} else {
+Result<sculptis.read.Loaded, str>.Err({
+let out_2: str = "";
+sculptis.text.piece_put_to_view_str(all_.path, mut out_2);
+sculptis.text.piece_put_to_view_str(all_.why, mut out_2);
+out_2
+})
+}
+}
+
+@overflow(wrap)
+pub fn finish(mut m: sculptis.mesh.Mesh, least: f64, mut why: str) {
+let n: u64 = m.verts.len();
+if ({
+let r_1: bool = false;
+for i_2 in 0u64..m.verts.len() {
+if {
+let v: sculptis.math.V3 = m.verts[i_2];
+(!(sculptis.math.V3.len2(v)).is_finite())
+} { r_1 = true
+break }
+}
+r_1
+}) {
+{
+sculptis.text.Tight.piece_put_to(": vertex coordinates must be finite numbers", mut why);
+};
+} else if ({
+let r_3: bool = false;
+for i_4 in 0u64..m.faces.len() {
+if {
+let f: view Vec<u32> = m.faces[i_4];
+{
+let r_5: bool = false;
+for i_6 in 0u64..f.len() {
+if {
+let i: u32 = f[i_6];
+((i).to_u64() >= n)
+} { r_5 = true
+break }
+}
+r_5
+}
+} { r_3 = true
+break }
+}
+r_3
+}) {
+{
+sculptis.text.Tight.piece_put_to(": a face refers to a missing vertex", mut why);
+};
+};
+if why.is_empty() {
+let t_7 = sculptis.mesh.Mesh.bbox(m);
+let lo: sculptis.math.V3 = t_7.0;
+let hi: sculptis.math.V3 = t_7.1;
+sculptis.mesh.weld(mut m, (1e-6f64 * sculptis.math.fmax(least, sculptis.math.V3.len(sculptis.math.V3.sub(hi, lo)))));
+}
+}
+
+@overflow(wrap)
+pub fn load_mesh(data: Vec<u8>, stl: bool, mut f: sculptis.read.Loaded, mut m: sculptis.mesh.Mesh) {
 let cut: bool = false;
 let on: Vec<sculptis.math.V3> = Vec.new<sculptis.math.V3>();
 let vt: Vec<sculptis.math.V3> = Vec.new<sculptis.math.V3>();
 let has: bool = false;
-let stl: bool = sculptis.cli.is_stl(path);
-if stl && (((data.len() >= 84u64) && (!std.bytes.starts_with(data[..], [115u8, 111u8, 108u8, 105u8, 100u8]))) || ((data.len() >= 84u64) && ((84u64 + (50u64 * (sculptis.cli.read_u32(data[..], 80u64)).to_u64())) == data.len()))) {
-let claimed: u64 = (sculptis.cli.read_u32(data[..], 80u64)).to_u64();
-let n: u64 = sculptis.rt.min(claimed, ((data.len() - 84u64) / 50u64));
-cut = (n < claimed);
-let i: u64 = 0u64;
-while (i < n) {
-let base: u64 = ((84u64 + (i * 50u64)) + 12u64);
-let f: Vec<u32> = Vec.new<u32>();
-let k: u64 = 0u64;
-while (k < 3u64) {
-let o: u64 = (base + (k * 12u64));
-let x: f64 = sculptis.cli.wide_f32(sculptis.cli.read_u32(data[..], o));
-let y: f64 = sculptis.cli.wide_f32(sculptis.cli.read_u32(data[..], (o + 4u64)));
-let z: f64 = sculptis.cli.wide_f32(sculptis.cli.read_u32(data[..], (o + 8u64)));
-f.push(sculptis.mesh.Mesh.add_vert(mut m, sculptis.math.v3(x, y, z)));
-k = (k + 1u64);
-};
-m.faces.push(move f);
-i = (i + 1u64);
-}
-} else if (stl || sculptis.cli.is_obj(path)) {
-let text: str = sculptis.host.lossy(data[..]);
-let f_2: Vec<u32> = Vec.new<u32>();
-for i_2 in sculptis.rt.lines(text) {
-let line: view str = i_2;
-let w: view str = (match {
-let r_3: Option<view str> = .None;
-for i_4 in sculptis.rt.words(line) {
-r_3 = .Some(i_4)
-break
-}
-r_3
-} {
-.Some(o_5) => o_5
-.None => sculptis.rt.vw("")
-});
-if (if stl {
-w.starts_with("vertex")
+if stl && (data.len() >= 84u64) && ((!std.bytes.starts_with(data[..], [115u8, 111u8, 108u8, 105u8, 100u8])) || (sculptis.rt.num_saturating_add_u64(sculptis.rt.num_saturating_mul_u64(sculptis.read.word(data[..], 80u64), 50u64), 84u64) == data.len())) {
+cut = (!sculptis.read.stl(data[..], mut m));
 } else {
-sculptis.text.Word.is_("v", w)
-}) {
-let t_6 = sculptis.cli.line_point(line);
-let p: sculptis.math.V3 = t_6.0;
-let n_2: u64 = t_6.1;
-if ((n_2 == 3u64) || ((n_2 > 3u64) && (!stl))) {
+let known: str = "";
+let text: str = match sculptis.rt.str_from_utf8(data[..]) {
+.Ok(t) => t
+.Err(_) => {
+for i_1 in 0u64..data.len() {
+let b: u8 = data[i_1];
+{
+sculptis.text.piece_put_to_char(if (b < 128u8) {
+(b).to_u32()
+} else {
+65533u32
+}, mut known);
+};
+};
+known
+}
+};
+let f_2: Vec<u32> = Vec.new<u32>();
+let i: u64 = 0u64;
+while (i < text.len()) {
+let end: u64 = (match sculptis.text.find(text, "\n", i) {
+.Some(o_2) => o_2
+.None => text.len()
+});
+let line: view str = text[i..end];
+i = (end + 1u64);
+let w: u64 = sculptis.text.which(sculptis.text.nth(line, 0u64), "v f vt vertex endloop");
+if ((stl != (w > 2u64)) || (w > 4u64)) {
+continue;
+};
+if ((w == 0u64) || (w == 3u64)) {
+let t_3 = sculptis.cli.line_point(line);
+let p: sculptis.math.V3 = t_3.0;
+let n: u64 = t_3.1;
+if ((n == 3u64) || ((n > 3u64) && (!stl))) {
 let i_2: u32 = sculptis.mesh.Mesh.add_vert(mut m, p);
 if stl {
 f_2.push(i_2);
 }
 }
-} else if stl && w.starts_with("endloop") {
+} else if (w == 4u64) {
 m.faces.push(std.mem.take(mut f_2));
-} else if (!stl) && sculptis.text.Word.is_("f", w) {
+} else if (w == 1u64) {
 let f_3: Vec<u32> = sculptis.cli.line_face(line, m.verts.len(), 0u64);
 if (f_3.len() >= 3u64) {
 if (!vt.is_empty()) {
@@ -2061,7 +2266,7 @@ sculptis.uv.face(f_3, g, m.verts, vt, mut on);
 m.faces.push(move f_3);
 } else {
 }
-} else if (!stl) && sculptis.text.Word.is_("vt", w) {
+} else {
 let p_2: sculptis.math.V3 = sculptis.cli.line_point(line).0;
 vt.push(if (sculptis.math.V3.len2(p_2) < 1e18f64) {
 sculptis.math.v3(p_2.x, p_2.y, 1.0f64)
@@ -2071,67 +2276,18 @@ sculptis.math.V3.zero()
 }
 };
 cut = (stl && (!sculptis.text.Word.within("endsolid", text)));
-} else {
-m = sculptis.forms.read(path, data)?;
 };
-let n_3: u64 = m.verts.len();
-let bad: view str = if cut {
-sculptis.rt.vw(": the STL file is cut short")
-} else if ({
-let r_7: bool = false;
-for i_8 in 0u64..m.verts.len() {
-if {
-let v: sculptis.math.V3 = m.verts[i_8];
-(!(((v.x).is_finite() && (v.y).is_finite()) && (v.z).is_finite()))
-} { r_7 = true
-break }
-}
-r_7
-}) {
-sculptis.rt.vw(": vertex coordinates must be finite numbers")
-} else if ({
-let r_9: bool = false;
-for i_10 in 0u64..m.faces.len() {
-if {
-let f_4: view Vec<u32> = m.faces[i_10];
+if cut {
 {
-let r_11: bool = false;
-for i_12 in 0u64..f_4.len() {
-if {
-let i_3: u32 = f_4[i_12];
-((i_3).to_u64() >= n_3)
-} { r_11 = true
-break }
-}
-r_11
-}
-} { r_9 = true
-break }
-}
-r_9
-}) {
-sculptis.rt.vw(": a face refers to a missing vertex")
-} else {
-sculptis.rt.vw("")
+sculptis.text.piece_put_to_view_str(": the STL file is cut short", mut f.why);
 };
-if (!bad.is_empty()) {
-return Result<sculptis.mesh.Mesh, str>.Err({
-let out_2: str = "";
-sculptis.text.piece_put_to_view_str(path, mut out_2);
-sculptis.text.piece_put_to_view_str(bad, mut out_2);
-out_2
-});
 };
-let t_13 = sculptis.mesh.Mesh.bbox(m);
-let lo: sculptis.math.V3 = t_13.0;
-let hi: sculptis.math.V3 = t_13.1;
-sculptis.mesh.weld(mut m, (1e-6f64 * sculptis.math.fmax(1.0f64, sculptis.math.V3.len(sculptis.math.V3.sub(hi, lo)))));
-if has {
+sculptis.cli.finish(mut m, 1.0f64, mut f.why);
+if has && f.why.is_empty() {
 sculptis.mesh.Material.set(mut m.mat[0], Option<Vec<sculptis.rig.Bind>>.None, move on);
 sculptis.mesh.Mesh.hold(mut m);
 sculptis.mesh.Mesh.drape(mut m, Option<Vec<sculptis.rig.Bind>>.None);
-};
-Result<sculptis.mesh.Mesh, str>.Ok(move m)
+}
 }
 
 @overflow(wrap)
@@ -2150,36 +2306,33 @@ let w_3: (str, u64) = match move a_2.try_pop() { .Some(o_) => o_
 let item: (str, u64) = move w_3;
 let path: str = item.0;
 let line: u64 = item.1;
-let have: bool = false;
-let i: u64 = 0u64;
-while (i < it.assets.len()) {
-if (it.assets[i].0 == path) {
-have = true;
-break;
-};
-i = (i + 1u64);
-};
-if (!have) {
+if ((!{
+let r_4: bool = false;
+for i_5 in 0u64..it.assets.len() {
+if {
+let f_2: view sculptis.read.Loaded = it.assets[i_5];
+(f_2.path == path)
+} { r_4 = true
+break }
+}
+r_4
+})) {
 if o.local && (!sculptis.mcp.near(path)) {
 return Result<(), str>.Err("line ${line}: ${path} is outside the folder this server may use");
 };
-match move sculptis.cli.load_mesh(path) {
-.Ok(m) => {
-if sculptis.forms.sized(sculptis.forms.ext(path)) {
-m = m.transformed(sculptis.math.Mat.scale(sculptis.math.V3.splat(1.0f64 / sculptis.export.unit_mm(it.scene.units))));
-};
-it.assets.push((path, m));
-added = true;
-}
-.Err(e) => { return Result<(), str>.Err({
+it.assets.push(move (match move sculptis.cli.load_file(move path) {
+.Err(o_6) => Result<sculptis.read.Loaded, str>.Err({
+let e: str = o_6;
 let out: str = "";
 sculptis.text.Word.piece_put_to("line ", mut out);
 sculptis.text.piece_put_to_u64(line, mut out);
 sculptis.text.Word.piece_put_to(": ", mut out);
 sculptis.text.piece_put_to_view_str(e, mut out);
 out
-}) }
-}
+})
+.Ok(x_) => Result<sculptis.read.Loaded, str>.Ok(x_)
+})?);
+added = true;
 }
 }
 };
@@ -2217,29 +2370,12 @@ let exts: Vec<str> = std.mem.take(mut o.exts);
 if scripts.is_empty() {
 scripts.push(sculptis.text.Word.text("-"));
 };
+let past: Vec<u64> = Vec.new<u64>();
 let nset: u64 = o.sets.len();
 let r: Result<(), str> = Result<(), str>.Ok(());
 for i_1 in 0u64..scripts.len() {
 let s: view str = scripts[i_1];
-let b: [u8] = sculptis.rt.bytes_of(s);
-let lo: u64 = 0u64;
-let hi: u64 = b.len();
-let i: u64 = 0u64;
-while (i < b.len()) {
-match b[i] {
-47u8 => {
-let lhs: u64 = (i + 1u64);
-let lhs_2: u64 = b.len();
-lo = lhs;
-hi = lhs_2;
-}
-46u8 if (i > lo) => { hi = i }
-_ => {
-}
-};
-i += 1u64;
-};
-let src: Result<str, str> = sculptis.cli.read_script(s);
+let src: Result<str, str> = sculptis.cli.read_script(s, o.units);
 sculptis.cli.aim(mut o)?;
 if (!(o.head.is_empty() && o.tail.is_empty())) && (src is .Ok(t_s)) {
 src = Result<str, str>.Ok("${o.head}${t_s}${o.tail}");
@@ -2248,10 +2384,7 @@ let k: u64 = 0u64;
 while ((k == 0u64) || (k < vs.len())) {
 let tag: str = "";
 if batch {
-let name: str = sculptis.text.st((match sculptis.rt.get_str(s, lo, hi) {
-.Some(o_2) => o_2
-.None => sculptis.rt.vw("sculptis")
-}));
+let name = sculptis.text.st(sculptis.cli.stem(s))
 tag = {
 let out: str = "";
 sculptis.text.Word.piece_put_to("\"script\":", mut out);
@@ -2307,10 +2440,10 @@ o.outs.push(move p)
 }
 };
 o.script = sculptis.text.st(s);
-if move sculptis.cli.cmd_eval(o, src, tag) is .Err(e_2) {
+if move sculptis.cli.cmd_eval(o, src, tag, mut past) is .Err(e_2) {
 r = Result<(), str>.Err(if batch {
 sculptis.cli.say_error(tag, e_2);
-""
+sculptis.text.fail_("")
 } else {
 e_2
 });
@@ -2322,63 +2455,73 @@ r
 }
 
 @overflow(wrap)
-pub fn inspect_json(args: Vec<str>) -> Result<(), str> needs { sculptis.host.Sys, std.tasks.Tasks } {
-let report: Result<str, str> = if (args.len() != 4u64) {
-Result<str, str>.Err(sculptis.text.Tight.text("inspect --json needs one STL or OBJ file"))
-} else {
-let path: view str = args[3u64];
-{
-(match move sculptis.cli.load_mesh(path) {
-.Ok(o_1) => Result<str, str>.Ok({
-let m: sculptis.mesh.Mesh = o_1;
-sculptis.cli.part_json(path, m, true, true).0
-})
-.Err(x_) => Result<str, str>.Err(x_)
-})
-}
-};
-match move report {
-.Ok(part) => {
-sculptis.cli.say({
+pub fn inspect(path: str, json: bool) -> Result<(), str> needs { sculptis.host.Sys, std.tasks.Tasks } {
+let f: sculptis.read.Loaded = sculptis.cli.load_file(sculptis.text.st(path))?;
+let one: bool = ((f.parts.len() == 1u64) && (sculptis.cli.kind(path, sculptis.cli.READS) < 4u64));
 let out: str = "";
-sculptis.text.Tight.piece_put_to("{\"ok\":true,\"parts\":{", mut out);
-sculptis.text.piece_put_to_view_str(part, mut out);
-sculptis.text.Word.piece_put_to("}}\n", mut out);
-out
-});
+let sep: str = if json {
+sculptis.text.Tight.text("{\"ok\":true,\"parts\":{")
+} else {
+""
+};
+for i_1 in 0u64..f.parts.len() {
+let name: view str = f.parts[i_1].0;
+let m: view sculptis.mesh.Mesh = f.parts[i_1].1;
+let called: view str = if sculptis.math.ask(one) { path } else { name };
+let t_2 = sculptis.cli.part_json(called, m, sculptis.mesh.report(m), json, true);
+let j: str = t_2.0;
+let t: str = t_2.1;
+{
+sculptis.text.piece_put_to_view_str(sep, mut out);
+if json { out.push(j) } else { out.push(t) };
+};
+sep.clear();
+{
+sculptis.text.piece_put_to_char(if sculptis.math.ask(json) {
+44u32
+} else {
+10u32
+}, mut sep);
+};
+};
+{
+sculptis.text.piece_put_to_view_str(if json {
+sculptis.rt.vw("}}\n")
+} else {
+sculptis.rt.vw("\n")
+}, mut out);
+};
+sculptis.cli.say(out);
 Result<(), str>.Ok(())
-}
-.Err(e) => Result<(), str>.Err(move e)
-}
 }
 
 @overflow(wrap)
 pub fn real_main(args: Vec<str>) -> Result<(), str> needs { sculptis.host.Sys, std.tasks.Tasks } {
 if (args.len() < 2u64) {
-sculptis.cli.say_s({
-let out: str = "";
-sculptis.text.piece_put_to_view_str(sculptis.cli.usage(), mut out);
-sculptis.text.piece_put_to_char(10u32, mut out);
-out
-});
+sculptis.cli.say_line(sculptis.cli.usage());
 return Result<(), str>.Ok(());
 };
 match sculptis.text.which(args[1u64], "eval render spec version --version -V inspect help --help -h convert mcp lint draw serve doctor ledger") {
-0u64 | 1u64 => {
+0u64 | 1u64 | 10u64 => {
+if sculptis.text.Word.is_("convert", args[1u64]) && sculptis.cli.reshapes(args) { return sculptis.cli.convert(args) };
 let i: u64 = 2u64;
 while (i < args.len()) {
 if (sculptis.text.Word.is_("--help", args[i]) || sculptis.text.Word.is_("-h", args[i])) {
-sculptis.cli.say_s({
-let out_2: str = "";
-sculptis.text.piece_put_to_view_str(sculptis.cli.usage(), mut out_2);
-sculptis.text.piece_put_to_char(10u32, mut out_2);
-out_2
-});
+sculptis.cli.say_line(sculptis.cli.usage());
 return Result<(), str>.Ok(());
 };
 i += 1u64;
 };
 let o: sculptis.cli.Opts = sculptis.cli.parse_opts(args, 2u64)?;
+if sculptis.text.Word.is_("convert", args[1u64]) {
+o.scene = true;
+while (o.scripts.len() > 1u64) {
+o.outs.push(sculptis.rt.vec_remove(mut o.scripts, 1u64));
+};
+if (o.scripts.is_empty() || o.outs.is_empty()) {
+return Result<(), str>.Err(sculptis.text.Tight.text("convert needs a file to read and one to write"));
+}
+};
 if sculptis.text.Word.is_("render", args[1u64]) && o.renders.is_empty() && o.exts.is_empty() {
 return Result<(), str>.Err(sculptis.text.Tight.text("render needs --out FILE.png"));
 };
@@ -2394,83 +2537,80 @@ args[if ((args[2u64] == "--topic") && (args.len() > 3u64)) { 3u64 } else { 2u64 
 } else {
 sculptis.rt.vw("")
 };
-let out_3: str = sculptis.lang.spec_text(t);
-if out_3.is_empty() {
+let out: str = sculptis.lang.spec_text(t);
+if out.is_empty() {
 return Result<(), str>.Err({
-let out_4: str = "";
-sculptis.text.piece_put_to_view_str("no spec topic '", mut out_4);
-sculptis.text.piece_put_to_view_str(t, mut out_4);
-sculptis.text.Tight.piece_put_to("' (see `sculptis spec`)", mut out_4);
-out_4
+let out_2: str = "";
+sculptis.text.piece_put_to_view_str("no spec topic '", mut out_2);
+sculptis.text.piece_put_to_view_str(t, mut out_2);
+sculptis.text.Tight.piece_put_to("' (see `sculptis spec`)", mut out_2);
+out_2
 });
 };
-sculptis.cli.say_s({
-let out_5: str = "";
-sculptis.text.piece_put_to_view_str(out_3, mut out_5);
-sculptis.text.piece_put_to_char(10u32, mut out_5);
-out_5
-});
+sculptis.cli.say_line(out);
 Result<(), str>.Ok(())
 }
 3u64 | 4u64 | 5u64 => {
 sculptis.cli.say_s({
-let out_6: str = "";
-sculptis.text.piece_put_to_view_str("sculptis ", mut out_6);
-sculptis.text.piece_put_to_view_str(sculptis.cli.VERSION, mut out_6);
-sculptis.text.piece_put_to_char(10u32, mut out_6);
-sculptis.text.piece_put_to_view_str(sculptis.cli.PROJECT_URL, mut out_6);
-sculptis.text.piece_put_to_char(10u32, mut out_6);
-out_6
+let out_3: str = "";
+sculptis.text.piece_put_to_view_str("sculptis ", mut out_3);
+sculptis.text.piece_put_to_view_str(sculptis.cli.VERSION, mut out_3);
+sculptis.text.piece_put_to_char(10u32, mut out_3);
+sculptis.text.piece_put_to_view_str(sculptis.cli.PROJECT_URL, mut out_3);
+sculptis.text.piece_put_to_char(10u32, mut out_3);
+out_3
 });
 Result<(), str>.Ok(())
 }
-6u64 if (args.len() > 2u64) && sculptis.text.is_(args[2u64], "--json") => sculptis.cli.inspect_json(args)
 6u64 => {
-if (args.len() < 3u64) {
-return Result<(), str>.Err(sculptis.text.Tight.text("inspect needs a file"));
-};
-let m: sculptis.mesh.Mesh = sculptis.cli.load_mesh(args[2u64])?;
-let t_1 = sculptis.cli.part_json(args[2u64], m, false, true);
-let t_2: str = t_1.1;
-sculptis.cli.say_s({
-let out_7: str = "";
-sculptis.text.piece_put_to_view_str(t_2, mut out_7);
-sculptis.text.piece_put_to_char(10u32, mut out_7);
-out_7
-});
-Result<(), str>.Ok(())
+let json: bool = (match sculptis.rt.slice_get(args[..], 2u64) {
+.Some(o_1) => {
+let a: view str = o_1;
+sculptis.text.is_(a, "--json")
 }
-10u64 | 11u64 | 12u64 | 13u64 | 14u64 | 15u64 | 16u64 => sculptis.cli.more_command(args)
-7u64 | 8u64 | 9u64 => {
-sculptis.cli.say_s({
-let out_8: str = "";
-sculptis.text.piece_put_to_view_str(sculptis.cli.usage(), mut out_8);
-sculptis.text.piece_put_to_char(10u32, mut out_8);
-out_8
+.None => false
 });
+match sculptis.rt.slice_get(args[..], (2u64 + (if json { 1u64 } else { 0u64 }))) {
+.Some(f) if ((!json) || (args.len() == 4u64)) => sculptis.cli.inspect(f, json)
+_ => Result<(), str>.Err(sculptis.text.Tight.text("inspect needs one file"))
+}
+}
+11u64 | 12u64 | 13u64 | 14u64 | 15u64 | 16u64 => sculptis.cli.more_command(args)
+7u64 | 8u64 | 9u64 => {
+sculptis.cli.say_line(sculptis.cli.usage());
 Result<(), str>.Ok(())
 }
 _ => { Result<(), str>.Err({
-let out_9: str = "";
-sculptis.text.Tight.piece_put_to("unknown command '", mut out_9);
-sculptis.text.piece_put_to_view_str(args[1u64], mut out_9);
-sculptis.text.Tight.piece_put_to("' (eval render draw lint convert inspect mcp serve doctor ledger spec version; --help)", mut out_9);
-out_9
+let out_4: str = "";
+sculptis.text.Tight.piece_put_to("unknown command '", mut out_4);
+sculptis.text.piece_put_to_view_str(args[1u64], mut out_4);
+sculptis.text.Tight.piece_put_to("' (eval render draw lint convert inspect mcp serve doctor ledger spec version; --help)", mut out_4);
+out_4
 }) }
 }
 }
 
 @overflow(wrap)
 pub fn run() needs { sculptis.host.Sys, std.tasks.Tasks } {
-let args: Vec<str> = sculptis.host.args();
+let args: Vec<str> = Vec.new<str>();
+{
+let a_2: Vec<str> = sculptis.host.args();
+a_2.reverse();
+for i_1 in 0u64..a_2.len() {
+let w_3: str = match move a_2.try_pop() { .Some(o_) => o_
+.None => break };
+let a: str = move w_3;
+args.push(move a);
+}
+};
 match move sculptis.cli.real_main(args) {
 .Ok(()) => {
 }
 .Err(e) => {
 let json: bool = false;
-for i_1 in 0u64..args.len() {
-let a: view str = args[i_1];
-json = ((json || sculptis.text.Word.is_("--json", a)) || sculptis.text.Word.is_("--full", a));
+for i_4 in 0u64..args.len() {
+let a_2: view str = args[i_4];
+json = ((json || sculptis.text.Word.is_("--json", a_2)) || sculptis.text.Word.is_("--full", a_2));
 };
 if json {
 sculptis.cli.say_error("", e);
@@ -2600,7 +2740,7 @@ sculptis.text.Word.piece_put_to("null", mut out);
 pub fn G.piece_put_to(this: sculptis.cli.G, mut out: str) {
 let x: f64 = this.f0;
 let a: f64 = (x).abs();
-if (this.f1 || (!(x).is_finite())) {
+if (this.f1 || (!(a < 1e15f64))) {
 return sculptis.cli.Jn.piece_put_to(sculptis.cli.Jn { f0: x }, mut out);
 };
 if (a < 1e-9f64) {
@@ -2618,14 +2758,22 @@ while (y < 1.0f64) && (d < 15u64) {
 y = (y * 10.0f64);
 d += 1u64;
 };
-match sculptis.num.parse_f64({
+let s: str = {
 let out_2: str = "";
 sculptis.text.Fixed.piece_put_to(sculptis.text.Fixed { f0: x, f1: d }, mut out_2);
 out_2
-}) {
-.Some(v) => sculptis.text.piece_put_to_f64(v, mut out)
-.None => sculptis.text.piece_put_to_f64(x, mut out)
-}
+};
+let n: u64 = s.len();
+while (d > 0u64) && (n > 0u64) && (sculptis.rt.bytes_of(s)[(n - 1u64)] == 48u8) {
+n = (n - 1u64);
+};
+{
+sculptis.text.piece_put_to_view_str(s[0u64..if (n > 0u64) && (sculptis.rt.bytes_of(s)[(n - 1u64)] == 46u8) {
+(n - 1u64)
+} else {
+n
+}], mut out);
+};
 }
 
 
@@ -2650,7 +2798,7 @@ pub fn dress(mut sc: sculptis.lang.Scene, mode: u64) {
 }
 
 /// Front, right, top and slanted view in one picture.
-pub fn four(mut it: sculptis.lang.Interp, o: sculptis.cli.Opts) -> sculptis.render.Image needs { sculptis.host.Sys, std.tasks.Tasks } {
+pub fn four(mut it: sculptis.lang.Interp, o: sculptis.cli.Opts) -> Result<sculptis.render.Image, str> needs { sculptis.host.Sys, std.tasks.Tasks } {
     let (w, h) = (sculptis.rt.max(it.scene.render.width / 2, 1), sculptis.rt.max(it.scene.render.height / 2, 1))
     it.scene.render.width = w
     it.scene.render.height = h
@@ -2658,10 +2806,10 @@ pub fn four(mut it: sculptis.lang.Interp, o: sculptis.cli.Opts) -> sculptis.rend
     let stats: str = ""
     for k in 0..4 { it.scene.render.view_ = [1u64, 4, 5, 0][k]
         let sum: Vec<Vec<f32>> = []
-        let img = render_image(it.scene, o, mut sum, 0, true, mut it.held)
+        let img = render_image(it.scene, o, mut sum, 0, true, mut it.held)?
         for y in 0..h { for x in 0..w * 3 { rgb[(y + (k / 2) * h) * w * 6 + (k % 2) * w * 3 + x] = img.rgb[y * w * 3 + x] } }
         stats = sculptis.text.st(img.stats) }
-    sculptis.render.Image { w: w * 2, h: h * 2, rgb: rgb, a: [], stats: stats }
+    .Ok(sculptis.render.Image { w: w * 2, h: h * 2, rgb: rgb, a: [], stats: stats })
 }
 
 /// convert IN OUT...: a script that loads the file, runs like any other.
@@ -2699,7 +2847,8 @@ pub fn convert(args: Vec<str>) -> Result<(), str> needs { sculptis.host.Sys, std
     let o = parse_opts(rest, 0)?
     if o.outs.is_empty() && o.renders.is_empty() { return .Err("convert needs an output file") }
     let kind = sculptis.forms.ext(files[0])
-    if kind == "pipe" { return cmd_eval(o, read_script(files[0]), "") }
+    if kind == "pipe" { o.scripts = [sculptis.text.st(files[0])]
+        return cmd_run(move o) }
     let path: str = ""
     for c in sculptis.rt.str_split(files[0], 92) { path.push("${if path.is_empty() { "" } else { "/" }}$c") }
     if sculptis.text.has(path, "\"") { return .Err("convert: the file name may not hold a quote") }
@@ -2711,7 +2860,8 @@ pub fn convert(args: Vec<str>) -> Result<(), str> needs { sculptis.host.Sys, std
         s.push(" | scale($k)") }
     if mend { s.push(" | repair()") }
     if down { s.push(" | rot(-90, 0, 0)") }
-    cmd_eval(o, .Ok(s), "")
+    let past: Vec<u64> = []
+    cmd_eval(o, .Ok(s), "", mut past)
 }
 
 /// The camera of a JSON file as a statement.
@@ -2755,7 +2905,7 @@ pub fn pulled(src: str, local: bool, depth: u64) -> Result<str, str> needs { scu
         let path = src[a..b]
         if local && !sculptis.mcp.near(path) { return .Err("$path is outside the folder this server may use") }
         let raw = match move sculptis.host.read(path) { .Ok(d) => sculptis.host.lossy(d[..])
-            .Err(e) => return .Err(sculptis.cli.read_failed(path, e)) }
+            .Err(e) => return .Err(sculptis.cli.io_failed("reading ", path, e)) }
         if k == 3 {
             if depth > 15 { return .Err("include: $path includes itself") }
             let stop = sculptis.text.find(src, ")", b) ?? b
@@ -2779,4 +2929,49 @@ pub fn pulled(src: str, local: bool, depth: u64) -> Result<str, str> needs { scu
     }
     out.push(src[from_..src.len()])
     .Ok(move out)
+}
+
+/// The other types load() reads, and one part of a GLB file as "f.glb#3", which load_scene asks for.
+pub fn load_more(move path: str) -> Result<sculptis.read.Loaded, str> needs { sculptis.host.Sys, std.tasks.Tasks } {
+    let part = sculptis.text.find(path, ".glb#", 0)
+    let file: str = match part { .Some(k) => sculptis.text.st(path[0..k + 4])
+        .None => sculptis.text.st(path) }
+    let kind = sculptis.forms.ext(file)
+    let unit = if sculptis.forms.sized(kind) { "mm" } else { "" }
+    let m: sculptis.mesh.Mesh = match part {
+        .Some(k) => { let all = load_file(file)?
+            let i = (sculptis.num.parse_f64(path[k + 5..path.len()]) ?? 1e9).to_u64()
+            if i >= all.parts.len() { return .Err("$path: no such part") }
+            unit = "m"
+            all.parts[i].1.dup() }
+        .None => { if !sculptis.forms.known(kind) && sculptis.text.which(kind, "usd fbx") > 1 { return .Err("unsupported mesh format: $path") }
+            sculptis.forms.read(path, read_bytes("reading ", path)?)? } }
+    let why: str = ""
+    finish(mut m, 0.0, mut why)
+    if !why.is_empty() { return .Err("$path$why") }
+    let name = sculptis.text.st(base(path))
+    .Ok(sculptis.read.Loaded { path: move path, parts: [(name, move m)], unit: unit, bad: false, why: "", left: 0 })
+}
+
+/// Whether convert has to do more than read and write: these go through a script.
+pub fn reshapes(args: Vec<str>) -> bool {
+    for a in args { if a.ends_with(".pipe") || sculptis.text.which(a, "--repair --from-unit --to-unit --from-up --to-up --extrude -o --out") < 99 { return true } }
+    false
+}
+
+/// Any other type. Of parts with colours on faces, ply, 3mf and amf hold them; the rest get a mesh for each material.
+pub fn written(to: u64, parts: Vec<(view str, view sculptis.mesh.Mesh)>, unit: str) -> Result<Vec<u8>, str> {
+    let dyed = false
+    for p in parts { if sculptis.paint.on(p.1) { dyed = true } }
+    let kind = sculptis.text.nth(WRITES, to)
+    if !dyed || sculptis.text.which(kind, "3mf ply amf dae x3d wrl usda usdz") > 7 { return sculptis.files.write(to, parts, unit) }
+    if sculptis.text.which(kind, "3mf ply amf") < 3 { return sculptis.forms.write(kind, parts, unit, .None, [], 0) }
+    let all: Vec<sculptis.mesh.Mesh> = []
+    let named_: Vec<(str, sculptis.mesh.Mesh)> = []
+    for p in parts { let n = all.len()
+        if sculptis.paint.on(p.1) { sculptis.paint.split(p.1, mut all) } else { all.push(p.1.dup()) }
+        for i in n..all.len() { named_.push((if all.len() == n + 1 { sculptis.text.st(p.0) } else { "${p.0}_${i - n}" }, all[i].dup())) } }
+    let some: Vec<(view str, view sculptis.mesh.Mesh)> = []
+    for i in 0..named_.len() { some.push(sculptis.cli.named(named_[i])) }
+    sculptis.files.write(to, some, unit)
 }

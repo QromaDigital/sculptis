@@ -200,6 +200,13 @@ let _ = x;
 }
 
 @overflow(wrap)
+pub fn one<T>(move x: T) -> Vec<T> {
+let v: Vec<T> = Vec.new<T>();
+v.push(move x);
+v
+}
+
+@overflow(wrap)
 pub fn room<T>(n: u64) -> Vec<T> {
 Vec.with_capacity<T>(n)
 }
@@ -446,6 +453,11 @@ sculptis.rt.vec_dedup(mut v);
 
 @overflow(wrap)
 pub fn calm() {
+}
+
+@overflow(wrap)
+pub fn ask(b: bool) -> bool {
+b
 }
 
 @overflow(wrap)

@@ -46,6 +46,41 @@ a=box(20,20,20)|vcolor((1,0,0),faces=top)' > hue.pipe
 for x in gltf usda usdz dae amf x3d wrl; do "$p" eval -q --out "h.$x" hue.pipe >/dev/null 2>&1; has "read .$x" "$("$p" inspect "h.$x" 2>&1)" 'g=0 vol=8000 '; done
 "$p" eval -q --out h.vox hue.pipe >/dev/null 2>&1; has "read .vox" "$("$p" inspect h.vox 2>&1)" 'WT=ok'
 for x in glb 3mf; do "$p" eval -q --out "h.$x" hue.pipe >/dev/null 2>&1; "$p" convert "h.$x" h2.ply >/dev/null 2>&1; has "colours in .$x" "$(head -c 400 h2.ply | tr -d '\0')" red; done
+# Translated copies can share normals and indices. Painted copies need their own attributes.
+echo 'a=box(2)
+b=box(2,at=(4,0,0))
+c=box(2,at=(8,0,0))|vcolor((1,0,0),faces=top)|decal_anchor("logo",size=(1,1))
+d=box(2,at=(12,0,0))|tangents()' > copies.pipe
+"$p" eval -q --scene --out copies.glb copies.pipe || no "export copies"
+python - "$p" <<'P' || no "GLB attributes or batch paths"
+import json, pathlib, struct, subprocess, sys
+assert pathlib.Path("a.stl").read_bytes()[:80].rstrip(b"\x00") == b"sculptis binary stl"
+data = pathlib.Path("copies.glb").read_bytes()
+length = struct.unpack_from("<I", data, 12)[0]
+doc = json.loads(data[20:20+length])
+nodes = {n["name"]: n for n in doc["nodes"] if "mesh" in n}
+prims = {k: doc["meshes"][n["mesh"]]["primitives"][0] for k,n in nodes.items()}
+attrs = {k: v["attributes"] for k,v in prims.items()}
+for name, attr in attrs.items():
+    count = doc["accessors"][attr["POSITION"]]["count"]
+    assert all(doc["accessors"][i]["count"] == count for i in attr.values())
+    assert doc["accessors"][prims[name]["indices"]]["type"] == "SCALAR"
+assert prims["a"]["indices"] == prims["b"]["indices"]
+assert attrs["a"]["NORMAL"] == attrs["b"]["NORMAL"]
+assert attrs["a"]["POSITION"] != attrs["b"]["POSITION"]
+assert nodes["c"]["extras"]["sculptis"]["decal_anchors"][0]["name"] == "logo"
+assert "TANGENT" in attrs["d"] and "TEXCOORD_0" in attrs["d"]
+color = doc["accessors"][attrs["c"]["COLOR_0"]]
+view = doc["bufferViews"][color["bufferView"]]
+offset = 28 + length + view["byteOffset"]
+colors = set(struct.iter_unpack("<4H", data[offset:offset+view["byteLength"]]))
+assert colors == {(65535,0,0,65535), (65535,65535,65535,65535)}, colors
+root = pathlib.Path.cwd()
+(root / "out").mkdir()
+subprocess.run([sys.argv[1], "eval", "--out-dir", root / "out", "--ext", "3mf", root / "a.pipe"],
+               check=True, stdout=subprocess.PIPE, timeout=30)
+assert (root / "out" / "a.3mf").read_bytes() == (root / "a.3mf").read_bytes()
+P
 echo 'load_scene("h.glb")' > ls.pipe; has load_scene "$("$p" eval --json ls.pipe 2>&1)" '"ok":true'
 "$p" eval -q --draft --render h.png --size 64x64 hue.pipe >/dev/null 2>&1; has draft "$(head -c 4 h.png | tr -d '\0')" PNG
 printf 'new a box 2 2 2\nsub a cyl 0.5 4\n' > s.txt; has compact "$("$p" eval --json --dialect compact s.txt 2>&1)" '"genus":1'
