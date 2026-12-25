@@ -53,9 +53,9 @@ pub fn ply(parts: Vec<(view str, view sculptis.mesh.Mesh)>) -> Vec<u8> {
         sculptis.export.push_f32(mut b, q.z) } }
     let base: u32 = 0
     for p in parts { let cs = if tint { sculptis.paint.tints(p.1) } else { [] }
-        for n in 0..p.1.faces.len() { let q: view Vec<u32> = p.1.faces[n]
+        for n in 0..p.1.faces.len() { let q = p.1.faces.at(n)
             sculptis.export.push_u32(mut b, q.len().to_u32())
-            for i in p.1.faces[n] { sculptis.export.push_u32(mut b, i + base) }
+            for i in q { sculptis.export.push_u32(mut b, i + base) }
             if tint { for x in [cs[n].x, cs[n].y, cs[n].z] { b.push(sculptis.paint.byte(x)) } } }
         base += p.1.verts.len().to_u32() }
     b
@@ -438,11 +438,7 @@ pub fn figures(t: str) -> Vec<f64> {
     o
 }
 
-pub fn join(mut m: sculptis.mesh.Mesh, o: sculptis.mesh.Mesh) { let base = m.verts.len().to_u32()
-    for p in o.verts { m.verts.push(p) }
-    for f in o.faces { let g: Vec<u32> = []
-        for i in f { g.push(i + base) }
-        m.faces.push(move g) } }
+pub fn join(mut m: sculptis.mesh.Mesh, o: sculptis.mesh.Mesh) { m.append(o) }
 
 /// Outlines become a solid one unit high; load(...) | scale(1, 1, h) sets the height.
 pub fn raised(r: Vec<Vec<(f64, f64)>>) -> Option<sculptis.mesh.Mesh> { let m = sculptis.flat.extrude(sculptis.flat.region_(r, [], sculptis.flat.NESTED), 0.0, 1.0)
@@ -482,7 +478,7 @@ pub fn read_dxf(t: str) -> Option<sculptis.mesh.Mesh> {
         else if kind == "3DFACE" { let b = m.verts.len().to_u32()
             for k in 0..4 { m.verts.push(sculptis.math.v3(v[10 + k], v[20 + k], v[30 + k])) }
             let same = m.verts[m.verts.len() - 1].to(m.verts[m.verts.len() - 2]) == 0.0
-            m.faces.push(if same { [b, b + 1, b + 2] } else { [b, b + 1, b + 2, b + 3] }) }
+            if same { m.faces.push_tri(b, b + 1, b + 2) } else { m.faces.push_quad(b, b + 1, b + 2, b + 3) } }
         if (kind == "LWPOLYLINE" || w == "SEQEND") && l.len() > 1 { let p = bulged(l, shut)
             if shut { r.push(move p) } else { for i in 1..p.len() { loose.push((p[i - 1], p[i])) } } }
         if w == "POLYLINE" || w == "LWPOLYLINE" || w == "SEQEND" { l.clear()

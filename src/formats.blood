@@ -236,7 +236,7 @@ pub fn body(xs: Vec<f64>, faces: Vec<Vec<f64>>, t: sculptis.math.Mat, flip: bool
             if g.is_empty() || (g[g.len() - 1] != to[k] && g[0] != to[k]) { g.push(to[k]) } }
         if g.len() < 3 { continue }
         if turn { g.reverse() }
-        m.faces.push(move g) }
+        m.faces.push(g[..]) }
     m.mat[0] = look.clone_clone()
     .Some(sculptis.forms.Piece { name: name.to_owned(), path: "", home: sculptis.math.V3.zero(), m: move m })
 }
@@ -743,7 +743,7 @@ pub fn read_vox(b: Vec<u8>) -> Option<sculptis.mesh.Mesh> {
                     voxels(b, s, dots[q], dye, t.mul(sculptis.math.Mat.translate(sculptis.math.v3((s.x * 0.5).floor(), (s.y * 0.5).floor(), (s.z * 0.5).floor()).neg())), mut out, mut tint) } } } }
     out.mat[0].color = sculptis.math.V3.splat(1.0)
     let paint: Vec<sculptis.math.V3> = []
-    for k in 0..out.faces.len() { for v in out.faces[k] { paint.push(out.verts[v.to_u64()]) }
+    for k in 0..out.faces.len() { for v in out.faces.at(k) { paint.push(out.verts[v.to_u64()]) }
         for _ in 0..3 { paint.push(sculptis.paint.value(tint[k], 0, 0)) } }
     out.mat[0].set_paint(move paint, [])
     .Some(move out)
@@ -777,8 +777,8 @@ pub fn voxels(b: Vec<u8>, size: sculptis.math.V3, at: (u64, u64), dye: Vec<sculp
                         if to[w] == std.u32.MAX { to[w] = out.verts.len().to_u32()
                             out.verts.push(t.point(sculptis.math.v3(p[0].to_f64(), p[1].to_f64(), p[2].to_f64()))) }
                         q[if high != turn { k } else { 3 - k }] = to[w] }
-                    out.faces.push([q[0], q[1], q[2]])
-                    out.faces.push([q[0], q[2], q[3]])
+                    out.faces.push_tri(q[0], q[1], q[2])
+                    out.faces.push_tri(q[0], q[2], q[3])
                     let hue = if dye.len() == 256 { dye[(c - 1).to_u64()] } else { sculptis.math.V3.splat(0.8) }
                     tint.push(hue)
                     tint.push(hue) } } } }

@@ -29,7 +29,7 @@ pub fn owners(m: sculptis.mesh.Mesh) -> Vec<u64> {
     let i: u64 = 0
     let top = m.verts.len().to_u32()
     for t in m.tri_mesh().1 {
-        while i + 1 < m.faces.len() { let f: view Vec<u32> = m.faces[i]
+        while i + 1 < m.faces.len() { let f = m.faces.at(i)
             let n = f.len()
             let (own, edge): (u64, bool) = (0, false)
             for j in 0..n { for k in 0..3 { if f[j] == t[k] { own += 1
@@ -55,11 +55,11 @@ pub fn picked(m: sculptis.mesh.Mesh, s: Vec<sculptis.math.V3>, sel: str) -> Vec<
 pub fn chosen(m: sculptis.mesh.Mesh, sel: str) -> Vec<bool> {
     let on: Vec<bool> = []
     if at(tags(m), sel) < tags(m).len() { let by = picked(m, start(m), sel)
-        for _ in m.faces { on.push(false) }
+        for _ in 0..m.faces.len() { on.push(false) }
         let of = owners(m)
         for t in 0..of.len() { if by[t] { on[of[t]] = true } }
         return on }
-    for i in 0..m.faces.len() { on.push(sculptis.inset.picked(sel, m.face_normal(m.faces[i]))) }
+    for i in 0..m.faces.len() { on.push(sculptis.inset.picked(sel, m.face_normal(m.faces.at(i)))) }
     on
 }
 
@@ -222,7 +222,7 @@ pub fn split(m: sculptis.mesh.Mesh, mut out: Vec<sculptis.mesh.Mesh>) {
             for v in ts[i] { if to[v.to_u64()] == std.u32.MAX { to[v.to_u64()] = o.verts.len().to_u32()
                     o.verts.push(vs[v.to_u64()]) }
                 f.push(to[v.to_u64()]) }
-            o.faces.push(move f)
+            o.faces.push(f[..])
             for j in 0..6 { tint.push(if j < 3 { s[i * 6 + j] } else { value(hue(s[i * 6 + j]), 0, 0) }) }
             if !uv.is_empty() { for j in 0..6 { sheet.push(if j < 3 { s[i * 6 + j] } else { uv[i * 3 + j - 3] }) } } }
         if o.faces.is_empty() { continue }

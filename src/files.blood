@@ -1455,10 +1455,12 @@ let bores: Vec<sculptis.extra.Bore> = []
 if !notes.is_empty() {
     for i in 0..this.parts.len() { for bore in sculptis.extra.bores(this.parts[i].1) { bores.push(bore) } }
 }
-let sides_v: Vec<u64> = [0u64, 1u64, 2u64]
-let views: Vec<(str, str, u64)> = std.tasks.par_map_dynamic(sides_v, 1u64, |side| {
-    draw_one_view(this, lo, k, side)
-})
+let views: Vec<(str, str, u64)> = if this.sh.pos.len() >= 100000 {
+    let sides_v: Vec<u64> = [0u64, 1u64, 2u64]
+    std.tasks.par_map_dynamic(sides_v, 1u64, |side| { draw_one_view(this, lo, k, side) })
+} else {
+    [draw_one_view(this, lo, k, 0u64), draw_one_view(this, lo, k, 1u64), draw_one_view(this, lo, k, 2u64)]
+}
 for i_2 in 0..3u64 {
     let (hid, vis, wk) = std.mem.replace(mut views[i_2], ("", "", 0u64))
     this.work = sculptis.rt.num_saturating_add_u64(this.work, wk)

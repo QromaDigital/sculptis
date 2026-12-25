@@ -172,7 +172,7 @@ let v = sculptis.math.filled(m.verts.len(), Rest { p: sculptis.math.V3.zero(), n
 let near = sculptis.math.lists(v.len())
 let vol: f64 = 0.0
 for i_1 in 0..m.faces.len() {
-let f: view Vec<u32> = m.faces[i_1]
+let f = m.faces.at(i_1)
 let p0 = m.verts[(f[0]).to_u64()]
 let a = sculptis.math.V3.zero()
 let e = sculptis.math.V3.zero()

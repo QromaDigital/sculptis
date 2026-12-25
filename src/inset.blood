@@ -30,7 +30,7 @@ let norm = sculptis.math.room<sculptis.math.V3>(m.faces.len())
 let fi = 0u64
 let on = sculptis.paint.chosen(m, sel)
 while fi < m.faces.len() {
-let f: view Vec<u32> = m.faces[fi]
+let f = m.faces.at(fi)
 let b = e.len()
 let n = m.face_normal(f)
 let k: u64 = if on[fi] { f.len() } else { 0u64 }
@@ -165,17 +165,14 @@ let ok = true
 let h_2 = 0u64
 {
 let on = sculptis.paint.chosen(m, sel)
-let a_3: Vec<Vec<u32>> = std.mem.replace(mut m.faces, Vec.new<Vec<u32>>())
-a_3.reverse()
+let a_3 = std.mem.replace(mut m.faces, sculptis.mesh.Faces.new())
 for i_2 in 0..a_3.len() {
-let w_4: Vec<u32> = match move a_3.try_pop() { .Some(o_) => o_
-.None => break }
-let f = move w_4
+let f = a_3.at(i_2)
 if on[i_2] {
 let hs: Vec<u32> = std.mem.replace(mut rims[e[h_2].f2], Vec.new<u32>())
 h_2 = (h_2 + f.len())
 ok = (ok && (hs.is_empty() || inset_side(mut m, e, hs, mut seen, m.face_normal(f), amt, depth)))
-} else { m.faces.push(move f) }
+} else { m.faces.push(f) }
 }
 }
 let bad: view str = if ((!ok) || ((depth == 0.0) && (m.area() > (area * (1.0 + 1e-6))))) {
@@ -225,7 +222,7 @@ let i = first
 while m.verts[i] != p { i += 1 }
 f.push(sculptis.rt.u32_of(i.to_i64()))
 }
-m.faces.push(move f)
+m.faces.push(f[..])
 }
 } else { ok = false }
 ok
@@ -285,7 +282,7 @@ q.push(l[k_2])
 }
 q.push(sculptis.rt.u32_of((v + j_2).to_i64()))
 q.push(sculptis.rt.u32_of((v + i).to_i64()))
-m.faces.push(move q)
+m.faces.push(q[..])
 i += 1
 }
 ok = ((ok && (c > 2)) && (!sculptis.ops.crosses(inner)))

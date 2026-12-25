@@ -531,7 +531,7 @@ base = (base + m.verts.len())
 continue
 }
 for i_3 in 0..m.faces.len() {
-let f: view Vec<u32> = m.faces[i_3]
+let f = m.faces.at(i_3)
 s.push("f")
 for i_4 in 0..f.len() {
 let i = f[i_4]
@@ -2007,7 +2007,7 @@ png_of(w, h, channels, raw, deflate(raw[..]))
 /// A picture packed on all threads, in pieces; a small one comes out as png() makes it.
 pub fn png_fast(w: u64, h: u64, channels: u64, px: Vec<u8>) -> Vec<u8> needs { std.tasks.Tasks } {
     let raw = png_rows(w, h, channels, px)
-    if raw.len() <= 524288 { return png_of(w, h, channels, raw, deflate(raw[..])) }
+    if raw.len() <= 4194304 { return png_of(w, h, channels, raw, deflate(raw[..])) }
     let at: Vec<u64> = []
     let i: u64 = 0
     while i < raw.len() { at.push(i)

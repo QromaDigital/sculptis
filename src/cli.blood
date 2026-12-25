@@ -1594,7 +1594,7 @@ why.push(": vertex coordinates must be finite numbers")
 let r_3 = false
 for i_4 in 0..m.faces.len() {
 if {
-let f: view Vec<u32> = m.faces[i_4]
+let f = m.faces.at(i_4)
 (for i_6 in 0..f.len() { if (f[i_6].to_u64() >= n) { break true } } else { false })
 } { r_3 = true
 break }
@@ -1671,9 +1671,9 @@ if !stl {
             if !vt.is_empty() {
                 let g = line_face(line, vt.len(), 1u64)
                 has = (has || (!g.is_empty()))
-                sculptis.uv.face(f_3, g, m.verts, vt, mut on)
+                sculptis.uv.face(f_3[..], g, m.verts, vt, mut on)
             }
-            m.faces.push(move f_3)
+            m.faces.push(f_3[..])
         }
         continue
     }
@@ -1688,7 +1688,7 @@ if (n == 3) || ((n > 3) && (!stl)) {
 let i_2 = m.add_vert(p)
 if stl { f_2.push(i_2) }
 }
-} else if w == 4 { m.faces.push(std.mem.take(mut f_2)) }
+} else if w == 4 { m.faces.push(f_2[..]); f_2.clear() }
 }
 cut = (stl && (!text.contains("endsolid")))
 }

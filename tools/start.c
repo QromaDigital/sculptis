@@ -49,11 +49,11 @@ static Bin bins[NUM_CLS];
 static __declspec(thread) void *tls_head[NUM_CLS];
 static __declspec(thread) uint16_t tls_cnt[NUM_CLS];
 
-// Bounded medium-block reuse cache (16 KiB .. 1 MiB, total <= 4 MiB) + 16-span (<= 1 MiB) small-span pool.
+// Bounded medium-block reuse cache (16 KiB .. 4 MiB, total <= 6 MiB) + 32-span (<= 2 MiB) small-span pool.
 #define MED_SLOTS   32
-#define MED_MAX     (1u << 20)
-#define MED_BUDGET  (4u << 20)
-#define POOL_SLOTS  16
+#define MED_MAX     (4u << 20)
+#define MED_BUDGET  (6u << 20)
+#define POOL_SLOTS  32
 static SRWLOCK med_lock;
 static size_t med_bytes;
 static struct { void *base; size_t size; } med_cache[MED_SLOTS];
@@ -318,23 +318,40 @@ void free(void *p) {
                 ReleaseSRWLockExclusive(&med_lock);
                 return;
             }
-            // Evict largest cached block if we're within budget after swap.
-            if (slot < 0) {
-                int big_i = 0;
-                for (int i = 1; i < MED_SLOTS; i++) if (med_cache[i].size > med_cache[big_i].size) big_i = i;
-                if (med_bytes - med_cache[big_i].size + sz <= MED_BUDGET) {
-                    void *ev = med_cache[big_i].base;
-                    size_t esz = med_cache[big_i].size;
-                    med_cache[big_i].base = base;
-                    med_cache[big_i].size = sz;
-                    med_bytes = med_bytes - esz + sz;
-                    ReleaseSRWLockExclusive(&med_lock);
-                    InterlockedAdd64(&gathered, -(LONG64)esz);
-                    VirtualFree(ev, 0, MEM_RELEASE);
-                    return;
+            // Evict largest cached blocks until we have a free slot and stay within MED_BUDGET.
+            void *ev_list[MED_SLOTS];
+            size_t ev_sz[MED_SLOTS];
+            int ev_n = 0;
+            while (slot < 0 || med_bytes + sz > MED_BUDGET) {
+                int big_i = -1;
+                for (int i = 0; i < MED_SLOTS; i++) {
+                    if (med_cache[i].base && (big_i < 0 || med_cache[i].size > med_cache[big_i].size)) big_i = i;
                 }
+                if (big_i < 0) break;
+                ev_list[ev_n] = med_cache[big_i].base;
+                ev_sz[ev_n] = med_cache[big_i].size;
+                med_bytes -= med_cache[big_i].size;
+                med_cache[big_i].base = 0;
+                med_cache[big_i].size = 0;
+                if (slot < 0) slot = big_i;
+                ev_n++;
+            }
+            if (slot >= 0 && med_bytes + sz <= MED_BUDGET) {
+                med_cache[slot].base = base;
+                med_cache[slot].size = sz;
+                med_bytes += sz;
+                ReleaseSRWLockExclusive(&med_lock);
+                for (int i = 0; i < ev_n; i++) {
+                    InterlockedAdd64(&gathered, -(LONG64)ev_sz[i]);
+                    VirtualFree(ev_list[i], 0, MEM_RELEASE);
+                }
+                return;
             }
             ReleaseSRWLockExclusive(&med_lock);
+            for (int i = 0; i < ev_n; i++) {
+                InterlockedAdd64(&gathered, -(LONG64)ev_sz[i]);
+                VirtualFree(ev_list[i], 0, MEM_RELEASE);
+            }
         }
         InterlockedAdd64(&gathered, -(LONG64)sz);
         VirtualFree(base, 0, MEM_RELEASE);

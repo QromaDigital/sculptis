@@ -162,7 +162,7 @@ pub fn unwrap(m: sculptis.mesh.Mesh, angle: f64, margin: f64) -> Vec<[f64; 2]> {
         vs: vs,
         ts: ts,
         twin: sculptis.math.filled32(n * 3, NONE),
-        uv: sculptis.math.filled(n * 3, [0.0, 0.0]),
+        uv: Vec.new<[f64; 2]>(),
         piece: sculptis.math.filled32(n, 0u32),
     }
     let dir_len = Vec.with_capacity<f64>(n)
@@ -215,6 +215,8 @@ pub fn unwrap(m: sculptis.mesh.Mesh, angle: f64, margin: f64) -> Vec<[f64; 2]> {
             }
         }
     }
+    // Allocate `net.uv` AFTER `emap`/`dir`/`first_h`/`second_h` have been freed (~6 MB lower peak!).
+    net.uv = sculptis.math.filled(n * 3, [0.0f64, 0.0f64])
     let size: Vec<sculptis.math.V3> = []
     {
         let keys = Vec.with_capacity<u64>(n)
@@ -242,7 +244,9 @@ pub fn unwrap(m: sculptis.mesh.Mesh, angle: f64, margin: f64) -> Vec<[f64; 2]> {
             }
         }
     }
-    // Release twin half-edge array and triangle lengths before packing and output allocation.
+    // Release geometry & twin arrays before skyline packing and in-place UV transform.
+    net.vs = []
+    net.ts = []
     net.twin = []
     dir_len = []
 

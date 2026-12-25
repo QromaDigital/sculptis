@@ -259,11 +259,42 @@ pub enum Value {
     Num(f64)
     Str(str)
     List(Vec<Value>)
+    /// Compact native 2D polygon loop list (avoids boxing each `(x, y)` into `Value.List`).
+    Loops(Vec<Vec<(f64, f64)>>)
     Mesh(sculptis.mesh.Mesh)
     Sym(str)
     Rig(sculptis.rig.Rig)
     PartRef
     None
+}
+
+pub fn loops_to_vec(ls: Vec<Vec<(f64, f64)>>) -> Vec<Value> {
+    if ls.len() == 1 {
+        let l: view Vec<(f64, f64)> = ls[0]
+        let out = Vec.with_capacity<Value>(l.len())
+        for i in 0..l.len() {
+            let p = l[i]
+            let pr = Vec.with_capacity<Value>(2u64)
+            pr.push(Value.Num(p.0))
+            pr.push(Value.Num(p.1))
+            out.push(Value.List(move pr))
+        }
+        return out
+    }
+    let out = Vec.with_capacity<Value>(ls.len())
+    for i in 0..ls.len() {
+        let l: view Vec<(f64, f64)> = ls[i]
+        let o = Vec.with_capacity<Value>(l.len())
+        for j in 0..l.len() {
+            let p = l[j]
+            let pr = Vec.with_capacity<Value>(2u64)
+            pr.push(Value.Num(p.0))
+            pr.push(Value.Num(p.1))
+            o.push(Value.List(move pr))
+        }
+        out.push(Value.List(move o))
+    }
+    out
 }
 
 pub fn list_val(move v: Vec<Value>) -> Value { Value.List(v) }
@@ -812,6 +843,7 @@ _ => .None
 @overflow(wrap)
 pub fn to_pts2(v: Value) -> Option<Vec<(f64, f64)>> {
 match v {
+.Loops(ls) if ls.len() == 1 => Option<Vec<(f64, f64)>>.Some(ls[0].clone())
 .List(xs) => {
 let out: Vec<(f64, f64)> = Vec.new<(f64, f64)>()
 for i_1 in 0..xs.len() {
@@ -828,6 +860,12 @@ _ => Option<Vec<(f64, f64)>>.None
 @overflow(wrap)
 pub fn to_pts3(v: Value) -> Option<Vec<sculptis.math.V3>> {
 match v {
+.Loops(ls) if ls.len() == 1 => {
+let l: view Vec<(f64, f64)> = ls[0]
+let out = Vec.with_capacity<sculptis.math.V3>(l.len())
+for i in 0..l.len() { out.push(sculptis.math.v3(l[i].0, l[i].1, 0.0)) }
+Option<Vec<sculptis.math.V3>>.Some(move out)
+}
 .List(xs) => {
 let out: Vec<sculptis.math.V3> = []
 for i_1 in 0..xs.len() {
@@ -1038,6 +1076,7 @@ match v {
 .Num(n) => (n != 0.0)
 .Str(s) => (!s.is_empty())
 .List(l) => (!l.is_empty())
+.Loops(ls) => (!ls.is_empty())
 .Mesh(_) | .PartRef | .Rig(_) => true
 .Sym(s_2) => (!is_false(s_2))
 .None => false
@@ -1390,6 +1429,7 @@ s_3
 }
 .Mesh(m) => "<mesh V=${m.verts.len()} F=${m.faces.len()}>"
 .PartRef => "<mesh>"
+.Loops(ls) => show(Value.List(loops_to_vec(ls)))
 .List(xs) => {
 let s_4 = "["
 let first = true
@@ -1851,7 +1891,7 @@ let bits = 65u32 - (m.faces.len()).leading_zeros().to_u32()
 let set = sculptis.math.filled((1u64 << bits.to_u64()), 0u64)
 let n = 0u64
 for i_2 in 0..m.faces.len() {
-let f: view Vec<u32> = m.faces[i_2]
+let f = m.faces.at(i_2)
 let h = 1u64
 let a: u64 = hs[((match sculptis.rt.slice_last_c(f[..]) {
 .Some(o_4) => o_4
@@ -2409,6 +2449,7 @@ match best {
 }
 7 => match sculptis.rt.slice_get(a.pos[..], 0u64) {
 .Some(.List(v_3)) => (v_3.len()).to_f64()
+.Some(.Loops(ls)) => (if ls.len() == 1 { ls[0].len() } else { ls.len() }).to_f64()
 .Some(.Str(s)) => (s.len()).to_f64()
 _ => { return Result<Option<Value>, str>.Err("len needs a list or a string") }
 }
@@ -2539,6 +2580,9 @@ Result<Option<Value>, str>.Ok(Option<Value>.Some(Value.Num(r)))
 }
 
 pub fn loops_of(v: Value) -> Option<Vec<Vec<(f64, f64)>>> {
+if v is .Loops(ls) {
+    return if ls.is_empty() { Option<Vec<Vec<(f64, f64)>>>.None } else { Option<Vec<Vec<(f64, f64)>>>.Some(ls.clone()) }
+}
 let out: Vec<Vec<(f64, f64)>> = Vec.new<Vec<(f64, f64)>>()
 if add_loops(v, mut out) && (!out.is_empty()) {
 Option<Vec<Vec<(f64, f64)>>>.Some(move out)
@@ -2547,6 +2591,10 @@ Option<Vec<Vec<(f64, f64)>>>.Some(move out)
 
 @overflow(wrap)
 pub fn add_loops(v: Value, mut out: Vec<Vec<(f64, f64)>>) -> bool {
+if v is .Loops(ls) {
+    for i in 0..ls.len() { out.push(ls[i].clone()) }
+    return !ls.is_empty()
+}
 let nil_vs: Vec<Value> = []
 match move to_pts2(v) {
 .Some(l) => out.push(move l)
@@ -2868,24 +2916,7 @@ let why: view str = if fine {
 } else { ": sizes must be numbers above 0" }
 return Result<Option<Value>, str>.Err("${a.fname}$why")
 }
-let out_2 = Vec.with_capacity<Value>(ls.len())
-for i_4 in 0..ls.len() {
-let l_6: view Vec<(f64, f64)> = ls[i_4]
-let o_5 = Vec.with_capacity<Value>(l_6.len())
-for i_5 in 0..l_6.len() {
-let p_2 = l_6[i_5]
-let pr = Vec.with_capacity<Value>(2u64)
-pr.push(Value.Num(p_2.0))
-pr.push(Value.Num(p_2.1))
-o_5.push(Value.List(move pr))
-}
-out_2.push(list_val(move o_5))
-}
-Result<Option<Value>, str>.Ok(if (out_2.len() == 1) {
-out_2.try_pop()
-} else {
-Option<Value>.Some(list_val(move out_2))
-})
+Result<Option<Value>, str>.Ok(Option<Value>.Some(Value.Loops(move ls)))
 }
 
 @overflow(wrap)
@@ -3954,6 +3985,7 @@ match this {
 .Num(x) => Value.Num(x)
 .Str(s) => text_val(s.clone())
 .List(xs) => list_val(xs.clone())
+.Loops(ls) => Value.Loops(ls.clone())
 .Mesh(m) => Value.Mesh(m.dup())
 .PartRef => Value.PartRef
 .Sym(s_2) => sym_val(s_2)
@@ -3966,7 +3998,7 @@ pub fn Value.kind(this: Value) -> view str {
 match this {
 .Num(_) => "number"
 .Str(_) => "string"
-.List(_) => "list"
+.List(_) | .Loops(_) => "list"
 .Mesh(_) => "mesh"
 .PartRef => "mesh"
 .Sym(_) => "name"
@@ -4009,18 +4041,11 @@ Scene { parts: Vec.new<(str, sculptis.mesh.Mesh)>(), glb_instances: Option<Vec<G
 
 @overflow(wrap)
 pub fn Scene.uv_maps(this: Scene) -> bool {
-let nil_ps: Vec<sculptis.math.V3> = []
-{
-let r_1 = false
-for i_2 in 0..this.parts.len() {
-if {
-let p: view (str, sculptis.mesh.Mesh) = this.parts[i_2]
-(p.1.mat[0].has_uv() && (p.1.mat[0].ti != [0u8; 5]))
-} { r_1 = true
-break }
-}
-r_1
-}
+    for i in 0..this.parts.len() {
+        let p: view (str, sculptis.mesh.Mesh) = this.parts[i]
+        if p.1.mat[0].has_uv() && p.1.mat[0].ti != [0u8; 5] { return true }
+    }
+    false
 }
 
 @overflow(wrap)
@@ -4149,7 +4174,7 @@ if (match sculptis.rt.slice_first(this.pos[..]) {
 .Some(.Mesh(_)) => true
 _ => false
 }) {
-if move std.mem.replace(mut this.pos[0], Value.Mesh(sculptis.mesh.Mesh { verts: [], faces: [], mat: [], smooth: 0.0, pivot: Option<sculptis.mesh.Pivot>.None })) is .Mesh(m) {
+if move std.mem.replace(mut this.pos[0], Value.Mesh(sculptis.mesh.Mesh { verts: [], faces: sculptis.mesh.Faces.new(), mat: [], smooth: 0.0, pivot: Option<sculptis.mesh.Pivot>.None })) is .Mesh(m) {
 return .Ok(move m)
 }
 }
@@ -5057,6 +5082,7 @@ let (x_at, x_step, x_n): (f64, f64, u64) = match span { .Some(p) => p
 let it: Value = if span.is_some() { Value.List(Vec.new<Value>()) } else { Interp.eval(mut this, prog, iter.view())? }
 let xs_2: Vec<Value> = match move it {
 .List(xs) => xs
+.Loops(ls) => loops_to_vec(ls)
 v_3 => { return .Err("cannot iterate over a ${Value.kind(v_3)}") }
 }
 let mark = this.vars.len()
@@ -5146,6 +5172,11 @@ let av = Interp.eval(mut this, prog, a_4.view())?
 let iv = Interp.eval(mut this, prog, i_2.view())?
 match move (av, iv) {
 (.List(xs_6), .Num(n_2)) => {
+let k_2 = list_index(n_2, xs_6.len())?
+Result<Value, str>.Ok(Value.clone_clone(xs_6[k_2]))
+}
+(.Loops(ls_6), .Num(n_2)) => {
+let xs_6 = loops_to_vec(ls_6)
 let k_2 = list_index(n_2, xs_6.len())?
 Result<Value, str>.Ok(Value.clone_clone(xs_6[k_2]))
 }
@@ -6020,7 +6051,7 @@ Result<Value, str>.Ok(mesh_val(move m))
 pub fn Interp.rest_of(this: Interp, m: sculptis.mesh.Mesh, v: Value) -> (u64, u64) {
 let key = sculptis.rig.key(v, sculptis.rig.heat_mark(m.verts, 0u64), false)
 for i_1 in 0..m.faces.len() {
-let f: view Vec<u32> = m.faces[i_1]
+let f = m.faces.at(i_1)
 for i_2 in 0..f.len() {
 let i = f[i_2]
 key = (key ^ i.to_u64()).wrapping_mul(11400714819323198485u64)
@@ -6412,7 +6443,7 @@ r_22
 let r_24 = false
 for i_25 in 0..p_2.faces.len() {
 if {
-let f_2: view Vec<u32> = p_2.faces[i_25]
+let f_2 = p_2.faces.at(i_25)
 (sculptis.mesh.warped_quad(p_2, f_2) != 0)
 } { r_24 = true
 break }

@@ -46,7 +46,7 @@ pub struct Near {
 }
 
 @overflow(wrap)
-pub fn face(f: Vec<u32>, g: Vec<u32>, vs: Vec<sculptis.math.V3>, vt: Vec<sculptis.math.V3>, mut out: Vec<sculptis.math.V3>) {
+pub fn face(f: [u32], g: Vec<u32>, vs: Vec<sculptis.math.V3>, vt: Vec<sculptis.math.V3>, mut out: Vec<sculptis.math.V3>) {
 let ok: bool = ((f.len() == g.len()) && (for i_2 in 0..g.len() { if !((g[i_2].to_u64() < vt.len())) { break false } } else { true }))
 for i_3 in 0..(sculptis.rt.num_saturating_sub_u64(f.len(), 2u64) * 6) {
 let i_2 = i_3
