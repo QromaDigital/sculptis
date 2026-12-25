@@ -2,13 +2,68 @@
 
 A 3D modelling and rendering engine for AI agents and for scripts, written in [Blood](https://github.com/anomalyco/blood). A short text script goes in; a mesh, a picture or a drawing comes out. It is one Windows program with no other files needed, and it also runs in the browser.
 
+![A walnut table with a blue vase, a copper bowl and a brass lamp, rendered by Sculptis](docs/table.png)
+
+The whole scene is [13 lines of text](examples/table.pipe). A smaller example, a plate with rounded corners and four holes, checked as it is built:
+
 ```
 units("mm")
 plate = box(60, 40, 5, z0=0) | bevel(vertical, 4, segs=6) | cut(cyl(2.5, 20), at=[(x, y, 0) for x in (-24, 24) for y in (-14, 14)])
 assert section_loops(plate, 2.5) == 5, "four holes"
 ```
 
-Download `sculptis.exe` from the [latest release](https://github.com/GamerDubz/sculptis/releases/latest), or build it as shown below. The Windows program is about 1.1 MB. It unpacks frequently used code at startup and the rest on demand.
+Download `sculptis.exe` from the [latest release](https://github.com/QromaDigital/sculptis/releases/latest), or build it as shown below. The Windows program is about 1.1 MB. It unpacks frequently used code at startup and the rest on demand.
+
+## Status
+
+Sculptis is young and still being worked on. Version 0.1.4 is the latest version, and it is what you find here. The script language may still change between versions.
+
+New in 0.1.4:
+
+- Faster cuts, mesh reduction, 2D shapes and clearance checks on large models, and faster exports. See [Speed](#speed).
+- An MCP server that remembers earlier steps, so an agent does not rebuild the whole model on every turn.
+- A benchmark suite that also checks that the output stays the same.
+
+Found a problem? [Open an issue](https://github.com/QromaDigital/sculptis/issues) with the script that shows it.
+
+## Size and performance
+
+Sculptis 0.1.3, [Bob](https://github.com/Bndrwe/bob) 1.3 and [Sculta](https://github.com/wrong-nebula/sculta) 0.5.1, each the latest release for Windows when this was measured on 25 December 2026, making the same models from the same scripts.
+
+| | Sculptis | Bob | Sculta |
+|---|---|---|---|
+| Program size | **1.15 MB** | 1.21 MB | 8.52 MB |
+| 30 small parts, average | 19.7 ms | **18.0 ms** | 24.0 ms |
+| 6 larger models, average | **92 ms** | 110 ms | 114 ms |
+| Peak memory, small parts | 7.4 MB | **5.1 MB** | 6.3 MB |
+
+A time is the whole run: start the program, build the model, save a GLB. On small parts most of that is Windows starting the program.
+
+The larger models, in milliseconds:
+
+| | Sculptis | Bob | Sculta |
+|---|---|---|---|
+| Plate with 441 holes | **270** | 324 | 559 |
+| Gear with 60 teeth | **47** | 49 | 80 |
+| Ball with 120 dimples | 372 | 570 | **311** |
+| One dense sphere cut from another | 166 | 333 | **108** |
+| Panel with 135 vents | 34 | **29** | 70 |
+| Box smoothed six times | 23 | **20** | 22 |
+
+### Same models
+
+A model counts only if all three programs made the same shape: closed, with the volume, surface area and size within 0.01% of each other. This is measured from the saved files. Two of Bob's 32 benchmark parts are left out because Sculta smooths them differently, and round shapes stay within the number of sides Sculta allows. The number of triangles on flat faces can still differ a little.
+
+### How it was measured
+
+On a Ryzen 5 2600 with 16 GB of memory and Windows 11, in normal use. Times are the median of 12 runs (small parts) and 9 runs (larger models), with the programs taking turns in random order; averages are geometric means. The small parts are Bob's own benchmark set. The larger models were written for this test, so treat them as six examples and not as a verdict.
+
+Every number is in [`bench/`](bench). To run it yourself on Windows:
+
+```
+python bench/compare.py sculptis=build/sculptis.exe bob=bob.exe sculta=sculta.exe
+python bench/compare.py --set large --reps 9 sculptis=build/sculptis.exe bob=bob.exe sculta=sculta.exe
+```
 
 ## Use
 
@@ -26,6 +81,10 @@ sculptis doctor                                          checks that everything 
 sculptis ledger session.jsonl                            sums up a recorded session
 sculptis spec                                            the language; also: spec more, stdlib, gbnf, compact
 ```
+
+![An aluminium flange with a bore and six bolt holes](docs/flange.png)
+
+That is [`examples/flange.pipe`](examples/flange.pipe): `sculptis eval examples/flange.pipe --render flange.png --out flange.step`
 
 By default, `--out` saves the last part. Add `--scene` to save all visible parts. GLB preserves vertex colours, materials on individual faces, tangents and decal anchors. See `sculptis spec more` for the script commands.
 
@@ -65,7 +124,7 @@ Serve the folder over HTTP to open the page, for example `python -m http.server 
 The modelling code in `src/` is a Blood package. Blood 0.0.21 can add it straight from this repository:
 
 ```
-blood pkg add github:GamerDubz/sculptis --branch main --path src --name sculptis --caps=Scheduler --allow-ffi
+blood pkg add github:QromaDigital/sculptis --branch main --path src --name sculptis --caps=Scheduler --allow-ffi
 ```
 
 Then call it, for example `sculptis.mesh.make_box(2.0, 3.0, 4.0).volume()`. Reading and writing files is part of the program and is not set up for other projects.

@@ -2,7 +2,7 @@
 
 Sculptis builds on the work of other open source projects. Thank you to their authors:
 
-- [Bob](https://github.com/Bndrwe/bob)
+- [Bob](https://github.com/Bndrwe/bob), whose benchmark parts are also in `bench/parts`
 - [Sculta](https://github.com/wrong-nebula/sculta)
 - [Blood](https://github.com/anomalyco/blood), the language it is written in
 

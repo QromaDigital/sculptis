@@ -1,0 +1,9 @@
+# A flanged hub with six bolt holes and a bore. Edges are rounded first, then the holes are cut.
+units("mm")
+flange = cyl(40, 8, z0=0, segs=96) | bevel(top_rim, 1, segs=3)
+  | add(cyl(20, 30, z0=0, segs=96) | bevel(top_rim, 1, segs=3))
+  | cut(cyl(12, 80, segs=96))
+  | cut(cyl(3.3, 40, segs=32), at=[(30 * cos(radians(a)), 30 * sin(radians(a)), 0) for a in range(0, 360, 60)])
+  | mat("aluminum", round=0)
+assert section_loops(flange, 4) == 8, "outline, bore and six bolt holes"
+camera((85, -105, 85), (0, 0, 10), fov=34)

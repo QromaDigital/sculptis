@@ -1,0 +1,3 @@
+a = icosphere(1, 5)
+b = icosphere(1, 5) | move(0.7, 0.13, 0.21)
+c = a | cut(b)
