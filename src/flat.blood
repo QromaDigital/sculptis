@@ -518,11 +518,14 @@ pub fn tidy(from_: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
 pub fn offset(ls: Vec<Vec<(f64, f64)>>, d: f64, segs: u64) -> Vec<Vec<(f64, f64)>> {
     let out: Vec<Vec<(f64, f64)>> = []
     let holes: Vec<Vec<(f64, f64)>> = []
+    let hole_simple: Vec<bool> = []
     for i_1 in 0..ls.len() {
         let l = tidy(ls[i_1])
         let turned = sculptis.csg.area2(l) < 0.0
         let hole = turned && ls.len() > 1
         if turned { l.reverse() }
+        let was_convex = hole && is_convex_2d(l)
+        let all_outer = was_convex
         let o = Vec.with_capacity<(f64, f64)>(l.len() * 2)
         for i in 0..l.len() {
             let corner = sculptis.ops.corner(l, i)
@@ -532,6 +535,7 @@ pub fn offset(ls: Vec<Vec<(f64, f64)>>, d: f64, segs: u64) -> Vec<Vec<(f64, f64)
             let g = sculptis.elementary.arc_of_atan2(n.cross(m).z, n.dot(m))
             let k = 1.0 + n.dot(m)
             if g * d < 0.0 {
+                all_outer = false
                 o.push((b.0 + n.x * d, b.1 + n.y * d))
                 o.push((b.0, b.1))
                 o.push((b.0 + m.x * d, b.1 + m.y * d))
@@ -553,12 +557,15 @@ pub fn offset(ls: Vec<Vec<(f64, f64)>>, d: f64, segs: u64) -> Vec<Vec<(f64, f64)
                 o.push((b.0 + m.x * d, b.1 + m.y * d))
             }
         }
-        if hole { holes.push(move o) } else { out.push(move o) }
+        if hole {
+            let simple = all_outer && is_convex_2d(o) && sculptis.csg.area2(o) > 0.0
+            hole_simple.push(simple)
+            holes.push(move o)
+        } else { out.push(move o) }
     }
     // Exact disjoint-hole decomposition for `AROUND`: when there is 1 outer loop and multiple
     // holes whose offset bounding boxes are strictly inside the outer boundary, disjoint from
-    // all outer edges, and pairwise disjoint from each other, resolve each hole independently
-    // in O(sum E_i) instead of O(H * sum E_i)!
+    // all outer edges, and pairwise disjoint from each other, resolve each hole independently.
     if out.len() == 1 && holes.len() > 1 {
         let out_clean = region_core(out, [], AROUND)
         if out_clean.len() == 1 && sculptis.csg.area2(out_clean[0]) > 0.0 {
@@ -586,7 +593,6 @@ pub fn offset(ls: Vec<Vec<(f64, f64)>>, d: f64, segs: u64) -> Vec<Vec<(f64, f64)
                     }
                 }
                 if !disjoint { break }
-                // Check no edge of the outer loop overlaps this hole's bbox.
                 let prev = ol[ol.len() - 1]
                 for k in 0..ol.len() {
                     let cur = ol[k]
@@ -609,6 +615,15 @@ pub fn offset(ls: Vec<Vec<(f64, f64)>>, d: f64, segs: u64) -> Vec<Vec<(f64, f64)
                 let res = Vec.with_capacity<Vec<(f64, f64)>>(1 + holes.len())
                 res.push(out_clean[0].clone())
                 for i in 0..holes.len() {
+                    // An outward-offset convex hole cannot self-intersect: emit CW tidy loop in O(V) with zero grid allocs!
+                    if hole_simple[i] {
+                        let c = tidy(holes[i])
+                        c.reverse()
+                        if c.len() >= 3 && sculptis.csg.area2(c).abs() > size_est * size_est * 1e-12 {
+                            res.push(move c)
+                        }
+                        continue
+                    }
                     let hb = h_boxes[i]
                     let m_pad = sculptis.math.fmax(hb.2 - hb.0, hb.3 - hb.1) + 1.0
                     let bb: Vec<(f64, f64)> = [

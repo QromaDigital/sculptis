@@ -37,50 +37,81 @@ c.mul((1.0 / (v.len()).to_f64()))
 pub fn split(pl: Plane, move p: Poly, mut cof: Vec<Poly>, mut cob: Vec<Poly>, mut front: Vec<Poly>, mut back: Vec<Poly>, eps: f64) {
 let ptype = 0u8
 let k = p.v.len()
-let types = sculptis.math.room<u8>(k)
+let small: [u8; 32] = [0u8; 32]
+let big: Vec<u8> = if k > 32 { sculptis.math.room<u8>(k) } else { [] }
 for i in 0..k {
-let t = pl.n.dot(p.v[i]) - pl.w
-let ty: u8 = if (t < (-eps)) {
-BACK
-} else if t > eps {
-FRONT
-} else { COPLANAR }
-ptype |= ty
-types.push(ty)
+    let t = pl.n.dot(p.v[i]) - pl.w
+    let ty: u8 = if t < (-eps) { BACK } else if t > eps { FRONT } else { COPLANAR }
+    ptype |= ty
+    if k <= 32 { small[i] = ty } else { big.push(ty) }
 }
 if ptype == COPLANAR {
-if pl.n.dot(p.n) > 0.0 { cof.push(move p) } else { cob.push(move p) }
+    if pl.n.dot(p.n) > 0.0 { cof.push(move p) } else { cob.push(move p) }
 } else if ptype == FRONT {
-front.push(move p)
+    front.push(move p)
 } else if ptype == BACK {
-back.push(move p)
+    back.push(move p)
 } else {
-let f: Vec<sculptis.math.V3> = []
-let b: Vec<sculptis.math.V3> = []
-let i_2 = 0u64
-while i_2 < k {
-let j = (i_2 + 1) % k
-let ti = types[i_2]
-let tj = types[j]
-let vi = p.v[i_2]
-let vj = p.v[j]
-if ti != BACK { f.push(vi) }
-if ti != FRONT { b.push(vi) }
-if (ti | tj) == SPANNING {
-let t_2 = (pl.w - pl.n.dot(vi)) / pl.n.dot(vj.sub(vi))
-let v = vi.lerp(vj, t_2)
-f.push(v)
-b.push(v)
-}
-i_2 += 1
-}
-if f.len() >= 3 {
-front.push(Poly { v: f, n: p.n, w: p.w, id: p.id, tag: p.tag })
-}
-if b.len() >= 3 {
-back.push(Poly { v: b, n: p.n, w: p.w, id: p.id, tag: p.tag })
+    let f = Vec.with_capacity<sculptis.math.V3>(k + 1)
+    let b = Vec.with_capacity<sculptis.math.V3>(k + 1)
+    let i_2 = 0u64
+    while i_2 < k {
+        let j = if i_2 + 1 < k { i_2 + 1 } else { 0u64 }
+        let ti = if k <= 32 { small[i_2] } else { big[i_2] }
+        let tj = if k <= 32 { small[j] } else { big[j] }
+        let vi = p.v[i_2]
+        let vj = p.v[j]
+        if ti != BACK { f.push(vi) }
+        if ti != FRONT { b.push(vi) }
+        if (ti | tj) == SPANNING {
+            let t_2 = (pl.w - pl.n.dot(vi)) / pl.n.dot(vj.sub(vi))
+            let v = vi.lerp(vj, t_2)
+            f.push(v)
+            b.push(v)
+        }
+        i_2 += 1
+    }
+    if f.len() >= 3 { front.push(Poly { v: f, n: p.n, w: p.w, id: p.id, tag: p.tag }) }
+    if b.len() >= 3 { back.push(Poly { v: b, n: p.n, w: p.w, id: p.id, tag: p.tag }) }
 }
 }
+
+/// Zero-overhead two-way polygon plane clip returning `(front_or_coplanar, back)` without allocating Vec<Poly> scratch.
+@overflow(wrap)
+fn split_two(pl: Plane, move p: Poly, eps: f64) -> (Option<Poly>, Option<Poly>) {
+let ptype = 0u8
+let k = p.v.len()
+let small: [u8; 32] = [0u8; 32]
+let big: Vec<u8> = if k > 32 { sculptis.math.room<u8>(k) } else { [] }
+for i in 0..k {
+    let t = pl.n.dot(p.v[i]) - pl.w
+    let ty: u8 = if t < (-eps) { BACK } else if t > eps { FRONT } else { COPLANAR }
+    ptype |= ty
+    if k <= 32 { small[i] = ty } else { big.push(ty) }
+}
+if ptype != SPANNING {
+    return (.Some(move p), .None)
+}
+let f = Vec.with_capacity<sculptis.math.V3>(k + 1)
+let b = Vec.with_capacity<sculptis.math.V3>(k + 1)
+for i_2 in 0..k {
+    let j = if i_2 + 1 < k { i_2 + 1 } else { 0u64 }
+    let ti = if k <= 32 { small[i_2] } else { big[i_2] }
+    let tj = if k <= 32 { small[j] } else { big[j] }
+    let vi = p.v[i_2]
+    let vj = p.v[j]
+    if ti != BACK { f.push(vi) }
+    if ti != FRONT { b.push(vi) }
+    if (ti | tj) == SPANNING {
+        let t_2 = (pl.w - pl.n.dot(vi)) / pl.n.dot(vj.sub(vi))
+        let v = vi.lerp(vj, t_2)
+        f.push(v)
+        b.push(v)
+    }
+}
+let pf: Option<Poly> = if f.len() >= 3 { .Some(Poly { v: f, n: p.n, w: p.w, id: p.id, tag: p.tag }) } else { .None }
+let pb: Option<Poly> = if b.len() >= 3 { .Some(Poly { v: b, n: p.n, w: p.w, id: p.id, tag: p.tag }) } else { .None }
+(pf, pb)
 }
 
 pub struct Node {
@@ -100,12 +131,10 @@ pub fn to_polys(m: sculptis.mesh.Mesh) -> Vec<(Poly, u64)> {
 let out = Vec.with_capacity<(Poly, u64)>(m.faces.len())
 let single = sculptis.mesh.Mesh.new()
 for fi in 0..m.faces.len() {
-let f: view Vec<u32> = m.faces[fi]
+let f = m.faces.at(fi)
 if (f.len() > 3) && (!sculptis.mesh.face_is_convex(m, f)) {
 single.verts.clear()
-{
-let _ = std.mem.take(mut single.faces)
-}
+single.faces.clear()
 for i_1 in 0..f.len() {
 let i = f[i_1]
 single.verts.push(m.verts[i.to_u64()])
@@ -116,7 +145,7 @@ while i_2 < f.len() {
 idx.push(sculptis.rt.u32_of(i_2.to_i64()))
 i_2 += 1
 }
-single.faces.push(move idx)
+single.faces.push(idx[..])
 let (vs, ts) = single.tri_mesh()
 for i_3 in 0..ts.len() {
 let t: [u32; 3] = ts[i_3]
@@ -146,11 +175,26 @@ let est_v = 0u64
 for i_0 in 0..np { est_v += polys[i_0].v.len(); }
 m.verts.reserve(est_v)
 m.faces.reserve(np)
+let tmp_f: Vec<u32> = []
 for i_1 in 0..np {
     let pv: view Vec<sculptis.math.V3> = polys[i_1].v
-    let f = sculptis.math.room<u32>(pv.len())
-    for i_4 in 0..pv.len() { f.push(m.add_vert(pv[i_4])) }
-    m.faces.push(move f)
+    let plen = pv.len()
+    if plen == 3 {
+        let a = m.add_vert(pv[0])
+        let b = m.add_vert(pv[1])
+        let c = m.add_vert(pv[2])
+        m.faces.push_tri(a, b, c)
+    } else if plen == 4 {
+        let a = m.add_vert(pv[0])
+        let b = m.add_vert(pv[1])
+        let c = m.add_vert(pv[2])
+        let d = m.add_vert(pv[3])
+        m.faces.push_quad(a, b, c, d)
+    } else {
+        tmp_f.clear()
+        for i_4 in 0..plen { tmp_f.push(m.add_vert(pv[i_4])) }
+        m.faces.push(tmp_f[..])
+    }
 }
 if (eps > 0.0) && eps.is_finite() { sculptis.mesh.weld(mut m, eps) } else { cleanup(mut m) }
 m
@@ -477,7 +521,7 @@ let parent = sculptis.math.iota(nv)
 let fi = 0u64
 while fi < m.faces.len() {
 if !face_cand[fi] {
-let f: view Vec<u32> = m.faces[fi]
+let f = m.faces.at(fi)
 let r0 = sculptis.mesh.find(mut parent, (f[0]).to_u64())
 {
 let s_3 = 1u64
@@ -496,7 +540,7 @@ let comp_state = sculptis.math.filled(nv, 0u8)
 let ins = sculptis.math.filled(n, false)
 for i_2 in 0..n {
 if !cand[i_2] {
-let f_2: view Vec<u32> = m.faces[polys[i_2].1]
+let f_2 = m.faces.at(polys[i_2].1)
 let r_2 = sculptis.mesh.find(mut parent, (f_2[0]).to_u64())
 if comp_state[r_2] == 0 {
 comp_state[r_2] = if RayGrid.inside(ray, middle(polys[i_2].0.v)) {
@@ -580,7 +624,7 @@ boolean_of(move a, b, op, false)
 /// `touching` says that b is made of cutters that touch or overlap each other.
 @overflow(wrap)
 pub fn boolean_of(move a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, op: Op, touching: bool) -> sculptis.mesh.Mesh {
-if op == Op.Union { a.uv_with(b) }
+if op == Op.Union { a.uv_with(b) } else { a.materialize_uv() }
 let r: Result<(), bool> = near_or_moved(mut a, b, op)
 if (r).is_ok() { return a }
 let o = boolean_try(a, b, op, true, touching)
@@ -632,7 +676,7 @@ let sv: Vec<sculptis.math.V3> = []
 let holes: Vec<u32> = []
 let seen = sculptis.math.filled(nv, false)
 for i_5 in 0..p.faces.len() {
-let f: view Vec<u32> = p.faces[i_5]
+let f = p.faces.at(i_5)
 for i_6 in 0..f.len() {
 let v = f[i_6]
 let i = v.to_u64()
@@ -680,12 +724,7 @@ n += 1
 sculptis.rt.u32_of((n - 1).to_i64())
 })
 }
-for i_9 in 0..r.faces.len() {
-{
-let at_11 = i_9
-for i_10 in 0..r.faces[at_11].len() { r.faces[at_11][i_10] = map[(r.faces[at_11][i_10]).to_u64()] }
-}
-}
+r.faces.remap_verts(map[..])
 ok = ((ok && open_dir(r.faces, mut x)) && (x.len() == y.len()))
 let j_3 = 0u64
 while ok && (j_3 < x.len()) {
@@ -698,16 +737,20 @@ if ok {
 while a.verts.len() < n { a.verts.push(sculptis.math.V3.zero()) }
 for j_4 in 0..map.len() { a.verts[(map[j_4]).to_u64()] = r.verts[j_4] }
 }
-let src: Vec<Vec<u32>> = if ok { std.mem.take(mut r.faces) } else { std.mem.take(mut p.faces) }
-while move src.try_pop() is .Some(f_2) { a.faces.push(move f_2) }
+let src: view sculptis.mesh.Faces = if ok { r.faces } else { p.faces }
+let si = src.len()
+while si > 0 {
+    si -= 1
+    a.faces.push(src.at(si))
+}
 if ok && (!holes.is_empty()) { drop_unused(mut a) }
 if ok { Result<(), bool>.Ok(()) } else { Result<(), bool>.Err((!closes)) }
 }
 
 @overflow(wrap)
-pub fn apart(a: sculptis.mesh.Mesh, f: Vec<u32>, t: sculptis.mesh.Mesh, pad: f64) -> bool {
+pub fn apart(a: sculptis.mesh.Mesh, f: [u32], t: sculptis.mesh.Mesh, pad: f64) -> bool {
 for j in 0..t.faces.len() {
-let g: view Vec<u32> = t.faces[j]
+let g = t.faces.at(j)
 let n = t.face_normal(g)
 let w = n.dot(t.verts[(g[0]).to_u64()]) + pad
 let ok = true
@@ -750,7 +793,7 @@ code.push(c)
 let t_2: Vec<(sculptis.math.V3, sculptis.math.V3, sculptis.math.V3)> = Vec.new<(sculptis.math.V3, sculptis.math.V3, sculptis.math.V3)>()
 let cnt = 0u64
 for fi in 0..nf {
-let f: view Vec<u32> = a.faces[fi]
+let f = a.faces.at(fi)
 let c_2 = std.u64.MAX
 for i_6 in 0..f.len() {
 let v = f[i_6]
@@ -781,9 +824,10 @@ seen[v_2.to_u64()] = true
 }
 if (!same) && ((cnt * 2) > nf) { return .None }
 let p_2 = sculptis.mesh.Mesh.new()
+let perm = sculptis.math.iota(nf)
 let w = 0u64
 for fi_2 in 0..nf {
-let f_2: view Vec<u32> = a.faces[fi_2]
+let f_2 = a.faces.at(fi_2)
 let stay = !close[fi_2]
 for i_9 in 0..f_2.len() {
 let v_3 = f_2[i_9]
@@ -794,16 +838,20 @@ for i_10 in 0..f_2.len() {
 let v_4 = f_2[i_10]
 outer[v_4.to_u64()] = true
 }
-a.faces.swap(fi_2, w)
+let tmp = perm[fi_2]
+perm[fi_2] = perm[w]
+perm[w] = tmp
 w += 1
 }
 }
-while a.faces.len() > w {
-p_2.faces.push(move (match move a.faces.try_pop() {
-.Some(o_11) => o_11
-.None => sculptis.rt.none<Vec<u32>>()
-}))
+let stay_faces = sculptis.mesh.Faces.with_capacity(w)
+for si in 0..w { stay_faces.push(a.faces.at(perm[si])) }
+let pi = nf
+while pi > w {
+    pi -= 1
+    p_2.faces.push(a.faces.at(perm[pi]))
 }
+a.faces = move stay_faces
 Option<(sculptis.mesh.Mesh, RayGrid)>.Some((p_2, RayGrid.of(move t_2, lo, hi, s)))
 }
 
@@ -811,7 +859,7 @@ Option<(sculptis.mesh.Mesh, RayGrid)>.Some((p_2, RayGrid.of(move t_2, lo, hi, s)
 pub fn drop_unused(mut m: sculptis.mesh.Mesh) {
 let used = sculptis.math.filled32(m.verts.len(), std.u32.MAX)
 for i_1 in 0..m.faces.len() {
-let f: view Vec<u32> = m.faces[i_1]
+let f = m.faces.at(i_1)
 for i_2 in 0..f.len() {
 let v = f[i_2]
 used[v.to_u64()] = 0u32
@@ -830,19 +878,14 @@ i += 1
 while m.verts.len() > n.to_u64() {
 let _ = m.verts.try_pop()
 }
-for i_3 in 0..m.faces.len() {
-{
-let at_5 = i_3
-for i_4 in 0..m.faces[at_5].len() { m.faces[at_5][i_4] = used[(m.faces[at_5][i_4]).to_u64()] }
-}
-}
+m.faces.remap_verts(used[..])
 }
 
 @overflow(wrap)
-pub fn open_dir(fs: Vec<Vec<u32>>, mut o: Vec<u64>) -> bool {
+pub fn open_dir(fs: sculptis.mesh.Faces, mut o: Vec<u64>) -> bool {
 let k: Vec<u64> = []
 for i_1 in 0..fs.len() {
-let f: view Vec<u32> = fs[i_1]
+let f = fs.at(i_1)
 let a: u32 = (sculptis.rt.slice_last_c(f[..]) ?? 0u32)
 for i_4 in 0..f.len() {
 let b = f[i_4]
@@ -879,7 +922,7 @@ true
 }
 
 @overflow(wrap)
-pub fn same_shape(a: Vec<Vec<u32>>, b: Vec<Vec<u32>>, nv: u64, x: Vec<u64>) -> bool {
+pub fn same_shape(a: sculptis.mesh.Faces, b: sculptis.mesh.Faces, nv: u64, x: Vec<u64>) -> bool {
 let pairs = x.clone()
 let i = pieces(a, nv, x, mut pairs)
 let j = pieces(b, nv, x, mut pairs)
@@ -888,12 +931,12 @@ sculptis.math.sort_dedup(mut pairs)
 }
 
 @overflow(wrap)
-pub fn pieces(fs: Vec<Vec<u32>>, nv: u64, x: Vec<u64>, mut pairs: Vec<u64>) -> (i64, u64) {
+pub fn pieces(fs: sculptis.mesh.Faces, nv: u64, x: Vec<u64>, mut pairs: Vec<u64>) -> (i64, u64) {
 let chi = 0i64
 let n = 0u64
 let p = sculptis.math.filled(nv, std.u64.MAX)
 for i_1 in 0..fs.len() {
-let f: view Vec<u32> = fs[i_1]
+let f = fs.at(i_1)
 chi += 2
 let r = std.u64.MAX
 for i_2 in 0..f.len() {
@@ -978,9 +1021,9 @@ if (!c_2) && (open_edges(local) < open_edges(bsp)) { return (local, false) }
 
 @overflow(wrap)
 pub fn has_polygons(m: sculptis.mesh.Mesh) -> bool {
+if m.faces.all_tris() { return false }
 for i_1 in 0..m.faces.len() {
-let f: view Vec<u32> = m.faces[i_1]
-if f.len() > 3 { return true }
+if m.faces.face_len(i_1) > 3 { return true }
 }
 false
 }
@@ -990,7 +1033,7 @@ pub fn tri_copy(m: sculptis.mesh.Mesh) -> sculptis.mesh.Mesh {
 let (vs, ts) = m.tri_mesh()
 let o = m.dup()
 o.verts = vs
-o.faces = sculptis.math.room<Vec<u32>>(ts.len())
+o.faces = sculptis.mesh.Faces.with_capacity(ts.len())
 for i_2 in 0..ts.len() {
 let t: [u32; 3] = ts[i_2]
 o.tri(t[0], t[1], t[2])
@@ -1209,7 +1252,7 @@ for i_2 in 0..p.v.len() {
 let v = p.v[i_2]
 f.push(m.add_vert(v))
 }
-m.faces.push(move f)
+m.faces.push(f[..])
 }
 let (lo, hi) = m.bbox()
 let eps = 1e-9 * sculptis.math.fmax(1e-12, hi.sub(lo).len())
@@ -1231,7 +1274,7 @@ triangulate_loops(move loops, n0, eps)
 pub fn boundary_loops(m: sculptis.mesh.Mesh) -> Option<Vec<Vec<sculptis.math.V3>>> {
 let edges: Vec<(u32, u32)> = Vec.new<(u32, u32)>()
 for i_1 in 0..m.faces.len() {
-let f: view Vec<u32> = m.faces[i_1]
+let f = m.faces.at(i_1)
 let k = f.len()
 for i in 0..k { edges.push((f[i], f[((i + 1) % k)])) }
 }
@@ -2071,7 +2114,7 @@ let corners: Vec<(u64, u64)> = Vec.new<(u64, u64)>()
 let keys: Vec<u64> = []
 for i_1 in 0..m.faces.len() {
 let fi = i_1
-let f: view Vec<u32> = m.faces[i_1]
+let f = m.faces.at(i_1)
 let k = f.len()
 let base = cv.len()
 for i in 0..k {
@@ -2176,7 +2219,7 @@ m.add_vert(p)
 } else { sculptis.rt.u32_of((copy_[l]).to_i64()) }
 copy_[j_4] = nv.to_u64()
 let (fi_2, i_4) = corners[ci_2]
-m.faces[fi_2][i_4] = nv
+m.faces.set_vert(fi_2, i_4, nv)
 }
 nonman
 }
@@ -2200,7 +2243,7 @@ pub fn pair_radial(m: sculptis.mesh.Mesh, dcount: Vec<u64>, corners: Vec<(u64, u
 let start = sculptis.math.room<u64>(m.faces.len())
 let acc = 0u64
 for i_1 in 0..m.faces.len() {
-let f: view Vec<u32> = m.faces[i_1]
+let f = m.faces.at(i_1)
 start.push(acc)
 acc = (acc + f.len())
 }
@@ -2208,7 +2251,7 @@ let keys: Vec<u64> = []
 let cis: Vec<u64> = []
 for ci in 0..corners.len() {
 let (fi, i) = corners[ci]
-let f_2: view Vec<u32> = m.faces[fi]
+let f_2 = m.faces.at(fi)
 let a = f_2[i]
 let b = f_2[((i + 1) % f_2.len())]
 if dcount[ci] > 1 {
@@ -2249,7 +2292,7 @@ j_2
 } else {
 ((j_2 - f1) + b0)
 }]
-let n = m.face_normal(m.faces[corners[c].0])
+let n = m.face_normal(m.faces.at(corners[c].0))
 let t: sculptis.math.V3 = if is_fwd { n.cross(d) } else { d.cross(n) }
 ks.push(sculptis.math.fkey(sculptis.elementary.arc_of_atan2(t.dot(w), t.dot(u_2))))
 cs.push((c, is_fwd))
@@ -2276,13 +2319,13 @@ let (gf, gi) = corners[cg]
 let fs = start[ff]
 let gs = start[gf]
 let x = fs + fi_
-let y = gs + ((gi + 1) % m.faces[gf].len())
+let y = gs + ((gi + 1) % m.faces.face_len(gf))
 let s2 = 0i32
 while s2 < 2 {
 let rx = sculptis.mesh.root(mut parent, x)
 let ry = sculptis.mesh.root(mut parent, y)
 if rx != ry { parent[rx] = ry }
-x = (fs + ((fi_ + 1) % m.faces[ff].len()))
+x = (fs + ((fi_ + 1) % m.faces.face_len(ff)))
 y = (gs + gi)
 s2 += 1
 }
@@ -2337,7 +2380,7 @@ if n == 0 { return }
 let total: f64 = 0.0
 let count = 0u64
 for i_1 in 0..m.faces.len() {
-let f: view Vec<u32> = m.faces[i_1]
+let f = m.faces.at(i_1)
 let k = f.len()
 let i = 0u64
 while i < k {
@@ -2367,7 +2410,7 @@ let ca: Vec<u32> = []
 let cb: Vec<u32> = []
 let keys: Vec<u64> = []
 for i_3 in 0..m.faces.len() {
-let f_2: view Vec<u32> = m.faces[i_3]
+let f_2 = m.faces.at(i_3)
 let k_2 = f_2.len()
 for e in 0..k_2 {
 let ia = f_2[e]
@@ -2507,17 +2550,14 @@ q += 1
 }
 r = re
 }
-let new_faces = sculptis.math.room<Vec<u32>>(m.faces.len())
+let new_faces = sculptis.mesh.Faces.with_capacity(m.faces.len())
 let c_2 = 0u64
 let seen = sculptis.math.filled32(n, 0u32)
 let turn = 0u32
 {
-let a_14 = std.mem.take(mut m.faces)
-a_14.reverse()
+let a_14 = std.mem.replace(mut m.faces, sculptis.mesh.Faces.new())
 for i_13 in 0..a_14.len() {
-let w_15: Vec<u32> = match move a_14.try_pop() { .Some(o_) => o_
-.None => break }
-let f_3 = move w_15
+let f_3 = a_14.at(i_13)
 let k_3 = f_3.len()
 turn += 1
 let plain = k_3 >= 3
@@ -2528,7 +2568,7 @@ seen[v_2.to_u64()] = turn
 c_2 += 1
 }
 if plain {
-new_faces.push(move f_3)
+new_faces.push(f_3)
 continue
 }
 c_2 -= k_3
@@ -2555,7 +2595,7 @@ plain_2 = (plain_2 && (seen[v_4.to_u64()] != turn))
 seen[v_4.to_u64()] = turn
 }
 if plain_2 {
-new_faces.push(move nf)
+new_faces.push(nf[..])
 continue
 }
 sculptis.mesh.drop_spikes(mut nf)
@@ -2576,7 +2616,7 @@ let (i_5, j_2) = cut
 if (j_2 - i_5) > 3 {
 let a_3 = sculptis.math.iota32(sculptis.rt.u32_of((((j_2 - i_5) - 1)).to_i64()))
 for i_19 in 0..a_3.len() { a_3[i_19] = nf[((i_5 + 1) + (a_3[i_19]).to_u64())] }
-new_faces.push(move a_3)
+new_faces.push(a_3[..])
 }
 let d_2 = (j_2 - i_5) + 1
 let t_2 = i_5
@@ -2586,23 +2626,22 @@ t_2 += 1
 }
 nf.truncate(t_2)
 }
-if nf.len() >= 3 { new_faces.push(move nf) }
+if nf.len() >= 3 { new_faces.push(nf[..]) }
 }
 }
-m.faces = new_faces
+m.faces = move new_faces
 }
 
 @overflow(wrap)
 pub fn all_apart(parts: Vec<sculptis.mesh.Mesh>) -> bool {
     let n = parts.len()
     if n <= 1 { return true; }
-    let nil_ps: Vec<sculptis.math.V3> = []
     let boxes = Vec.with_capacity<(sculptis.math.V3, sculptis.math.V3, f64)>(n)
     let keys = Vec.with_capacity<u64>(n)
     let max_diag: f64 = 0.0
     for i in 0..n {
         let p: view sculptis.mesh.Mesh = parts[i]
-        if p.faces.is_empty() || !p.mat[0].uv(nil_ps).is_empty() || sculptis.paint.on(p) { return false }
+        if p.faces.is_empty() || p.mat[0].has_uv() || sculptis.paint.on(p) { return false }
         let (l, h) = p.bbox()
         let d = h.sub(l).len()
         if d > max_diag { max_diag = d; }
@@ -2662,7 +2701,6 @@ parts = next
 
 @overflow(wrap)
 pub fn at_once(m: sculptis.mesh.Mesh, steps: Vec<(Op, Vec<sculptis.mesh.Mesh>, u64)>) -> Option<sculptis.mesh.Mesh> {
-let nil_ps: Vec<sculptis.math.V3> = []
 if (steps.len() < 2) || (!sculptis.mesh.is_watertight(m)) { return .None }
 let tools: Vec<(u64, view sculptis.mesh.Mesh, sculptis.math.V3, sculptis.math.V3)> = Vec.new<(u64, view sculptis.mesh.Mesh, sculptis.math.V3, sculptis.math.V3)>()
 let ops: Vec<u8> = []
@@ -2671,7 +2709,7 @@ let op = steps[i_1].0
 let ts: view Vec<sculptis.mesh.Mesh> = steps[i_1].1
 for i_2 in 0..ts.len() {
 let t: view sculptis.mesh.Mesh = ts[i_2]
-if (op == Op.Union) && (!(m.mat[0].uv(nil_ps).is_empty() && t.mat[0].uv(nil_ps).is_empty())) { return .None }
+if (op == Op.Union) && (m.mat[0].has_uv() || t.mat[0].has_uv()) { return .None }
 let (l, h) = t.bbox()
 let to = ops.len()
 let i = to
@@ -2700,6 +2738,7 @@ tools.push((to, t, l, h))
 }
 if ops.len() >= steps.len() { return .None }
 let r_2 = m.dup()
+r_2.materialize_uv()
 for i_6 in 0..ops.len() {
 let k = i_6
 let op_2 = ops[i_6]
@@ -2807,8 +2846,24 @@ if d > maxd { maxd = d }
 let flat = maxd <= eps
 if flat && (f.tag != ON_NONE) { continue }
 let f_2: Poly = std.mem.replace(mut frags[i].0, Poly { v: Vec.new<sculptis.math.V3>(), n: q.n, w: q.w, id: 0u32, tag: 0u8 })
+if !flat {
+    let (pf, pb) = split_two(pl, move f_2, seps)
+    if move pf is .Some(g0) {
+        let gb0 = poly_box(g0)
+        frags[i] = (g0, gb0, at)
+        if move pb is .Some(g1) {
+            let gb1 = poly_box(g1)
+            let j = frags.len()
+            frags.push((g1, gb1, at))
+            frags[i].2 = j
+        }
+    } else if move pb is .Some(g1) {
+        let gb1 = poly_box(g1)
+        frags[i] = (g1, gb1, at)
+    }
+    continue
+}
 let next: Vec<Poly> = []
-if flat {
 let k = q.v.len()
 let rest: Vec<Poly> = [f_2]
 let outside_parts: Vec<Poly> = []
@@ -2838,11 +2893,6 @@ ON_SAME
 for i_6 in 0..rest.len() { rest[i_6].tag = same }
 pour(move rest, mut next)
 pour(move outside_parts, mut next)
-} else {
-let bk: Vec<Poly> = []
-cut(pl, move f_2, mut next, mut bk, seps)
-pour(move bk, mut next)
-}
 let last = i
 let first = true
 {

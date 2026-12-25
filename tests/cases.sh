@@ -117,3 +117,6 @@ t "p=box(1,1,1)|cut(${c}(5,0,0)))|cut(box(0.5,0.5,3))" 'line 1: cut misses the p
 t "p=box(20,10,1)|cut(cyl(1,3),at=[(2*i,0,0) for i in range(4)])" '"watertight":true'
 # A disjoint mirror keeps both concave end caps intact on each half.
 t 'p=loft([[(i+1,cos(j*pi/8),sin(j*pi/8)*(1+0.6*cos(j*pi/8))+0.6*cos(j*pi/8)**2) for j in range(16)] for i in range(31)])|mirror(x)' '"faces":964,"watertight":true,"components":2,'
+# A sketch is a list to the rest of the language.
+t 'r=rect2d(4,3)\nassert r==rect2d(4,3)\nassert r!=rect2d(4,2)\nassert len(r+[(9,9)])==5\nassert len(zip(r,r))==4\nassert [r][0][1][0]==2\na=box(1,1,1)' '"ok":true'
+t 'c=cut2d(rect2d(9,9),circle2d(1))\nassert c==c\na=extrude2d(c+[[(20,0),(21,0),(21,1)]],0,2)' '"components":2,"genus":1'

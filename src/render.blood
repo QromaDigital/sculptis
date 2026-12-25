@@ -3233,7 +3233,7 @@ i_2 += 1
 let grain = ((mt.sk == sculptis.mesh.SH_WOOD) || (mt.sk == sculptis.mesh.SH_MARBLE)) || (mt.fin == sculptis.mesh.FN_CLOTH)
 if grain {
 for i_5 in 0..m.faces.len() {
-let f: view Vec<u32> = m.faces[i_5]
+let f = m.faces.at(i_5)
 let .Some(a_2) = (match sculptis.rt.slice_last_c(f[..]) {
 .Some(o_7) => if {
 let a = o_7
@@ -3698,7 +3698,7 @@ let est = 0u64
 for i_1 in 0..parts.len() {
 let m: view sculptis.mesh.Mesh = parts[i_1]
 for i_2 in 0..m.faces.len() {
-let f: view Vec<u32> = m.faces[i_2]
+let f = m.faces.at(i_2)
 if f.len() >= 3 { est = (est + (f.len() - 2)) }
 }
 }
@@ -5436,13 +5436,25 @@ this.right.mul(((px * k) * aspect))
 /// next band not yet started, so a slow one holds up no one.
 /// shortcut: threads= is one or all; a number between needs a pool of that size.
 pub fn par_rows(h: u64, n: u64, threads: u64, f: |u64| -> Vec<Vec<f32>> from {}) -> Vec<Vec<f32>> needs { sculptis.host.Sys, std.tasks.Tasks } {
+    if threads < 2 {
+        let out = Vec.with_capacity<Vec<f32>>(h)
+        let y: u64 = 0
+        while y < h {
+            let band = f(y)
+            for j in 0..band.len() {
+                if out.len() < h { out.push(std.mem.take(mut band[j])) }
+            }
+            y += n
+        }
+        return out
+    }
     let at: Vec<u64> = []
     let y: u64 = 0
     while y < h {
         at.push(y)
         y += n
     }
-    let bands = std.tasks.par_map_dynamic(at, if threads < 2 { h + 1 } else { 1 }, f)
+    let bands = std.tasks.par_map_dynamic(at, 1, f)
     let out = Vec.with_capacity(h)
     for i in 0..bands.len() {
         for j in 0..bands[i].len() { if out.len() < h { out.push(std.mem.take(mut bands[i][j])) } }

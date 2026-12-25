@@ -71,7 +71,7 @@ if x >= 0.0 { sculptis.rt.u32_of((sculptis.rt.min(x.to_u64(), (NO >> 32))).to_i6
 
 pub struct Json {
     pub s: view str
-    pub t: Vec<(u64, u64, u64)>
+    pub t: Vec<(u32, u32, u32)>
     pub bad: bool
 }
 
@@ -397,7 +397,7 @@ let y = Numbers.next(mut r, 6u64)
 let z = Numbers.next(mut r, 6u64)
 f.push(m.add_vert(sculptis.math.v3(x, y, z)))
 }
-m.faces.push(move f)
+m.faces.push(f[..])
 r.i += 2
 }
 (!r.bad)
@@ -516,87 +516,72 @@ k = k.wrapping_mul(3u64).wrapping_add(1u64)
 if !this.bad { this.parts.push((s, m)) }
 }
 
+/// Flat zero-copy JSON tokenizer storing `(byte_start, byte_end, next_token_idx)` as compact `u32` triples.
 @overflow(wrap)
 pub fn Json.new(s: str) -> Json {
-let b: [u8] = sculptis.rt.bytes_of(s)
-let t: Vec<(u64, u64, u64)> = Vec.new<(u64, u64, u64)>()
-let open: Vec<u64> = []
-let i = 0u64
-while i < b.len() {
-let from_ = i
-let c = b[i]
-i += 1
-match c {
-123 | 91 => {
-open.push(t.len())
-t.push((from_, i, 0u64))
-}
-125 | 93 => {
-let n = t.len()
-if open.try_pop() is .Some(o) {
-if o < t.len() {
-t[o].1 = i
-t[o].2 = n
-}
-}
-}
-34 => {
-while (i < b.len()) && (sculptis.uv.byte(b, i) != 34) {
-i = (i + if (sculptis.uv.byte(b, i) == 92) {
-2u64
-} else {
-1u64
-})
-}
-t.push(((from_ + 1), i, (t.len() + 1)))
-i += 1
-}
-w if (((w == 58) || (w == 44)) || (w <= 32)) => {
-}
-_ => {
-while (i < b.len()) && ((!((b[i] <= 32) || match b[i] {
-58 | 44 | 125u8 | 93 => true
-_ => false
-}))) { i += 1 }
-t.push((from_, i, (t.len() + 1)))
-}
-}
-}
-let bad = (!open.is_empty()) || t.is_empty()
-Json { s: s, t: t, bad: bad }
+    let b: [u8] = sculptis.rt.bytes_of(s)
+    let t: Vec<(u32, u32, u32)> = Vec.new<(u32, u32, u32)>()
+    let open: Vec<u32> = []
+    let i = 0u64
+    while i < b.len() {
+        let from_ = i
+        let c = b[i]
+        i += 1
+        match c {
+            123 | 91 => {
+                open.push(t.len().to_u32())
+                t.push((from_.to_u32(), i.to_u32(), 0u32))
+            }
+            125 | 93 => {
+                let n = t.len().to_u32()
+                if open.try_pop() is .Some(o) {
+                    let ou = o.to_u64()
+                    if ou < t.len() {
+                        t[ou].1 = i.to_u32()
+                        t[ou].2 = n
+                    }
+                }
+            }
+            34 => {
+                while i < b.len() && sculptis.uv.byte(b, i) != 34 {
+                    i += if sculptis.uv.byte(b, i) == 92 { 2u64 } else { 1u64 }
+                }
+                t.push(((from_ + 1).to_u32(), i.to_u32(), (t.len() + 1).to_u32()))
+                i += 1
+            }
+            w if w == 58 || w == 44 || w <= 32 => {}
+            _ => {
+                while i < b.len() && b[i] > 32 && b[i] != 58 && b[i] != 44 && b[i] != 125u8 && b[i] != 93 {
+                    i += 1
+                }
+                t.push((from_.to_u32(), i.to_u32(), (t.len() + 1).to_u32()))
+            }
+        }
+    }
+    Json { s: s, t: t, bad: (!open.is_empty()) || t.is_empty() }
 }
 
 @overflow(wrap)
 pub fn Json.text(this: Json, v: u64) -> view str {
-(match (match sculptis.rt.slice_get_c(this.t[..], v) {
-.Some(t) => sculptis.rt.get_str(this.s, t.0, t.1)
-.None => Option<view str>.None
-}) {
-.Some(o_2) => o_2
-.None => ""
-})
+    if sculptis.rt.slice_get_c(this.t[..], v) is .Some(tok) {
+        return sculptis.rt.get_str(this.s, tok.0.to_u64(), tok.1.to_u64()) ?? ""
+    }
+    ""
 }
 
 @overflow(wrap)
 pub fn Json.items(this: Json, v: u64, most: u64) -> Vec<u64> {
-let out: Vec<u64> = []
-if (match sculptis.rt.slice_get_c(this.t[..], v) {
-.Some(o_1) => if {
-let _ = o_1
-match sculptis.uv.byte(sculptis.rt.bytes_of(Json.text(this, v)), 0u64) {
-91 | 123 => true
-_ => false
-}
-} { Option<(u64, u64, u64)>.Some(o_1) } else { Option<(u64, u64, u64)>.None }
-.None => Option<(u64, u64, u64)>.None
-}) is .Some(o) {
-let i = v + 1
-while (i < o.2) && (out.len() < most) {
-out.push(i)
-i = sculptis.rt.max(this.t[i].2, (i + 1))
-}
-}
-out
+    let out: Vec<u64> = []
+    if v >= this.t.len() { return out }
+    let first_b = sculptis.uv.byte(sculptis.rt.bytes_of(Json.text(this, v)), 0u64)
+    if first_b != 91 && first_b != 123 { return out }
+    let end = this.t[v].2.to_u64()
+    let i = v + 1
+    while i < end && out.len() < most {
+        out.push(i)
+        i = sculptis.rt.max(this.t[i].2.to_u64(), i + 1)
+    }
+    out
 }
 
 pub fn Json.list(this: Json, o: u64, key: u64) -> Vec<u64> { Json.items(this, Json.get(this, o, key), NO) }
@@ -606,14 +591,14 @@ pub fn Json.get(this: Json, o: u64, key: u64) -> u64 {
     if o >= this.t.len() { return NO; }
     let b = sculptis.rt.bytes_of(Json.text(this, o))
     if b.is_empty() || (b[0] != 123 && b[0] != 91) { return NO; }
-    let end = this.t[o].2
+    let end = this.t[o].2.to_u64()
     let i = o + 1
     let steps = 0u64
     while i < end && steps < 64 {
-        let val = sculptis.rt.max(this.t[i].2, i + 1)
+        let val = sculptis.rt.max(this.t[i].2.to_u64(), i + 1)
         if val >= end { return NO; }
         if sculptis.text.which(Json.text(this, i), KEYS) == key { return val }
-        i = sculptis.rt.max(this.t[val].2, val + 1)
+        i = sculptis.rt.max(this.t[val].2.to_u64(), val + 1)
         steps += 1
     }
     NO
@@ -1161,7 +1146,7 @@ v[name_2] = if ((t & 7) == 1) {
 continue
 }
 let f = Numbers.list(mut this, l, t)
-if (kind == 1) && (f.len() > 2) && (name_2 > 5) && (name_2 < 8) { m.faces.push(move f) }
+if (kind == 1) && (f.len() > 2) && (name_2 > 5) && (name_2 < 8) { m.faces.push(f[..]) }
 }
 if kind == 0 { m.verts.push(sculptis.math.v3(v[0], v[1], v[2])) }
 sculptis.math.v3(v[3], v[4], v[5])

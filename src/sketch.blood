@@ -39,7 +39,8 @@ pub fn flat(l: Vec<(f64, f64)>, z: f64) -> Vec<sculptis.math.V3> {
 /// The outlines of the faces that lie at height z and look down.
 pub fn outline(m: sculptis.mesh.Mesh, z: f64, tol: f64) -> Vec<Vec<(f64, f64)>> {
     let next = sculptis.math.lists(m.verts.len())
-    for f in m.faces {
+    for fi in 0..m.faces.len() {
+        let f = m.faces.at(fi)
         let on = true
         for i in f { if (m.verts[i.to_u64()].z - z).abs() > tol { on = false } }
         if !on || m.face_normal(f).z > -0.5 { continue }

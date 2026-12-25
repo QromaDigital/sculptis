@@ -46,16 +46,13 @@ pub fn field(
     }
 
     let votes = sculptis.math.filled(n, 0u8)
-    let cuts = sculptis.math.filled(n, 1.0f64)
-    for a in 0..3u64 {
-        let _ = sculptis.ops.voxel_sweep(ts, dims, step, a, mut votes, mut cuts)
+    {
+        let cuts = sculptis.math.filled(n, 1.0f64)
+        for a in 0..3u64 {
+            let _ = sculptis.ops.voxel_sweep(ts, dims, step, a, mut votes, mut cuts)
+        }
     }
 
-    let dist2 = Vec.with_capacity<f64>(n)
-    for i in 0..n {
-        let d = dist[i]
-        dist2.push(d * d)
-    }
     let near = sculptis.math.filled32(n, std.u32.MAX)
     let queue = Vec.with_capacity<(u32, u32, f32)>(ts.len() * 2 + 64)
     let more = Vec.with_capacity<(u32, u32, f32)>(ts.len() * 2 + 64)
@@ -80,12 +77,12 @@ pub fn field(
             if gx < dx && gy < dy && gz < dz {
                 let idx = gx + gy * sx + gz * sz
                 if near[idx] != j32 {
+                    let cur_d = dist[idx]
                     let d2 = sculptis.spatial.point_tri_dist2(sculptis.math.v3(gx.to_f64(), gy.to_f64(), gz.to_f64()), t.0, t.1, t.2)
-                    if d2 < dist2[idx] {
+                    if d2 < cur_d * cur_d {
                         let d = d2.sqrt()
-                        if d < dist[idx] - 1e-9 {
+                        if d < cur_d - 1e-9 {
                             dist[idx] = d
-                            dist2[idx] = d2
                             near[idx] = j32
                             let key = if pack_xyz { (gx | (gy << 10) | (gz << 20)).to_u32() } else { idx.to_u32() }
                             queue.push((key, j32, d.to_f32()))
@@ -97,7 +94,6 @@ pub fn field(
     }
 
     // 6-neighbor narrow-band Voronoi propagation: evaluate `point_tri_dist2` ONCE at push time.
-    // Packing (x, y, z) into 3x10 bits avoids two 64-bit integer divisions per popped item.
     while !queue.is_empty() {
         more.clear()
         for wi in 0..queue.len() {
@@ -127,12 +123,13 @@ pub fn field(
 
             if x + 1 < dx {
                 let q0 = i + 1
-                if near[q0] != j32 && dist[q0] > d_m1 {
+                let cur_d = dist[q0]
+                if near[q0] != j32 && cur_d > d_m1 {
                     let d2 = sculptis.spatial.point_tri_dist2(sculptis.math.v3(fx + 1.0, fy, fz), t.0, t.1, t.2)
-                    if d2 < dist2[q0] {
+                    if d2 < cur_d * cur_d {
                         let d = d2.sqrt()
-                        if d < dist[q0] - 1e-9 {
-                            dist[q0] = d; dist2[q0] = d2; near[q0] = j32
+                        if d < cur_d - 1e-9 {
+                            dist[q0] = d; near[q0] = j32
                             let key = if pack_xyz { ((x + 1) | (y << 10) | (z << 20)).to_u32() } else { q0.to_u32() }
                             more.push((key, j32, d.to_f32()))
                         }
@@ -141,12 +138,13 @@ pub fn field(
             }
             if x > 0 {
                 let q1 = i - 1
-                if near[q1] != j32 && dist[q1] > d_m1 {
+                let cur_d = dist[q1]
+                if near[q1] != j32 && cur_d > d_m1 {
                     let d2 = sculptis.spatial.point_tri_dist2(sculptis.math.v3(fx - 1.0, fy, fz), t.0, t.1, t.2)
-                    if d2 < dist2[q1] {
+                    if d2 < cur_d * cur_d {
                         let d = d2.sqrt()
-                        if d < dist[q1] - 1e-9 {
-                            dist[q1] = d; dist2[q1] = d2; near[q1] = j32
+                        if d < cur_d - 1e-9 {
+                            dist[q1] = d; near[q1] = j32
                             let key = if pack_xyz { ((x - 1) | (y << 10) | (z << 20)).to_u32() } else { q1.to_u32() }
                             more.push((key, j32, d.to_f32()))
                         }
@@ -155,12 +153,13 @@ pub fn field(
             }
             if y + 1 < dy {
                 let q2 = i + sx
-                if near[q2] != j32 && dist[q2] > d_m1 {
+                let cur_d = dist[q2]
+                if near[q2] != j32 && cur_d > d_m1 {
                     let d2 = sculptis.spatial.point_tri_dist2(sculptis.math.v3(fx, fy + 1.0, fz), t.0, t.1, t.2)
-                    if d2 < dist2[q2] {
+                    if d2 < cur_d * cur_d {
                         let d = d2.sqrt()
-                        if d < dist[q2] - 1e-9 {
-                            dist[q2] = d; dist2[q2] = d2; near[q2] = j32
+                        if d < cur_d - 1e-9 {
+                            dist[q2] = d; near[q2] = j32
                             let key = if pack_xyz { (x | ((y + 1) << 10) | (z << 20)).to_u32() } else { q2.to_u32() }
                             more.push((key, j32, d.to_f32()))
                         }
@@ -169,12 +168,13 @@ pub fn field(
             }
             if y > 0 {
                 let q3 = i - sx
-                if near[q3] != j32 && dist[q3] > d_m1 {
+                let cur_d = dist[q3]
+                if near[q3] != j32 && cur_d > d_m1 {
                     let d2 = sculptis.spatial.point_tri_dist2(sculptis.math.v3(fx, fy - 1.0, fz), t.0, t.1, t.2)
-                    if d2 < dist2[q3] {
+                    if d2 < cur_d * cur_d {
                         let d = d2.sqrt()
-                        if d < dist[q3] - 1e-9 {
-                            dist[q3] = d; dist2[q3] = d2; near[q3] = j32
+                        if d < cur_d - 1e-9 {
+                            dist[q3] = d; near[q3] = j32
                             let key = if pack_xyz { (x | ((y - 1) << 10) | (z << 20)).to_u32() } else { q3.to_u32() }
                             more.push((key, j32, d.to_f32()))
                         }
@@ -183,12 +183,13 @@ pub fn field(
             }
             if z + 1 < dz {
                 let q4 = i + sz
-                if near[q4] != j32 && dist[q4] > d_m1 {
+                let cur_d = dist[q4]
+                if near[q4] != j32 && cur_d > d_m1 {
                     let d2 = sculptis.spatial.point_tri_dist2(sculptis.math.v3(fx, fy, fz + 1.0), t.0, t.1, t.2)
-                    if d2 < dist2[q4] {
+                    if d2 < cur_d * cur_d {
                         let d = d2.sqrt()
-                        if d < dist[q4] - 1e-9 {
-                            dist[q4] = d; dist2[q4] = d2; near[q4] = j32
+                        if d < cur_d - 1e-9 {
+                            dist[q4] = d; near[q4] = j32
                             let key = if pack_xyz { (x | (y << 10) | ((z + 1) << 20)).to_u32() } else { q4.to_u32() }
                             more.push((key, j32, d.to_f32()))
                         }
@@ -197,12 +198,13 @@ pub fn field(
             }
             if z > 0 {
                 let q5 = i - sz
-                if near[q5] != j32 && dist[q5] > d_m1 {
+                let cur_d = dist[q5]
+                if near[q5] != j32 && cur_d > d_m1 {
                     let d2 = sculptis.spatial.point_tri_dist2(sculptis.math.v3(fx, fy, fz - 1.0), t.0, t.1, t.2)
-                    if d2 < dist2[q5] {
+                    if d2 < cur_d * cur_d {
                         let d = d2.sqrt()
-                        if d < dist[q5] - 1e-9 {
-                            dist[q5] = d; dist2[q5] = d2; near[q5] = j32
+                        if d < cur_d - 1e-9 {
+                            dist[q5] = d; near[q5] = j32
                             let key = if pack_xyz { (x | (y << 10) | ((z - 1) << 20)).to_u32() } else { q5.to_u32() }
                             more.push((key, j32, d.to_f32()))
                         }

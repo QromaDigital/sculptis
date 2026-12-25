@@ -230,14 +230,14 @@ pub fn conform(a: sculptis.lang.Args) -> Result<sculptis.mesh.Mesh, str> {
             }
         }
         for j in 1..ids.len() - 1 {
-            m.faces.push([ids[0], ids[j + 1], ids[j]])
-            m.faces.push([ids[0] + n.to_u32(), ids[j] + n.to_u32(), ids[j + 1] + n.to_u32()])
+            m.faces.push_tri(ids[0], ids[j + 1], ids[j])
+            m.faces.push_tri(ids[0] + n.to_u32(), ids[j] + n.to_u32(), ids[j + 1] + n.to_u32())
         }
     }
     for i in 0..n {
         let j = (i + 1) % n
-        m.faces.push([i.to_u32(), j.to_u32(), (j + n).to_u32()])
-        m.faces.push([i.to_u32(), (j + n).to_u32(), (i + n).to_u32()])
+        m.faces.push_tri(i.to_u32(), j.to_u32(), (j + n).to_u32())
+        m.faces.push_tri(i.to_u32(), (j + n).to_u32(), (i + n).to_u32())
     }
     .Ok(move m)
 }
@@ -284,22 +284,23 @@ pub fn imprint(m: sculptis.mesh.Mesh, a: sculptis.lang.Args) -> Result<sculptis.
     let on = sculptis.paint.chosen(m, sel)
     let (lo, hi) = m.bbox()
     let tol = lo.to(hi) * 1e-9
-    let out = sculptis.mesh.Mesh { verts: m.verts.clone(), faces: [], mat: m.mat.clone(), smooth: m.smooth, pivot: m.pivot.clone() }
+    let out = sculptis.mesh.Mesh { verts: m.verts.clone(), faces: sculptis.mesh.Faces.new(), mat: m.mat.clone(), smooth: m.smooth, pivot: m.pivot.clone() }
     let hit = false
     for i in 0..m.faces.len() {
-        if !on[i] { out.faces.push(m.faces[i].clone())
+        let fi_s = m.faces.at(i)
+        if !on[i] { out.faces.push(fi_s)
             continue }
         hit = true
-        let n = m.face_normal(m.faces[i])
+        let n = m.face_normal(fi_s)
         let work: Vec<Vec<sculptis.math.V3>> = []
         let ring: Vec<sculptis.math.V3> = []
-        for v in m.faces[i] { ring.push(m.verts[v.to_u64()]) }
+        for v in fi_s { ring.push(m.verts[v.to_u64()]) }
         if convex(ring, n) { work.push(move ring) } else {
             let alone = sculptis.mesh.Mesh.new()
             alone.verts = ring
             let f: Vec<u32> = []
             for j in 0..alone.verts.len() { f.push(j.to_u32()) }
-            alone.faces.push(move f)
+            alone.faces.push(f[..])
             for t in sculptis.csg.tri_list(alone) { work.push([t.0, t.1, t.2]) } }
         for l in lines { let next: Vec<Vec<sculptis.math.V3>> = []
             while work.try_pop() is .Some(p) { cut_by(move p, n, l.0, l.1, tol, mut next) }
@@ -307,7 +308,7 @@ pub fn imprint(m: sculptis.mesh.Mesh, a: sculptis.lang.Args) -> Result<sculptis.
         for p in work { let f: Vec<u32> = []
             for q in p { f.push(out.verts.len().to_u32())
                 out.verts.push(q) }
-            out.faces.push(move f) }
+            out.faces.push(f[..]) }
     }
     if !hit { return .Err("imprint: no faces match the selector") }
     sculptis.mesh.weld(mut out, tol)

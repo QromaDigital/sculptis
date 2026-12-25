@@ -92,11 +92,11 @@ pub struct Bore {
 pub fn bores(m: sculptis.mesh.Mesh) -> Vec<Bore> {
     let out: Vec<Bore> = []
     let ns: Vec<sculptis.math.V3> = []
-    for f in m.faces { ns.push(m.face_normal(f)) }
+    for fi in 0..m.faces.len() { ns.push(m.face_normal(m.faces.at(fi))) }
     for ax in 0..3 {
         let on = sculptis.math.lists(m.verts.len())
         let parent = sculptis.math.iota(m.faces.len())
-        for i in 0..m.faces.len() { if ns[i].axis(ax).abs() < 1e-6 && ns[i].len2() > 0.5 { for v in m.faces[i] {
+        for i in 0..m.faces.len() { if ns[i].axis(ax).abs() < 1e-6 && ns[i].len2() > 0.5 { for v in m.faces.at(i) {
             for j in on[v.to_u64()] { if ns[i].dot(ns[j.to_u64()]) > 0.64 {
                 let a = sculptis.mesh.find(mut parent, i)
                 let b = sculptis.mesh.find(mut parent, j.to_u64())
@@ -117,14 +117,14 @@ pub fn round_wall(m: sculptis.mesh.Mesh, ns: Vec<sculptis.math.V3>, g: Vec<u32>,
     let hi = sculptis.math.V3.splat(-1e300)
     let sum = sculptis.math.V3.zero()
     for i in g { sum = sum.add(ns[i.to_u64()])
-        for k in m.faces[i.to_u64()] { lo = lo.min(m.verts[k.to_u64()])
+        for k in m.faces.at(i.to_u64()) { lo = lo.min(m.verts[k.to_u64()])
             hi = hi.max(m.verts[k.to_u64()]) } }
     let c = lo.lerp(hi, 0.5)
     let r = (hi.axis(u) - lo.axis(u)) * 0.5
     if r <= 0.0 || sum.len() > g.len().to_f64() * 0.2 { return .None }
     let inward: f64 = 0.0
     let most: f64 = 0.0
-    for i in g { for k in m.faces[i.to_u64()] {
+    for i in g { for k in m.faces.at(i.to_u64()) {
         let d = m.verts[k.to_u64()].sub(c)
         most = most.max(((d.axis(u) * d.axis(u) + d.axis(v) * d.axis(v)).sqrt() - r).abs())
         inward -= d.dot(ns[i.to_u64()]) } }
@@ -229,10 +229,9 @@ fn lint_one_part(sc: sculptis.lang.Scene, idx: u64, k: u64) -> LintPart {
         if cr_len < long * long * 1e-4 { thin += 1 }
     }
     let wt = !ts.is_empty() && sculptis.mesh.paired(ts, vs.len())
-    let bvh = sculptis.spatial.TriBvh.build(vs, ts)
     if m.faces.is_empty() || !wt || v <= 1e-9 * diag * diag * diag {
         ws.push("INVALID_SOLID ${p.0}: open, inside out or without volume")
-        return LintPart { active: true, lo: lo, hi: hi, vol: v.abs(), bvh: move bvh, warns: move ws }
+        return LintPart { active: true, lo: lo, hi: hi, vol: v.abs(), bvh: sculptis.spatial.TriBvh.empty(), warns: move ws }
     }
     if !joined(m, diag * 1e-4) { ws.push("FLOATING_SHELL ${p.0}: ${sculptis.mesh.shells(m)} separate pieces") }
     if thin * 200 > ts.len() { ws.push("DEGENERATE_FACES ${p.0}: $thin of ${ts.len()} triangles are slivers") }
@@ -241,7 +240,7 @@ fn lint_one_part(sc: sculptis.lang.Scene, idx: u64, k: u64) -> LintPart {
     let (small, large) = (d.x.min(d.y).min(d.z), d.max_comp())
     let mid = d.x + d.y + d.z - small - large
     if large > small * (if mid >= small * 3.0f64 { [200.0f64, 100.0f64, 80.0f64][k] } else { [45.0f64, 25.0f64, 20.0f64][k] }) { ws.push("EXTREME_ASPECT ${p.0}: ${fx(large / small)} times as long as thin") }
-    LintPart { active: true, lo: lo, hi: hi, vol: v.abs(), bvh: move bvh, warns: move ws }
+    LintPart { active: true, lo: lo, hi: hi, vol: v.abs(), bvh: sculptis.spatial.TriBvh.empty(), warns: move ws }
 }
 
 pub fn lint(sc: sculptis.lang.Scene, how: u64) -> Vec<str> needs { std.tasks.Tasks } {
@@ -250,9 +249,11 @@ pub fn lint(sc: sculptis.lang.Scene, how: u64) -> Vec<str> needs { std.tasks.Tas
     let np = sc.parts.len()
     if np == 0 { out.push("EMPTY_SCENE: no part to check") }
 
-    // Evaluate per-part validity, metrics, and BVH construction in parallel across CPU cores.
-    let pids = sculptis.math.iota(np)
-    let pinfo: Vec<LintPart> = if np >= 4 {
+    // Evaluate per-part validity and metrics on one thread when the scene is small.
+    let total_faces: u64 = 0
+    for idx in 0..np { total_faces += sc.parts[idx].1.faces.len() }
+    let pinfo: Vec<LintPart> = if np >= 4 && total_faces >= 2000 {
+        let pids = sculptis.math.iota(np)
         std.tasks.par_map_dynamic(pids, 1u64, |idx| { lint_one_part(sc, idx, k) })
     } else {
         let v = Vec.with_capacity<LintPart>(np)
@@ -263,9 +264,10 @@ pub fn lint(sc: sculptis.lang.Scene, how: u64) -> Vec<str> needs { std.tasks.Tas
         for wi in 0..pinfo[idx].warns.len() { out.push(pinfo[idx].warns[wi].clone()) }
     }
 
-    // Collect close pairs by AABB overlap, then run exact BVH/CSG pair checks in parallel!
+    // Collect close pairs by AABB overlap and build BVHs lazily ONLY for parts that have a close neighbor.
     let gap_scale = [0.0003f64, 0.0005f64, 0.0005f64][k]
     let close_pairs: Vec<(u64, u64, f64)> = []
+    let needs_bvh = sculptis.math.filled(np, false)
     let overflowed = false
     for i in 0..np {
         if !pinfo[i].active { continue }
@@ -277,11 +279,21 @@ pub fn lint(sc: sculptis.lang.Scene, how: u64) -> Vec<str> needs { std.tasks.Tas
             let bh = pinfo[j].hi
             let gap_t = al.min(bl).to(ah.max(bh)) * gap_scale
             if !sculptis.csg.boxes_overlap(al, ah, bl, bh, gap_t) { continue }
-            if close_pairs.len() < 4096 { close_pairs.push((i, j, gap_t)) } else { overflowed = true }
+            if close_pairs.len() < 4096 {
+                close_pairs.push((i, j, gap_t))
+                needs_bvh[i] = true
+                needs_bvh[j] = true
+            } else { overflowed = true }
+        }
+    }
+    for i in 0..np {
+        if needs_bvh[i] {
+            let (vs, ts) = sc.parts[i].1.tri_mesh()
+            pinfo[i].bvh = sculptis.spatial.TriBvh.build(vs, ts)
         }
     }
     let id = sculptis.math.Mat.ident()
-    let pair_msgs: Vec<str> = if close_pairs.len() >= 4 {
+    let pair_msgs: Vec<str> = if close_pairs.len() >= 4 && total_faces >= 2000 {
         std.tasks.par_map_dynamic(close_pairs, 1u64, |pair| {
             let (i, j, gap_t) = pair
             let (a, b): (view (str, sculptis.mesh.Mesh), view (str, sculptis.mesh.Mesh)) = (sc.parts[i], sc.parts[j])
@@ -396,7 +408,7 @@ pub fn faceted(a: sculptis.lang.Args) -> Result<sculptis.lang.Value, str> {
                 if !(x >= 0.0 && x < m.verts.len().to_f64() && x == x.floor()) { return .Err("facets: face $i names a point that is not there") }
                 f.push(x.to_u32()) }
             if f.len() < 3 { return .Err("facets: face $i needs 3 or more points") }
-            m.faces.push(move f) } }
+            m.faces.push(f[..]) } }
     if m.faces.is_empty() { return .Err("facets: needs points [(x, y, z), ..] and faces [[0, 1, 2], ..]") }
     let t = a.num(2, "thickness", 0.0)
     if t > 0.0 { return .Ok(sculptis.lang.mesh_val(thicken(m, t))) }
@@ -411,20 +423,20 @@ pub fn thicken(m: sculptis.mesh.Mesh, t: f64) -> sculptis.mesh.Mesh {
     let r = runs(m)
     let sum = sculptis.math.filled(m.verts.len(), sculptis.math.V3.zero())
     let count = sculptis.math.filled(m.verts.len(), 0.0f64)
-    for i in 0..m.faces.len() { let n = m.face_normal(m.faces[i])
-        for v in m.faces[i] { sum[v.to_u64()] = sum[v.to_u64()].add(n)
+    for i in 0..m.faces.len() { let fi = m.faces.at(i); let n = m.face_normal(fi)
+        for v in fi { sum[v.to_u64()] = sum[v.to_u64()].add(n)
             count[v.to_u64()] += 1.0 } }
     let b = sculptis.mesh.Mesh.new()
     let k = m.verts.len()
     for s in [t / 2.0, t / -2.0] { for i in 0..k { let n = sum[i]
             b.verts.push(m.verts[i].add(n.mul(s * count[i] / n.dot(n).max(count[i] * count[i] / 16.0).max(1e-12)))) } }
-    for i in 0..m.faces.len() { let e = m.faces[i].len()
+    for i in 0..m.faces.len() { let fi = m.faces.at(i); let e = fi.len()
         let low: Vec<u32> = []
-        for j in 0..e { let (p, q): (u32, u32) = (m.faces[i][j], m.faces[i][(j + 1) % e])
-            low.push((m.faces[i][e - 1 - j].to_u64() + k).to_u32())
-            if r.over(p, q).is_none() { b.faces.push([q, p, (p.to_u64() + k).to_u32(), (q.to_u64() + k).to_u32()]) } }
-        b.faces.push(m.faces[i].clone())
-        b.faces.push(move low) }
+        for j in 0..e { let (p, q): (u32, u32) = (fi[j], fi[(j + 1) % e])
+            low.push((fi[e - 1 - j].to_u64() + k).to_u32())
+            if r.over(p, q).is_none() { b.faces.push_quad(q, p, (p.to_u64() + k).to_u32(), (q.to_u64() + k).to_u32()) } }
+        b.faces.push(fi)
+        b.faces.push(low[..]) }
     b
 }
 
@@ -465,7 +477,7 @@ pub fn grid(move m: sculptis.mesh.Mesh, a: sculptis.lang.Args) -> Result<sculpti
                 for f in [[0u64, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]] {
                     let g: Vec<u32> = []
                     for j in 0..4 { g.push((at + f[if k == 0 { j } else { 3 - j }]).to_u32()) }
-                    bars.faces.push(move g) }
+                    bars.faces.push(g[..]) }
                 i += 1.0 }
             if bars.faces.is_empty() { continue }
             let cutout = sculptis.csg.boolean_in(b.dup(), bars, .Intersect)
@@ -573,8 +585,8 @@ pub struct Runs { key: Vec<u64>, face: Vec<u64> }
 pub fn runs(m: sculptis.mesh.Mesh) -> Runs {
     let key: Vec<u64> = []
     let face: Vec<u64> = []
-    for i in 0..m.faces.len() { let n = m.faces[i].len()
-        for j in 0..n { key.push(sculptis.math.pkey(m.faces[i][j], m.faces[i][(j + 1) % n]))
+    for i in 0..m.faces.len() { let fi = m.faces.at(i); let n = fi.len()
+        for j in 0..n { key.push(sculptis.math.pkey(fi[j], fi[(j + 1) % n]))
             face.push(i) } }
     let ord = sculptis.math.sort_order(key)
     let r = Runs { key: [], face: [] }
@@ -596,16 +608,17 @@ pub fn charts(m: sculptis.mesh.Mesh, r: Runs, sel: str, limit: f64) -> (Vec<u64>
     let first: Vec<sculptis.math.V3> = []
     let on = sculptis.paint.chosen(m, sel)
     for i in 0..m.faces.len() {
-        let n = m.face_normal(m.faces[i])
+        let n = m.face_normal(m.faces.at(i))
         if of[i] != std.u64.MAX || !on[i] { continue }
         let c = first.len()
         first.push(n)
         of[i] = c
         let todo: Vec<u64> = [i]
         while todo.try_pop() is .Some(f) {
-            let k = m.faces[f].len()
-            for j in 0..k { if r.over(m.faces[f][j], m.faces[f][(j + 1) % k]) is .Some(g) {
-                    if of[g] == std.u64.MAX { let ng = m.face_normal(m.faces[g])
+            let ff = m.faces.at(f)
+            let k = ff.len()
+            for j in 0..k { if r.over(ff[j], ff[(j + 1) % k]) is .Some(g) {
+                    if of[g] == std.u64.MAX { let ng = m.face_normal(m.faces.at(g))
                         if ng.dot(n) >= limit && on[g] { of[g] = c
                             todo.push(g) } } } } }
     }
@@ -627,9 +640,9 @@ pub fn extrude(move m: sculptis.mesh.Mesh, sel: str, d: f64) -> Result<sculptis.
     let (of, dir) = charts(m, r, sel, 0.9999)
     if dir.is_empty() { return .Err("extrude: no faces match the selector") }
     if d < 0.0 { return .Ok(sink(move m, r, of, dir, d)) }
-    let out = sculptis.mesh.Mesh { verts: m.verts.clone(), faces: [], mat: m.mat.clone(), smooth: m.smooth, pivot: m.pivot.clone() }
+    let out = sculptis.mesh.Mesh { verts: m.verts.clone(), faces: sculptis.mesh.Faces.new(), mat: m.mat.clone(), smooth: m.smooth, pivot: m.pivot.clone() }
     let keys: Vec<u64> = []
-    for i in 0..m.faces.len() { if of[i] != std.u64.MAX { for v in m.faces[i] { keys.push((of[i] << 32) | v.to_u64()) } } }
+    for i in 0..m.faces.len() { if of[i] != std.u64.MAX { for v in m.faces.at(i) { keys.push((of[i] << 32) | v.to_u64()) } } }
     keys.sort()
     let base = m.verts.len()
     let n: u64 = 0
@@ -638,17 +651,17 @@ pub fn extrude(move m: sculptis.mesh.Mesh, sel: str, d: f64) -> Result<sculptis.
             out.verts.push(m.verts[keys[i] & 4294967295].add(dir[keys[i] >> 32].mul(d))) } }
     keys.truncate(n)
     for i in 0..m.faces.len() {
-        let f: view Vec<u32> = m.faces[i]
+        let f = m.faces.at(i)
         let c = of[i]
-        if c == std.u64.MAX { out.faces.push(m.faces[i].clone())
+        if c == std.u64.MAX { out.faces.push(f)
             continue }
         let top: Vec<u32> = []
-        for v in m.faces[i] { top.push((base + slot_of(keys, (c << 32) | v.to_u64())).to_u32()) }
+        for v in f { top.push((base + slot_of(keys, (c << 32) | v.to_u64())).to_u32()) }
         for j in 0..f.len() { let (a, b): (u32, u32) = (f[j], f[(j + 1) % f.len()])
             let same = match r.over(a, b) { .Some(g) => of[g] == c
                 .None => false }
-            if !same { out.faces.push([a, b, (base + slot_of(keys, (c << 32) | b.to_u64())).to_u32(), (base + slot_of(keys, (c << 32) | a.to_u64())).to_u32()]) } }
-        out.faces.push(move top)
+            if !same { out.faces.push_quad(a, b, (base + slot_of(keys, (c << 32) | b.to_u64())).to_u32(), (base + slot_of(keys, (c << 32) | a.to_u64())).to_u32()) } }
+        out.faces.push(top[..])
     }
     if sculptis.csg.pierced(out) { return .Err("extrude: faces run into each other at this distance") }
     .Ok(move out)
@@ -665,7 +678,7 @@ pub fn sink(move m: sculptis.mesh.Mesh, r: Runs, of: Vec<u64>, dir: Vec<sculptis
 /// The faces of chart c as a solid that reaches from lo to hi along n.
 pub fn block(m: sculptis.mesh.Mesh, r: Runs, of: Vec<u64>, n: sculptis.math.V3, c: u64, hi: f64, lo: f64) -> sculptis.mesh.Mesh {
     let ids: Vec<u64> = []
-    for i in 0..m.faces.len() { if of[i] == c { for v in m.faces[i] { ids.push(v.to_u64()) } } }
+    for i in 0..m.faces.len() { if of[i] == c { for v in m.faces.at(i) { ids.push(v.to_u64()) } } }
     ids.sort()
     let k: u64 = 0
     for i in 0..ids.len() { if i == 0 || ids[i] != ids[i - 1] { ids[k] = ids[i]
@@ -677,16 +690,17 @@ pub fn block(m: sculptis.mesh.Mesh, r: Runs, of: Vec<u64>, n: sculptis.math.V3, 
     for i in 0..m.faces.len() { if of[i] != c { continue }
         let top: Vec<u32> = []
         let low: Vec<u32> = []
-        let e = m.faces[i].len()
-        for j in 0..e { let (p, q): (u32, u32) = (m.faces[i][j], m.faces[i][(j + 1) % e])
+        let fi = m.faces.at(i)
+        let e = fi.len()
+        for j in 0..e { let (p, q): (u32, u32) = (fi[j], fi[(j + 1) % e])
             let (x, y) = (slot_of(ids, p.to_u64()), slot_of(ids, q.to_u64()))
             top.push(x.to_u32())
-            low.push((slot_of(ids, m.faces[i][e - 1 - j].to_u64()) + k).to_u32())
+            low.push((slot_of(ids, fi[e - 1 - j].to_u64()) + k).to_u32())
             let same = match r.over(p, q) { .Some(g) => of[g] == c
                 .None => false }
-            if !same { b.faces.push([y.to_u32(), x.to_u32(), (x + k).to_u32(), (y + k).to_u32()]) } }
-        b.faces.push(move top)
-        b.faces.push(move low) }
+            if !same { b.faces.push_quad(y.to_u32(), x.to_u32(), (x + k).to_u32(), (y + k).to_u32()) } }
+        b.faces.push(top[..])
+        b.faces.push(low[..]) }
     b
 }
 
@@ -706,7 +720,7 @@ pub fn unwrap(move m: sculptis.mesh.Mesh, angle: f64, margin: f64) -> Result<scu
         let u = side.cross(n).norm()
         let v = n.cross(u)
         let g: Vec<u32> = []
-        for w in m.faces[i] { let p = m.verts[w.to_u64()]
+        for w in m.faces.at(i) { let p = m.verts[w.to_u64()]
             let q = sculptis.math.v3(p.dot(u), p.dot(v), 1.0)
             lo[c] = lo[c].min(q)
             hi[c] = hi[c].max(q)
@@ -737,7 +751,7 @@ pub fn unwrap(move m: sculptis.mesh.Mesh, angle: f64, margin: f64) -> Result<scu
     for i in 0..m.faces.len() { let c = of[i]
         for g in gs[i] { let q = vt[g.to_u64()].sub(lo[c]).add(at[c]).mul(k)
             vt[g.to_u64()] = sculptis.math.v3(q.x, q.y, 1.0) }
-        sculptis.uv.face(m.faces[i], gs[i], m.verts, vt, mut on) }
+        sculptis.uv.face(m.faces.at(i), gs[i], m.verts, vt, mut on) }
     m.mat[0].set(.None, move on)
     m.mat[0].tan = 1
     .Ok(move m)
@@ -749,8 +763,7 @@ pub fn spun(move m: sculptis.mesh.Mesh, a: sculptis.lang.Args) -> Result<sculpti
     if a.kw("origin") is .Some(_) { return .Err("tangents: origin= is not supported, the lines run round the middle of the part") }
     let ax: u64 = match a.kw("axis") { .Some(_) => a.axis(99, 2)
         .None => 2 }
-    let none: Vec<sculptis.math.V3> = []
-    if m.mat[0].uv(none).is_empty() { m = unwrap(move m, 45.0, 0.01)? }
+    if !m.mat[0].has_uv() { m = unwrap(move m, 45.0, 0.01)? }
     m.mat[0].tan = match mode { "mikk" => 1
         "radial" => ax.to_u8() + 2
         _ => { return .Err("tangents: mode is mikk or radial") } }

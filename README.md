@@ -16,7 +16,13 @@ Download `sculptis.exe` from the [latest release](https://github.com/QromaDigita
 
 ## Status
 
-Sculptis is young and still being worked on. Version 0.1.5 is the latest version, and it is what you find here. The script language may still change between versions.
+Sculptis is young and still being worked on. Version 0.1.5 is the latest release. The code here is newer: see below. The script language may still change between versions.
+
+Since 0.1.5, not released yet:
+
+- Less memory: 5 to 40% in the jobs we checked.
+- STEP files go to disk as they are written.
+- Embossing, 2D shapes, loading assemblies, unwrapping and reducing meshes are 10 to 35% faster. Drawings are about 15% slower, and exports, MCP sessions, lint and draft pictures 5 to 10%.
 
 New in 0.1.5: every run starts about 15 ms sooner than in 0.1.4.
 
@@ -30,9 +36,9 @@ Found a problem? [Open an issue](https://github.com/QromaDigital/sculptis/issues
 
 ## Size and performance
 
-![Larger models in ms: Sculptis 79.2, Bob 114, Sculta 114; Small parts in ms: Sculptis 19.9, Bob 17.4, Sculta 23.2; Start-up in ms: Sculptis 16.5, Bob 13.2, Sculta 14.7; Program size in MB: Sculptis 1.37, Bob 1.21, Sculta 8.52; Memory, larger models in MB: Sculptis 26.8, Bob 17.3, Sculta 21.6; Memory, small parts in MB: Sculptis 7.95, Bob 5.05, Sculta 6.34](docs/compare.svg)
+![Larger models in ms: Sculptis 68.1, Bob 91.6, Sculta 91.0; Small parts in ms: Sculptis 17.1, Bob 14.9, Sculta 19.9; Start-up in ms: Sculptis 13.6, Bob 11.2, Sculta 12.3; Program size in MB: Sculptis 1.36, Bob 1.21, Sculta 8.52; Memory, larger models in MB: Sculptis 23.1, Bob 17.3, Sculta 21.8; Memory, small parts in MB: Sculptis 7.92, Bob 5.06, Sculta 6.34](docs/compare.svg)
 
-Sculptis 0.1.5 against [Bob](https://github.com/Bndrwe/bob) 1.3 and [Sculta](https://github.com/wrong-nebula/sculta) 0.5.1, making the same models from the same scripts on 25 December 2026. Bob is a little quicker on small parts and uses the least memory.
+The version after 0.1.5 against [Bob](https://github.com/Bndrwe/bob) 1.3 and [Sculta](https://github.com/wrong-nebula/sculta) 0.5.1, making the same models from the same scripts on 26 December 2026. Bob is a little quicker on small parts and uses the least memory.
 
 ### Same models
 
@@ -93,7 +99,7 @@ The server has no password and no encryption. It listens on this computer only u
 
 ## In the browser
 
-`web/` holds the engine as WebAssembly (about 930 KB compressed), a small module and a page to try it in:
+`web/` holds the engine as WebAssembly (about 920 KB compressed), a small module and a page to try it in:
 
 ```js
 import { load } from './sculptis.mjs';
@@ -115,25 +121,25 @@ Then call it, for example `sculptis.mesh.make_box(2.0, 3.0, 4.0).volume()`. Read
 
 ## Speed
 
-Time to run each job from start to finish, in milliseconds. This compares release 0.1.3 with 0.1.4.
+Time to run each job from start to finish, in milliseconds: release 0.1.3, release 0.1.5 and the code here now.
 
-| Job | 0.1.3 | 0.1.4 | Faster |
-|---|---:|---:|---:|
-| Load a 250-part GLB assembly | 7634 | 128 | 60x |
-| 2D grille with 120 holes, offset and extruded | 4573 | 98 | 47x |
-| Emboss a badge on a dome of 81,920 triangles | 4305 | 94 | 46x |
-| Unwrap 1,600 bevelled tiles | 3628 | 180 | 20x |
-| Six moving-part clearance checks | 1826 | 115 | 16x |
-| Export five formats and read four back | 714 | 285 | 2.5x |
-| Decimate 81,920 triangles to 5% | 1280 | 615 | 2.1x |
-| MCP session of 81 messages | 1360 | 721 | 1.9x |
-| Lint 64 brackets | 261 | 194 | 1.3x |
-| Hollow cup and smooth joins | 440 | 332 | 1.3x |
-| Three-view drawing of a perforated plate | 138 | 118 | 1.2x |
-| Path-traced picture, 256 px, 16 samples | 377 | 350 | 1.1x |
-| Draft picture, 512 px | 75 | 71 | 1.1x |
+| Job | 0.1.3 | 0.1.5 | Now | Faster than 0.1.3 |
+|---|---:|---:|---:|---:|
+| Emboss a badge on a dome of 81,920 triangles | 3966 | 59 | 42 | 94x |
+| Load a 250-part GLB assembly | 6224 | 94 | 72 | 87x |
+| 2D grille with 120 holes, offset and extruded | 3284 | 70 | 44 | 75x |
+| Unwrap 1,600 bevelled tiles | 3163 | 128 | 115 | 27x |
+| Six moving-part clearance checks | 1552 | 81 | 81 | 19x |
+| Decimate 81,920 triangles to 5% | 999 | 405 | 351 | 2.8x |
+| Export five formats and read four back | 568 | 248 | 269 | 2.1x |
+| MCP session of 81 messages | 1171 | 581 | 618 | 1.9x |
+| Hollow cup and smooth joins | 392 | 251 | 247 | 1.6x |
+| Lint 64 brackets | 222 | 151 | 159 | 1.4x |
+| Draft picture, 512 px | 64 | 49 | 52 | 1.2x |
+| Three-view drawing of a perforated plate | 114 | 81 | 94 | 1.2x |
+| Path-traced picture, 256 px, 16 samples | 315 | 289 | 290 | 1.1x |
 
-Each figure is the median of 7 runs on a Ryzen 5 2600 with Windows 11, with the two versions taking turns. The biggest gains are in jobs that were slow in 0.1.3, so other scripts may gain less. The grille and the decimated ball come out with slightly different triangles than in 0.1.3, with the same volume. The other results match, apart from tiny rounding differences in the smooth joins and the unwrapped tiles.
+Each figure is the median of 7 runs on a Ryzen 5 2600 with Windows 11, with the versions taking turns. The biggest gains are in jobs that were slow in 0.1.3, so other scripts may gain less. The grille and the decimated ball come out with slightly different triangles than in 0.1.3, with the same volume. The other results match, apart from tiny rounding differences in the smooth joins and the unwrapped tiles.
 
 ## Build and test
 

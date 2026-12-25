@@ -20,7 +20,7 @@ kind[all_[j].2] = (kind[all_[j].2] | (1u8 << (((k - 1) & 3)).to_u8()))
 }
 if k == 2 {
 let g = all_[from_ + 1].2
-let same: u64 = if (sculptis.ops.runs(m.faces[f], a, b) == sculptis.ops.runs(m.faces[g], a, b)) { 1u64 } else { 0u64 }
+let same: u64 = if (sculptis.ops.runs(m.faces.at(f), a, b) == sculptis.ops.runs(m.faces.at(g), a, b)) { 1u64 } else { 0u64 }
 near[f].push(sculptis.rt.u32_of((((g * 2) + same)).to_i64()))
 near[g].push(sculptis.rt.u32_of((((f * 2) + same)).to_i64()))
 }
@@ -35,7 +35,7 @@ let tol_2 = sculptis.math.fmax(tol, (lo.to(hi) * 1e-9))
 sculptis.mesh.weld(mut m, tol_2)
 let keys: Vec<u64> = []
 for i_2 in 0..m.faces.len() {
-let f: view Vec<u32> = m.faces[i_2]
+let f = m.faces.at(i_2)
 let k = 0u64
 for i_3 in 0..f.len() {
 let v = f[i_3]
@@ -44,20 +44,24 @@ k = k.wrapping_add((sculptis.math.hash32(v)).to_u64().wrapping_mul((114007148193
 keys.push(k)
 }
 let last = std.u64.MAX
+let keep_dup = sculptis.math.filled(m.faces.len(), true)
+let has_dup = false
 {
 let a_5 = sculptis.math.sort_order(keys)
 for i_4 in 0..a_5.len() {
 let i = a_5[i_4]
-if last == keys[i] { m.faces[i].clear() }
+if last == keys[i] { keep_dup[i] = false; has_dup = true }
 last = keys[i]
 }
 }
+if has_dup { m.faces.filter_keep(keep_dup[..]) }
 sculptis.csg.fix_tjunctions(mut m, tol_2)
 let near: Vec<Vec<u32>> = Vec.new<Vec<u32>>()
 loop {
 sculptis.mesh.weld(mut m, tol_2)
 let kind = beside(m, mut near)
 let fins = false
+let keep_fin = sculptis.math.filled(m.faces.len(), true)
 {
 let z_7: u64 = 0
 for i_6 in 0..m.faces.len() {
@@ -66,12 +70,13 @@ let q_8 = z_7
 z_7 += 1
 let k_2 = kind[q_8]
 if ((k_2 & 5) == 5) || (k_2 == 1) {
-m.faces[i_6].clear()
+keep_fin[i_6] = false
 fins = true
 }
 }
 }
 if !fins { break }
+m.faces.filter_keep(keep_fin[..])
 }
 let way: Vec<u8> = sculptis.math.filled(if wind {
 near.len()
@@ -108,7 +113,7 @@ piece.push((b / 2))
 let turn: u8 = if ((over * 2) > piece.len()) { 1u8 } else { 2u8 }
 for i_12 in 0..piece.len() {
 let b_2 = piece[i_12]
-if way[b_2.to_u64()] == turn { m.faces[b_2.to_u64()].reverse() }
+if way[b_2.to_u64()] == turn { m.faces.reverse_face(b_2.to_u64()) }
 }
 }
 if fill {
@@ -142,7 +147,7 @@ o = sculptis.ops.deform_grid(o, t.0, t.1, (sculptis.math.clamp(k, 1.0, sculptis.
 }
 let normals = sculptis.math.filled(o.verts.len(), sculptis.math.V3.zero())
 for i_2 in 0..o.faces.len() {
-let f: view Vec<u32> = o.faces[i_2]
+let f = o.faces.at(i_2)
 let d = o.face_normal(f)
 for i_3 in 0..f.len() {
 let v = f[i_3]

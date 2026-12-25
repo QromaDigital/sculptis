@@ -9,7 +9,7 @@ pub struct EdgeInfo {
 }
 
 @overflow(wrap)
-pub fn runs(f: Vec<u32>, a: u32, b: u32) -> bool {
+pub fn runs(f: [u32], a: u32, b: u32) -> bool {
 let k = f.len()
 let i = 0u64
 while i < k {
@@ -25,7 +25,7 @@ let list: Vec<(u32, u32, u64)> = Vec.new<(u32, u32, u64)>()
 let ks: Vec<u64> = []
 for i_1 in 0..m.faces.len() {
 let fi = i_1
-let f: view Vec<u32> = m.faces[i_1]
+let f = m.faces.at(i_1)
 let a = f[0]
 for i_3 in 0..f.len() {
 let i = i_3
@@ -55,14 +55,14 @@ pub fn edges(m: sculptis.mesh.Mesh) -> Vec<EdgeInfo> {
 let list = face_sides(m)
 let normals = sculptis.math.room<sculptis.math.V3>(m.faces.len())
 for i_1 in 0..m.faces.len() {
-let f: view Vec<u32> = m.faces[i_1]
+let f = m.faces.at(i_1)
 normals.push(m.face_normal(f))
 }
 let out: Vec<EdgeInfo> = []
 let i = 0u64
 while (i + 1) < list.len() {
 if (list[i].0 == list[i + 1].0) && (list[i].1 == list[i + 1].1) {
-out.push(EdgeInfo { a: list[i].0, b: list[i].1, n1: normals[list[i].2], n2: normals[list[i + 1].2], fwd: runs(m.faces[list[i].2], list[i].0, list[i].1) })
+out.push(EdgeInfo { a: list[i].0, b: list[i].1, n1: normals[list[i].2], n2: normals[list[i + 1].2], fwd: runs(m.faces.at(list[i].2), list[i].0, list[i].1) })
 i += 2
 } else { i += 1 }
 }
@@ -293,7 +293,7 @@ for vi in 0..8u64 {
     if !ok_x || !ok_y || !ok_z { return .None; }
 }
 for fi in 0..6u64 {
-    if m.faces[fi].len() != 4 { return .None; }
+    if m.faces.face_len(fi) != 4 { return .None; }
 }
 // Analytic O(1) fast path for segs=2 beveled AABB (32 verts, 30 quads — zero clip_convex/weld!).
 let min_s = sculptis.math.fmin(sx, sculptis.math.fmin(sy, sz))
@@ -339,7 +339,7 @@ if segs == 2 && w > tol && w < min_s * 0.5 - tol {
     ]
     for qi in 0..30u64 {
         let q = quads[qi]
-        out.faces.push([q[0], q[1], q[2], q[3]])
+        out.faces.push_quad(q[0], q[1], q[2], q[3])
     }
     return .Some(move out)
 }
@@ -1298,13 +1298,13 @@ let r = 0u64
 while (r + 1) < k {
 let a_2 = sculptis.rt.u32_of((((r * n) + i)).to_i64())
 let b = sculptis.rt.u32_of((((r * n) + ((i + 1) % n))).to_i64())
-o.faces.push([a_2, b, (b + sculptis.rt.u32_of(n.to_i64())), (a_2 + sculptis.rt.u32_of(n.to_i64()))])
+o.faces.push_quad(a_2, b, (b + sculptis.rt.u32_of(n.to_i64())), (a_2 + sculptis.rt.u32_of(n.to_i64())))
 r += 1
 }
 i += 1
 }
-o.faces.push(move cap0)
-o.faces.push(move cap1)
+o.faces.push(cap0[..])
+o.faces.push(cap1[..])
 Option<sculptis.mesh.Mesh>.Some(move o)
 }
 
@@ -1466,7 +1466,7 @@ Option<(sculptis.math.V3, Vec<sculptis.math.V3>)>.Some((e, prof))
 pub fn close(mut o: sculptis.mesh.Mesh, n: u64) {
 let l = sculptis.math.iota32(sculptis.rt.u32_of(n.to_i64()))
 for i_1 in 0..l.len() { l[i_1] = (l[i_1] + sculptis.rt.u32_of(((o.verts.len() - n)).to_i64())) }
-o.faces.push(move l)
+o.faces.push(l[..])
 }
 
 @overflow(wrap)
@@ -1554,7 +1554,7 @@ s_2 += 1
 if (s_2 % segs) == 0 { k_2 = next_sharp(e, sharp, k_2) }
 }
 close(mut o, s_2)
-if o.faces.len() > 0 { o.faces[o.faces.len() - 1].reverse() }
+if o.faces.len() > 0 { o.faces.reverse_face(o.faces.len() - 1) }
 }
 }
 }
@@ -1775,7 +1775,7 @@ if (m.volume() * o.volume()) < 0.0 { return 1.0 }
 let bad: f64 = 0.0
 let all_: f64 = 1e-300
 for i_1 in 0..m.faces.len() {
-let f: view Vec<u32> = m.faces[i_1]
+let f = m.faces.at(i_1)
 let n = m.face_normal(f)
 let p = o.verts[(f[0]).to_u64()]
 let s: f64 = 0.0
@@ -1798,7 +1798,7 @@ let n = m.verts.len()
 let vn = sculptis.math.room<Vec<sculptis.math.V3>>(n)
 for i in 0..n { vn.push(Vec.new<sculptis.math.V3>()) }
 for i_1 in 0..m.faces.len() {
-let f: view Vec<u32> = m.faces[i_1]
+let f = m.faces.at(i_1)
 let fnrm = m.face_normal(f)
 for i_2 in 0..f.len() {
 let vi = f[i_2]
@@ -1862,7 +1862,7 @@ i_2 += 1
 }
 let adj = sculptis.math.lists(n)
 for i_9 in 0..m.faces.len() {
-let f_2: view Vec<u32> = m.faces[i_9]
+let f_2 = m.faces.at(i_9)
 let k = f_2.len()
 for j in 0..k {
 let a_2 = f_2[j]
@@ -1999,7 +1999,7 @@ pub fn face_planes(m: sculptis.mesh.Mesh) -> Vec<(sculptis.math.V3, f64)> {
 let planes: Vec<(sculptis.math.V3, f64)> = Vec.new<(sculptis.math.V3, f64)>()
 let grid = sculptis.mesh.PGrid.with_capacity(2e-4, m.faces.len())
 for i_1 in 0..m.faces.len() {
-let f: view Vec<u32> = m.faces[i_1]
+let f = m.faces.at(i_1)
 let n = m.face_normal(f)
 let w = n.dot(m.verts[(f[0]).to_u64()])
 let a = sculptis.mesh.PGrid.key(grid, n.sub(sculptis.math.V3.splat(5e-5)))
@@ -2065,7 +2065,7 @@ Side { v: v, c: c, r: r }
 pub fn sides(m: sculptis.mesh.Mesh) -> Vec<Side> {
 let out = Vec.with_capacity<Side>(m.faces.len())
 for i_1 in 0..m.faces.len() {
-let f: view Vec<u32> = m.faces[i_1]
+let f = m.faces.at(i_1)
 let v = sculptis.math.room<sculptis.math.V3>(f.len())
 for i_2 in 0..f.len() {
 let i = f[i_2]
@@ -2209,7 +2209,7 @@ for i_6 in 0..p.v.len() {
 let v = p.v[i_6]
 f.push(out.add_vert(v))
 }
-out.faces.push(move f)
+out.faces.push(f[..])
 }
 }
 sculptis.csg.cleanup(mut out)
@@ -2357,7 +2357,7 @@ i += 1
 }
 let fpts = sculptis.math.room<sculptis.math.V3>(m.faces.len())
 for i_1 in 0..m.faces.len() {
-let f: view Vec<u32> = m.faces[i_1]
+let f = m.faces.at(i_1)
 let c = sculptis.math.V3.zero()
 for i_2 in 0..f.len() {
 let i_2 = f[i_2]
@@ -2371,7 +2371,7 @@ let (a_2, b_2) = ekeys[e]
 let (f0_2, f1) = efaces[e]
 let pa = m.verts[a_2.to_u64()]
 let pb = m.verts[b_2.to_u64()]
-if (f1 == std.u64.MAX) || ((crease > 0.0) && (m.face_normal(m.faces[f0_2]).dot(m.face_normal(m.faces[f1])) < ct)) {
+if (f1 == std.u64.MAX) || ((crease > 0.0) && (m.face_normal(m.faces.at(f0_2)).dot(m.face_normal(m.faces.at(f1))) < ct)) {
 efaces[e].1 = std.u64.MAX
 epts.push(pa.add(pb).mul(0.5))
 } else { epts.push(pa.add(pb).add(fpts[f0_2]).add(fpts[f1]).mul(0.25)) }
@@ -2379,14 +2379,12 @@ epts.push(pa.add(pb).mul(0.5))
 let fsum = sculptis.math.filled(nv, sculptis.math.V3.zero())
 let fcount = sculptis.math.filled(nv, 0u64)
 for fi in 0..m.faces.len() {
-{
-let at_4 = fi
-for i_3 in 0..m.faces[at_4].len() {
-let i_3 = m.faces[at_4][i_3]
-fsum[i_3.to_u64()] = fsum[i_3.to_u64()].add(fpts[fi])
-fcount[i_3.to_u64()] = (fcount[i_3.to_u64()] + 1)
-}
-}
+    let ff = m.faces.at(fi)
+    for j_3 in 0..ff.len() {
+        let i_3 = ff[j_3]
+        fsum[i_3.to_u64()] = fsum[i_3.to_u64()].add(fpts[fi])
+        fcount[i_3.to_u64()] = (fcount[i_3.to_u64()] + 1)
+    }
 }
 let esum = sculptis.math.filled(nv, sculptis.math.V3.zero())
 let ecount = sculptis.math.filled(nv, 0u64)
@@ -2444,7 +2442,7 @@ let p_3 = epts[i_9]
 let _ = out.add_vert(p_3)
 }
 for fi_2 in 0..m.faces.len() {
-let f_2: view Vec<u32> = m.faces[fi_2]
+let f_2 = m.faces.at(fi_2)
 let k_2 = f_2.len()
 let i_5 = 0u64
 while i_5 < k_2 {
@@ -2506,7 +2504,7 @@ a.add(b.sub(a).mul((i.to_f64() / n.to_f64()))).add(c.sub(a).mul((j.to_f64() / n.
 pub fn deform_grid(m: sculptis.mesh.Mesh, tv: Vec<sculptis.math.V3>, ts: Vec<[u32; 3]>, n: u64, tol: f64) -> sculptis.mesh.Mesh {
 let o = m.dup()
 o.verts = Vec.new<sculptis.math.V3>()
-o.faces = Vec.new<Vec<u32>>()
+o.faces = sculptis.mesh.Faces.new()
 for i_1 in 0..ts.len() {
 let t: [u32; 3] = ts[i_1]
 let a = tv[(t[0]).to_u64()]
@@ -3195,7 +3193,7 @@ target += a_2.sub(shift).dot(b.sub(shift).cross(c.sub(shift)))
 let target_2 = target.abs() / 6.0
 let normals = sculptis.math.filled(out.verts.len(), sculptis.math.V3.zero())
 for i_5 in 0..out.faces.len() {
-let f: view Vec<u32> = out.faces[i_5]
+let f = out.faces.at(i_5)
 let unit = out.face_normal(f)
 for i_6 in 0..f.len() {
 let i = f[i_6]

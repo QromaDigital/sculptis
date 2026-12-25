@@ -186,19 +186,10 @@ pub fn MinHeap.pop(mut this: MinHeap) -> Option<(u64, u64)> {
 // ---------------------------------------------------------------------------
 
 @derive(Copy)
-pub struct BvhTri {
-    pub a: sculptis.math.V3
-    pub b: sculptis.math.V3
-    pub c: sculptis.math.V3
-    pub n: sculptis.math.V3
-    pub id: u32
-}
-
-@derive(Copy)
 pub struct BvhNode {
     pub lo: sculptis.math.V3
     pub hi: sculptis.math.V3
-    /// If `count > 0`, first triangle index in `tris`; otherwise left child node index.
+    /// If `count > 0`, first triangle index in `ts`; otherwise left child node index.
     pub first: u32
     /// If `count > 0`, triangle count in leaf; otherwise 0 (right child is `right`).
     pub count: u32
@@ -206,9 +197,11 @@ pub struct BvhNode {
     pub right: u32
 }
 
+/// Compact indexed binary BVH (~5x less RAM than expanded BvhTri copies, 6x fewer vertex transforms on refit).
 pub struct TriBvh {
     pub nodes: Vec<BvhNode>
-    pub tris: Vec<BvhTri>
+    pub vs: Vec<sculptis.math.V3>
+    pub ts: Vec<[u32; 3]>
     pub lo: sculptis.math.V3
     pub hi: sculptis.math.V3
     pub diag: f64
@@ -216,87 +209,92 @@ pub struct TriBvh {
 
 pub fn TriBvh.empty() -> TriBvh {
     let z = sculptis.math.V3.zero()
-    TriBvh { nodes: [], tris: [], lo: z, hi: z, diag: 0.0 }
+    TriBvh { nodes: [], vs: [], ts: [], lo: z, hi: z, diag: 0.0 }
 }
 
-/// Builds a flat binary BVH over a triangle mesh in O(T log T).
+/// Builds a compact indexed binary BVH over a triangle mesh in O(T log T).
 pub fn TriBvh.build(vs: Vec<sculptis.math.V3>, ts: Vec<[u32; 3]>) -> TriBvh {
     let n = ts.len()
     if n == 0 { return TriBvh.empty() }
-    let tris = Vec.with_capacity<BvhTri>(n)
-    let cxs = Vec.with_capacity<sculptis.math.V3>(n)
-    let tlo = Vec.with_capacity<sculptis.math.V3>(n)
-    let thi = Vec.with_capacity<sculptis.math.V3>(n)
-    let idx = Vec.with_capacity<u32>(n)
-    for i in 0..n {
-        let t = ts[i]
-        let a = vs[t[0].to_u64()]
-        let b = vs[t[1].to_u64()]
-        let c = vs[t[2].to_u64()]
-        let nm = b.sub(a).cross(c.sub(a))
-        tris.push(BvhTri { a: a, b: b, c: c, n: nm, id: i.to_u32() })
-        let lo = a.min(b).min(c)
-        let hi = a.max(b).max(c)
-        tlo.push(lo)
-        thi.push(hi)
-        cxs.push(lo.add(hi).mul(0.5))
-        idx.push(i.to_u32())
+    let nodes = Vec.with_capacity<BvhNode>(n / 2 + 16)
+    let ordered = Vec.with_capacity<[u32; 3]>(n)
+    {
+        let tbox = Vec.with_capacity<[f32; 6]>(n)
+        let idx = Vec.with_capacity<u32>(n)
+        for i in 0..n {
+            let t = ts[i]
+            let a = vs[t[0].to_u64()]
+            let b = vs[t[1].to_u64()]
+            let c = vs[t[2].to_u64()]
+            let lo = a.min(b).min(c)
+            let hi = a.max(b).max(c)
+            tbox.push([
+                sculptis.rt.f32_next_down(lo.x.to_f32()),
+                sculptis.rt.f32_next_down(lo.y.to_f32()),
+                sculptis.rt.f32_next_down(lo.z.to_f32()),
+                -sculptis.rt.f32_next_down((-hi.x).to_f32()),
+                -sculptis.rt.f32_next_down((-hi.y).to_f32()),
+                -sculptis.rt.f32_next_down((-hi.z).to_f32()),
+            ])
+            idx.push(i.to_u32())
+        }
+        let _ = build_rec(mut nodes, mut idx, tbox, 0, n, 0)
+        for i in 0..n { ordered.push(ts[idx[i].to_u64()]) }
     }
-    let nodes = Vec.with_capacity<BvhNode>(n * 2)
-    let _ = build_rec(mut nodes, mut idx, tlo, thi, cxs, 0, n, 0)
-    // Reorder triangles into leaf order for contiguous cache-friendly traversal.
-    let ordered = Vec.with_capacity<BvhTri>(n)
-    for i in 0..n { ordered.push(tris[idx[i].to_u64()]) }
     let root = nodes[0]
     let diag = root.lo.to(root.hi)
-    TriBvh { nodes: ordered_fix_noop(move nodes), tris: move ordered, lo: root.lo, hi: root.hi, diag: diag }
+    TriBvh { nodes: move nodes, vs: vs.clone(), ts: move ordered, lo: root.lo, hi: root.hi, diag: diag }
 }
-
-@inline
-fn ordered_fix_noop(move nodes: Vec<BvhNode>) -> Vec<BvhNode> { nodes }
 
 fn build_rec(
     mut nodes: Vec<BvhNode>,
     mut idx: Vec<u32>,
-    tlo: Vec<sculptis.math.V3>,
-    thi: Vec<sculptis.math.V3>,
-    cxs: Vec<sculptis.math.V3>,
+    tbox: Vec<[f32; 6]>,
     start: u64,
     end: u64,
     depth: u64
 ) -> u32 {
     let count = end - start
-    let k0 = idx[start].to_u64()
-    let lo = tlo[k0]
-    let hi = thi[k0]
-    let clo = cxs[k0]
-    let chi = clo
+    let b0 = tbox[idx[start].to_u64()]
+    let lo0 = b0[0]; let lo1 = b0[1]; let lo2 = b0[2]
+    let hi0 = b0[3]; let hi1 = b0[4]; let hi2 = b0[5]
+    let cx0 = lo0 + hi0; let cy0 = lo1 + hi1; let cz0 = lo2 + hi2
+    let clo0 = cx0; let clo1 = cy0; let clo2 = cz0
+    let chi0 = cx0; let chi1 = cy0; let chi2 = cz0
     for i in start + 1..end {
-        let k = idx[i].to_u64()
-        lo = lo.min(tlo[k])
-        hi = hi.max(thi[k])
-        let c = cxs[k]
-        clo = clo.min(c)
-        chi = chi.max(c)
+        let bx = tbox[idx[i].to_u64()]
+        if bx[0] < lo0 { lo0 = bx[0] }
+        if bx[1] < lo1 { lo1 = bx[1] }
+        if bx[2] < lo2 { lo2 = bx[2] }
+        if bx[3] > hi0 { hi0 = bx[3] }
+        if bx[4] > hi1 { hi1 = bx[4] }
+        if bx[5] > hi2 { hi2 = bx[5] }
+        let cx = bx[0] + bx[3]; let cy = bx[1] + bx[4]; let cz = bx[2] + bx[5]
+        if cx < clo0 { clo0 = cx } else if cx > chi0 { chi0 = cx }
+        if cy < clo1 { clo1 = cy } else if cy > chi1 { chi1 = cy }
+        if cz < clo2 { clo2 = cz } else if cz > chi2 { chi2 = cz }
     }
+    let lo = sculptis.math.v3(lo0.to_f64(), lo1.to_f64(), lo2.to_f64())
+    let hi = sculptis.math.v3(hi0.to_f64(), hi1.to_f64(), hi2.to_f64())
     let my = nodes.len().to_u32()
     if count <= 4 || depth >= 48 {
         nodes.push(BvhNode { lo: lo, hi: hi, first: start.to_u32(), count: count.to_u32(), right: 0 })
         return my
     }
-    let ext = chi.sub(clo)
-    let axis: u64 = if ext.y > ext.x && ext.y >= ext.z { 1 } else if ext.z > ext.x && ext.z > ext.y { 2 } else { 0 }
-    let span = ext.axis(axis)
-    if span <= 1e-18 {
+    let ex = chi0 - clo0; let ey = chi1 - clo1; let ez = chi2 - clo2
+    let axis: u64 = if ey > ex && ey >= ez { 1 } else if ez > ex && ez > ey { 2 } else { 0 }
+    let span = if axis == 0 { ex } else if axis == 1 { ey } else { ez }
+    if span <= 1e-18f32 {
         nodes.push(BvhNode { lo: lo, hi: hi, first: start.to_u32(), count: count.to_u32(), right: 0 })
         return my
     }
-    let split = clo.axis(axis) + span * 0.5
-    // Partition idx[start..end] in place around split.
+    let split = (if axis == 0 { clo0 } else if axis == 1 { clo1 } else { clo2 }) + span * 0.5f32
+    let a_hi = axis + 3
     let l = start
     let r = end
     while l < r {
-        if cxs[idx[l].to_u64()].axis(axis) < split {
+        let bx = tbox[idx[l].to_u64()]
+        if bx[axis] + bx[a_hi] < split {
             l += 1
         } else {
             r -= 1
@@ -308,8 +306,8 @@ fn build_rec(
     let mid = l
     if mid == start || mid == end { mid = start + count / 2 }
     nodes.push(BvhNode { lo: lo, hi: hi, first: 0, count: 0, right: 0 })
-    let lc = build_rec(mut nodes, mut idx, tlo, thi, cxs, start, mid, depth + 1)
-    let rc = build_rec(mut nodes, mut idx, tlo, thi, cxs, mid, end, depth + 1)
+    let lc = build_rec(mut nodes, mut idx, tbox, start, mid, depth + 1)
+    let rc = build_rec(mut nodes, mut idx, tbox, mid, end, depth + 1)
     nodes[my.to_u64()].first = lc
     nodes[my.to_u64()].right = rc
     my
@@ -398,21 +396,24 @@ pub fn TriBvh.ray_hit_pos(this: TriBvh, o: sculptis.math.V3, d: sculptis.math.V3
             let start = node.first.to_u64()
             let end = start + node.count.to_u64()
             for i in start..end {
-                let tri = this.tris[i]
-                let e1 = tri.b.sub(tri.a)
-                let e2 = tri.c.sub(tri.a)
+                let t = this.ts[i]
+                let ta = this.vs[t[0].to_u64()]
+                let tb = this.vs[t[1].to_u64()]
+                let tc = this.vs[t[2].to_u64()]
+                let e1 = tb.sub(ta)
+                let e2 = tc.sub(ta)
                 let h = d.cross(e2)
                 let det = e1.dot(h)
                 if det.abs() <= 1e-12 { continue }
                 let inv = 1.0 / det
-                let s = o.sub(tri.a)
+                let s = o.sub(ta)
                 let u = inv * s.dot(h)
                 if u < -1e-7 || u > 1.0 + 1e-7 { continue }
                 let q = s.cross(e1)
                 let v = inv * d.dot(q)
                 if v < -1e-7 || u + v > 1.0 + 1e-7 { continue }
-                let t = inv * e2.dot(q)
-                if t > min_t && t < best { best = t }
+                let t_hit = inv * e2.dot(q)
+                if t_hit > min_t && t_hit < best { best = t_hit }
             }
         } else {
             let l = this.nodes[node.first.to_u64()]
@@ -459,10 +460,10 @@ pub fn TriBvh.point_inside(this: TriBvh, p: sculptis.math.V3) -> bool {
             let start = node.first.to_u64()
             let end = start + node.count.to_u64()
             for i in start..end {
-                let tri = this.tris[i]
-                let a = tri.a
-                let b = tri.b
-                let c = tri.c
+                let t = this.ts[i]
+                let a = this.vs[t[0].to_u64()]
+                let b = this.vs[t[1].to_u64()]
+                let c = this.vs[t[2].to_u64()]
                 // 2D point-in-triangle in YZ plane
                 let ay = a.y - oy
                 let az = a.z - oz
@@ -513,8 +514,8 @@ pub fn TriBvh.closest_dist(this: TriBvh, p: sculptis.math.V3, cap: f64) -> f64 {
             let start = node.first.to_u64()
             let end = start + node.count.to_u64()
             for i in start..end {
-                let tri = this.tris[i]
-                let d2 = point_tri_dist2(p, tri.a, tri.b, tri.c)
+                let t = this.ts[i]
+                let d2 = point_tri_dist2(p, this.vs[t[0].to_u64()], this.vs[t[1].to_u64()], this.vs[t[2].to_u64()])
                 if d2 < best2 {
                     best2 = d2
                     found = true
@@ -700,18 +701,21 @@ pub fn TriBvh.overlaps_transformed(a: TriBvh, b: TriBvh, m: sculptis.math.Mat, m
             let sb = nb.first.to_u64()
             let eb = sb + nb.count.to_u64()
             for ia in sa..ea {
-                let ta = a.tris[ia]
-                let p0 = m.point(ta.a)
-                let p1 = m.point(ta.b)
-                let p2 = m.point(ta.c)
+                let ta = a.ts[ia]
+                let p0 = m.point(a.vs[ta[0].to_u64()])
+                let p1 = m.point(a.vs[ta[1].to_u64()])
+                let p2 = m.point(a.vs[ta[2].to_u64()])
                 let (pa_lo, pa_hi) = sculptis.csg.tri_box(p0, p1, p2)
                 if !sculptis.csg.boxes_overlap(pa_lo, pa_hi, nb.lo, nb.hi, 0.0) { continue }
                 for ib in sb..eb {
-                    let tb = b.tris[ib]
-                    let (pb_lo, pb_hi) = sculptis.csg.tri_box(tb.a, tb.b, tb.c)
+                    let tb = b.ts[ib]
+                    let ba = b.vs[tb[0].to_u64()]
+                    let bb = b.vs[tb[1].to_u64()]
+                    let bc = b.vs[tb[2].to_u64()]
+                    let (pb_lo, pb_hi) = sculptis.csg.tri_box(ba, bb, bc)
                     if !sculptis.csg.boxes_overlap(pa_lo, pa_hi, pb_lo, pb_hi, 0.0) { continue }
-                    if sculptis.csg.enters((p0, p1, p2), (tb.a, tb.b, tb.c), eps)
-                        || sculptis.csg.enters((tb.a, tb.b, tb.c), (p0, p1, p2), eps) { return true }
+                    if sculptis.csg.enters((p0, p1, p2), (ba, bb, bc), eps)
+                        || sculptis.csg.enters((ba, bb, bc), (p0, p1, p2), eps) { return true }
                 }
             }
         } else if na.count == 0 && (nb.count > 0 || na.hi.sub(na.lo).len2() >= nb.hi.sub(nb.lo).len2()) {
@@ -728,14 +732,17 @@ pub fn TriBvh.overlaps_transformed(a: TriBvh, b: TriBvh, m: sculptis.math.Mat, m
     // No triangles pierced each other; check interior containment (nested or coincident solids)
     // using an inward-nudged sample point from a triangle of each solid.
     let probe_eps = sculptis.math.fmin(a.diag, b.diag) * 1e-6 + 1e-9
-    let ta0 = a.tris[0]
-    let pa = m.point(ta0.a.add(ta0.b).add(ta0.c).mul(1.0 / 3.0))
-    let na_dir = m.point(ta0.a.add(ta0.n.norm())).sub(m.point(ta0.a)).norm()
+    let ta0 = a.ts[0]
+    let a0 = a.vs[ta0[0].to_u64()]; let a1 = a.vs[ta0[1].to_u64()]; let a2 = a.vs[ta0[2].to_u64()]
+    let pa = m.point(a0.add(a1).add(a2).mul(1.0 / 3.0))
+    let na_n = a1.sub(a0).cross(a2.sub(a0))
+    let na_dir = m.point(a0.add(na_n.norm())).sub(m.point(a0)).norm()
     if b.point_inside(pa.sub(na_dir.mul(probe_eps))) { return true }
 
-    let tb0 = b.tris[0]
-    let pb = tb0.a.add(tb0.b).add(tb0.c).mul(1.0 / 3.0)
-    let pb_in = pb.sub(tb0.n.norm().mul(probe_eps))
+    let tb0 = b.ts[0]
+    let b0 = b.vs[tb0[0].to_u64()]; let b1 = b.vs[tb0[1].to_u64()]; let b2 = b.vs[tb0[2].to_u64()]
+    let pb = b0.add(b1).add(b2).mul(1.0 / 3.0)
+    let pb_in = pb.sub(b1.sub(b0).cross(b2.sub(b0)).norm().mul(probe_eps))
     if a.point_inside(m_inv.point(pb_in)) { return true }
 
     false
@@ -745,19 +752,19 @@ pub fn TriBvh.overlaps_transformed(a: TriBvh, b: TriBvh, m: sculptis.math.Mat, m
 pub fn TriBvh.clone_bvh(this: TriBvh) -> TriBvh {
     TriBvh {
         nodes: this.nodes.clone(),
-        tris: this.tris.clone(),
+        vs: this.vs.clone(),
+        ts: this.ts.clone(),
         lo: this.lo,
         hi: this.hi,
         diag: this.diag,
     }
 }
 
-/// Translates `src` triangles and AABBs by `delta` into `dst` in O(T) (3 additions, zero matrix/cross ops).
+/// Translates `src` vertices and AABBs by `delta` into `dst` in O(V + N) (6x fewer vertex ops).
 pub fn TriBvh.refit_translated(src: TriBvh, delta: sculptis.math.V3, mut dst: TriBvh) {
-    let nt = src.tris.len()
-    for i in 0..nt {
-        let t = src.tris[i]
-        dst.tris[i] = BvhTri { a: t.a.add(delta), b: t.b.add(delta), c: t.c.add(delta), n: t.n, id: t.id }
+    let nv = src.vs.len()
+    for i in 0..nv {
+        dst.vs[i] = src.vs[i].add(delta)
     }
     let nn = src.nodes.len()
     for i in 0..nn {
@@ -769,16 +776,12 @@ pub fn TriBvh.refit_translated(src: TriBvh, delta: sculptis.math.V3, mut dst: Tr
     dst.hi = src.hi.add(delta)
 }
 
-/// Transforms `src` triangles by `m` into `dst` and refits all `dst` AABBs bottom-up in O(T).
+/// Transforms `src` vertices by `m` into `dst` and refits all `dst` AABBs bottom-up in O(V + T).
 /// Eliminates rotated-AABB 41% bloat and all per-node `transform_box` / per-tri `m.point` calls!
 pub fn TriBvh.refit_transformed(src: TriBvh, m: sculptis.math.Mat, mut dst: TriBvh) {
-    let nt = src.tris.len()
-    for i in 0..nt {
-        let t = src.tris[i]
-        let a = m.point(t.a)
-        let b = m.point(t.b)
-        let c = m.point(t.c)
-        dst.tris[i] = BvhTri { a: a, b: b, c: c, n: b.sub(a).cross(c.sub(a)), id: t.id }
+    let nv = src.vs.len()
+    for i in 0..nv {
+        dst.vs[i] = m.point(src.vs[i])
     }
     let nn = dst.nodes.len()
     let i = nn
@@ -791,9 +794,12 @@ pub fn TriBvh.refit_transformed(src: TriBvh, m: sculptis.math.Mat, mut dst: TriB
             let lo = sculptis.math.V3.splat(1e300)
             let hi = sculptis.math.V3.splat(-1e300)
             for k in start..end {
-                let t = dst.tris[k]
-                lo = lo.min(t.a).min(t.b).min(t.c)
-                hi = hi.max(t.a).max(t.b).max(t.c)
+                let t = dst.ts[k]
+                let a = dst.vs[t[0].to_u64()]
+                let b = dst.vs[t[1].to_u64()]
+                let c = dst.vs[t[2].to_u64()]
+                lo = lo.min(a).min(b).min(c)
+                hi = hi.max(a).max(b).max(c)
             }
             dst.nodes[i].lo = lo
             dst.nodes[i].hi = hi
@@ -830,15 +836,17 @@ pub fn TriBvh.overlaps_refitted(a: TriBvh, b: TriBvh) -> bool {
             let sb = nb.first.to_u64()
             let eb = sb + nb.count.to_u64()
             for ia in sa..ea {
-                let ta = a.tris[ia]
-                let (pa_lo, pa_hi) = sculptis.csg.tri_box(ta.a, ta.b, ta.c)
+                let ta = a.ts[ia]
+                let a0 = a.vs[ta[0].to_u64()]; let a1 = a.vs[ta[1].to_u64()]; let a2 = a.vs[ta[2].to_u64()]
+                let (pa_lo, pa_hi) = sculptis.csg.tri_box(a0, a1, a2)
                 if !sculptis.csg.boxes_overlap(pa_lo, pa_hi, nb.lo, nb.hi, 0.0) { continue }
                 for ib in sb..eb {
-                    let tb = b.tris[ib]
-                    let (pb_lo, pb_hi) = sculptis.csg.tri_box(tb.a, tb.b, tb.c)
+                    let tb = b.ts[ib]
+                    let b0 = b.vs[tb[0].to_u64()]; let b1 = b.vs[tb[1].to_u64()]; let b2 = b.vs[tb[2].to_u64()]
+                    let (pb_lo, pb_hi) = sculptis.csg.tri_box(b0, b1, b2)
                     if !sculptis.csg.boxes_overlap(pa_lo, pa_hi, pb_lo, pb_hi, 0.0) { continue }
-                    if sculptis.csg.enters((ta.a, ta.b, ta.c), (tb.a, tb.b, tb.c), eps)
-                        || sculptis.csg.enters((tb.a, tb.b, tb.c), (ta.a, ta.b, ta.c), eps) { return true }
+                    if sculptis.csg.enters((a0, a1, a2), (b0, b1, b2), eps)
+                        || sculptis.csg.enters((b0, b1, b2), (a0, a1, a2), eps) { return true }
                 }
             }
         } else if na.count == 0 && (nb.count > 0 || na.hi.sub(na.lo).len2() >= nb.hi.sub(nb.lo).len2()) {
@@ -853,12 +861,14 @@ pub fn TriBvh.overlaps_refitted(a: TriBvh, b: TriBvh) -> bool {
     }
 
     let probe_eps = sculptis.math.fmin(a.diag, b.diag) * 1e-6 + 1e-9
-    let ta0 = a.tris[0]
-    let pa = ta0.a.add(ta0.b).add(ta0.c).mul(1.0 / 3.0)
-    if b.point_inside(pa.sub(ta0.n.norm().mul(probe_eps))) { return true }
-    let tb0 = b.tris[0]
-    let pb = tb0.a.add(tb0.b).add(tb0.c).mul(1.0 / 3.0)
-    if a.point_inside(pb.sub(tb0.n.norm().mul(probe_eps))) { return true }
+    let ta0 = a.ts[0]
+    let a0 = a.vs[ta0[0].to_u64()]; let a1 = a.vs[ta0[1].to_u64()]; let a2 = a.vs[ta0[2].to_u64()]
+    let pa = a0.add(a1).add(a2).mul(1.0 / 3.0)
+    if b.point_inside(pa.sub(a1.sub(a0).cross(a2.sub(a0)).norm().mul(probe_eps))) { return true }
+    let tb0 = b.ts[0]
+    let b0 = b.vs[tb0[0].to_u64()]; let b1 = b.vs[tb0[1].to_u64()]; let b2 = b.vs[tb0[2].to_u64()]
+    let pb = b0.add(b1).add(b2).mul(1.0 / 3.0)
+    if a.point_inside(pb.sub(b1.sub(b0).cross(b2.sub(b0)).norm().mul(probe_eps))) { return true }
     false
 }
 
@@ -872,10 +882,10 @@ pub fn TriBvh.min_dist_refitted(a: TriBvh, b: TriBvh, cap: f64, mut pq: MinHeap)
     if root_d2 >= best2 { return best }
 
     // Seed a tight upper bound using 16 spread vertices of `a`!
-    let step = sculptis.rt.max(a.tris.len() / 16, 1u64)
+    let step = sculptis.rt.max(a.vs.len() / 16, 1u64)
     let si: u64 = 0
-    while si < a.tris.len() {
-        let d = b.closest_dist(a.tris[si].a, best)
+    while si < a.vs.len() {
+        let d = b.closest_dist(a.vs[si], best)
         if d < best {
             best = d
             best2 = d * d
@@ -903,14 +913,16 @@ pub fn TriBvh.min_dist_refitted(a: TriBvh, b: TriBvh, cap: f64, mut pq: MinHeap)
             let sb = nb.first.to_u64()
             let eb = sb + nb.count.to_u64()
             for ja in sa..ea {
-                let ta = a.tris[ja]
-                let (pa_lo, pa_hi) = sculptis.csg.tri_box(ta.a, ta.b, ta.c)
+                let ta = a.ts[ja]
+                let a0 = a.vs[ta[0].to_u64()]; let a1 = a.vs[ta[1].to_u64()]; let a2 = a.vs[ta[2].to_u64()]
+                let (pa_lo, pa_hi) = sculptis.csg.tri_box(a0, a1, a2)
                 if box_box_dist2(pa_lo, pa_hi, nb.lo, nb.hi) >= best2 { continue }
                 for jb in sb..eb {
-                    let tb = b.tris[jb]
-                    let (pb_lo, pb_hi) = sculptis.csg.tri_box(tb.a, tb.b, tb.c)
+                    let tb = b.ts[jb]
+                    let b0 = b.vs[tb[0].to_u64()]; let b1 = b.vs[tb[1].to_u64()]; let b2 = b.vs[tb[2].to_u64()]
+                    let (pb_lo, pb_hi) = sculptis.csg.tri_box(b0, b1, b2)
                     if box_box_dist2(pa_lo, pa_hi, pb_lo, pb_hi) >= best2 { continue }
-                    let td2 = tri_tri_dist2(ta.a, ta.b, ta.c, tb.a, tb.b, tb.c, best2)
+                    let td2 = tri_tri_dist2(a0, a1, a2, b0, b1, b2, best2)
                     if td2 < best2 {
                         best2 = td2
                         if best2 <= 0.0 { return 0.0 }

@@ -6,5 +6,5 @@ python tools/slim.py "$ir" "$ir/slim"
 cc="clang --target=wasm32-unknown-unknown -mcpu=generic -msimd128 -mbulk-memory -mnontrapping-fptoint -msign-ext -flto"
 ls "$ir"/slim/*.ll | xargs -P "$(nproc)" -I{} sh -c "$cc -O3"' -Wno-override-module -c "$1" -o "$2/$(basename "$1").o"' _ {} "$ir/obj"
 $cc -O2 -ffreestanding -fno-builtin -c tools/page.c -o "$ir/page.o"
-wasm-ld --no-entry --gc-sections --strip-all --compress-relocations --lto-O3 -O3 -z stack-size=8388608 --stack-first --max-memory=4294967296 "$ir/page.o" "$ir"/obj/*.o -o web/sculptis.wasm
+wasm-ld --no-entry --gc-sections --strip-all --compress-relocations --lto-O3 -O3 -z stack-size=16777216 --stack-first --max-memory=4294967296 "$ir/page.o" "$ir"/obj/*.o -o web/sculptis.wasm
 ls -la web/sculptis.wasm

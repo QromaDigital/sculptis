@@ -82,7 +82,7 @@ static int same(const char *p, const char *low, size_t n) { for (size_t i = 0; i
 /// The next whole request: its head, the blank line, its body. Wrong ones are answered here.
 int64_t sc_next(void) {
     for (;;) {
-        since = 0; if (gathered > (1LL << 30)) ExitProcess(0);
+        since = 0; sc_trim(); if (gathered > (1LL << 30)) ExitProcess(0);
         client = w_accept(door, 0, 0);
         if (client == INVALID_SOCKET) { if (w_WSAGetLastError() == WSAECONNRESET) continue; ExitProcess(104); }
         SetHandleInformation((HANDLE)client, HANDLE_FLAG_INHERIT, 0);
