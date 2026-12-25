@@ -98,4 +98,29 @@ line(){ echo "$r" | grep "\"id\":$1,"; }
 echo "$r" | python -c "import sys,json;[json.loads(l) for l in sys.stdin]" || no "mcp: not JSON"
 has mcp3 "$(line 3)" '\"volume\":2'; has mcp4 "$(line 4)" '"isError":true'; has mcp5 "$(line 5)" '\"volume\":8'; has mcp7 "$(line 7)" image/png
 has mcp8 "$(line 8)" outside; has mcp9 "$(line 9)" outside
+python - "$p" <<'P' || no "mcp: files that change, a named colour, or 3mf: bad numbers"
+import json, subprocess, sys, zipfile
+exe = sys.argv[1]
+def stl(w): subprocess.run([exe, "eval", "-q", "--out", "turn.stl", "-"], input=f"a = box({w},1,1)\n".encode(), check=True, timeout=30)
+def put(path, s):
+    with open(path, "w") as f: f.write(s)
+m = subprocess.Popen([exe, "mcp", "--local"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+def call(name, **a):
+    m.stdin.write((json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": a}}) + "\n").encode()); m.stdin.flush()
+    return json.loads(json.loads(m.stdout.readline())["result"]["content"][0]["text"])["parts"]
+try:
+    stl(1); put("turn.pipe", "def knob(w) = box(w,1,1)\n")
+    assert call("eval", code='q = box(1,1,1)\ninclude("turn.pipe")\nb = load("turn.stl")\nc = knob(2)')["b"]["volume"] == 1
+    stl(5); put("turn.pipe", "def knob(w) = box(w,3,1)\n")
+    now = call("inspect"); assert (now["b"]["volume"], now["c"]["volume"]) == (5, 6), now
+finally: m.kill()
+subprocess.run([exe, "eval", "-q", "--out", "named.gltf", "-"], input=b'a = box(1,1,1) | mat("m", color=(1,0,0))\n', check=True, timeout=30)
+with open("named.gltf") as f: assert json.load(f)["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"] == [1, 0, 0, 1]
+for n in ("", "4294967296", "9" * 30):
+    vs = "".join(f'<vertex x="{x}" y="{y}" z="{z}"/>' for x, y, z in ((0,0,0), (1,0,0), (0,1,0), (0,0,1)))
+    ts = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in ((0,2,1), (0,1,3), (1,2,3), (n,3,2)))
+    with zipfile.ZipFile("bad.3mf", "w") as z: z.writestr("3D/3dmodel.model", f'<model unit="millimeter"><resources><object id="1" type="model"><mesh><vertices>{vs}</vertices><triangles>{ts}</triangles></mesh></object></resources><build><item objectid="1"/></build></model>')
+    r = subprocess.run([exe, "inspect", "--json", "bad.3mf"], capture_output=True, timeout=30)
+    assert r.returncode == 1 and b"missing vertex" in r.stdout + r.stderr, (n, r)
+P
 echo "files: $bad wrong"; echo "$d"; exit $((bad>0))

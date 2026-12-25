@@ -1023,7 +1023,7 @@ return .Some((sculptis.rt.get_str(name, p_2, name.len())?, rest))
 @inline
 fn attr_u32(a: str, key: str) -> u32 {
     let s = attr(a, key)
-    if s.is_empty() { return 0u32 }
+    if s.is_empty() || s.len() > 9 { return index(num(a, key)) }
     let v: u64 = 0
     for i in 0..s.len() {
         let c = s.byte(i)

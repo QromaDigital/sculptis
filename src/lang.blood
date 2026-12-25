@@ -4176,8 +4176,6 @@ if this.kw.is_empty() { Option<view Value>.None } else { this.kw_of(name) }
 @overflow(wrap)
 pub fn Args.kw_of(this: Args, name: str) -> Option<view Value> {
 if this.kw.is_empty() { return .None }
-let nkw = this.kw.len()
-if nkw < 64 && this.used.get() == ((1u64 << nkw) - 1) { return .None }
 sculptis.note.Note.word(this.asked, name)
 let j = 0u64
 while j < this.kw.len() {

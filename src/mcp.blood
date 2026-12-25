@@ -108,6 +108,12 @@ pub fn tool(
     mut marks: Vec<(str, str)>,
     mut it: sculptis.lang.Interp
 ) -> str needs { sculptis.host.Sys, std.tasks.Tasks } {
+    // A file may have changed since the last call, so a scene made from files is read and built again.
+    if !it.assets.is_empty() || sculptis.extra.next_file(code, 0).is_some() {
+        it.assets.clear()
+        it.kept.clear()
+        it.kept_at.clear()
+    }
     let .Some(a) = args else {
         return if name == "inspect" {
             let o0 = sculptis.cli.plain()

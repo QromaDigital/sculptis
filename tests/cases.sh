@@ -102,6 +102,8 @@ t 'a=box(2,2,2)|mat("gold",faces=top)|tangents()' '"ok":true'
 t 'a=box(4,4,2)|imprint([(-1,-1),(1,-1),(1,1),(-1,1)],tag="pad")|extrude("pad",1)' '"watertight":true,"volume":36,'
 t 'a=bevel_gear(20,1)' '"watertight":true'
 t 'a=conform([(-1,-1),(1,-1),(1,1),(-1,1)],box(4,4,2),t=0.5)' '"volume":2,'
+t 'a=conform([(-1,-1),(0,0),(1,-1),(1,1),(0,0),(-1,1)],box(4,4,2),t=0.5)' '"volume":1,'
+t 'a=box(2,2,2)|mat("m",color=red)' 'color must be (r,g,b)'
 t 'a=box(10,10,2)|bevel(all,1,shape=0.25)' '"watertight":true'
 t 'a=box(1,1,1)|intent("seated")|decal_anchor("logo",size=(0.5,0.5))' '"ok":true'
 # Cuts in a row are taken off together, unless something looks at the part in between.
