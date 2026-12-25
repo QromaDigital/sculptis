@@ -15,7 +15,7 @@ pub fn hue(v: sculptis.math.V3) -> sculptis.math.V3 {
 pub fn value(c: sculptis.math.V3, k: u64, t: u64) -> sculptis.math.V3 {
     sculptis.math.v3(c.x.max(0.0).min(1.0) + k.to_f64() * 2.0 + 0.5, c.y.max(0.0).min(1.0) + t.to_f64() * 2.0 + 0.5, c.z.max(0.0).min(1.0)) }
 
-pub fn tags(m: sculptis.mesh.Mesh) -> Vec<str> { match m.mat[0].more { .Some(x) => sculptis.rt.copy_of(x[0].tags)
+pub fn tags(m: sculptis.mesh.Mesh) -> Vec<str> { match m.mat[0].more { .Some(x) => x[0].tags.clone()
     .None => [] } }
 
 /// Where a word stands in a list, or its length.
@@ -28,7 +28,7 @@ pub fn owners(m: sculptis.mesh.Mesh) -> Vec<u64> {
     let of: Vec<u64> = []
     let i: u64 = 0
     let top = m.verts.len().to_u32()
-    for t in sculptis.mesh.Mesh.tri_mesh(m).1 {
+    for t in m.tri_mesh().1 {
         while i + 1 < m.faces.len() { let f: view Vec<u32> = m.faces[i]
             let n = f.len()
             let (own, edge): (u64, bool) = (0, false)
@@ -67,7 +67,7 @@ pub fn chosen(m: sculptis.mesh.Mesh, sel: str) -> Vec<bool> {
 pub fn mark(mut m: sculptis.mesh.Mesh, sel: str, cs: Vec<Vec<sculptis.math.V3>>, name: str) {
     let ts = tags(m)
     let k = at(ts, name)
-    if k == ts.len() { ts.push(sculptis.text.st(name)) }
+    if k == ts.len() { ts.push(name.clone()) }
     let s = start(m)
     let on = picked(m, s, sel)
     for i in 0..on.len() { if !on[i] { continue }
@@ -79,27 +79,27 @@ pub fn mark(mut m: sculptis.mesh.Mesh, sel: str, cs: Vec<Vec<sculptis.math.V3>>,
             if r.len() > 2 && sculptis.csg.pt_in_loop((c.dot(u), c.dot(v)), r) { inside = !inside } }
         if inside { for j in i * 6 + 3..i * 6 + 6 { s[j] = value(hue(s[j]), slot(s[j]), k + 1) } } }
     let xs = looks(m)
-    sculptis.mesh.Material.set_paint(mut m.mat[0], move s, move xs)
-    sculptis.mesh.Material.set_tags(mut m.mat[0], move ts)
+    m.mat[0].set_paint(move s, move xs)
+    m.mat[0].set_tags(move ts)
 }
 
 pub fn on(m: sculptis.mesh.Mesh) -> bool { let none: Vec<sculptis.math.V3> = []
-    !sculptis.mesh.Material.paint(m.mat[0], none).is_empty() }
+    !m.mat[0].paint(none).is_empty() }
 
 /// The list of the part as it now is, all white when it has no colours yet.
 pub fn start(m: sculptis.mesh.Mesh) -> Vec<sculptis.math.V3> {
     let s: Vec<sculptis.math.V3> = []
-    sculptis.mesh.Mesh.soup(m, 1, mut s)
+    m.soup(1, mut s)
     if !on(m) { for i in 0..s.len() { if i % 6 > 2 { s[i] = value(sculptis.math.V3.splat(1.0), 0, 0) } } }
     s
 }
 
-pub fn looks(m: sculptis.mesh.Mesh) -> Vec<sculptis.mesh.Material> { match sculptis.mesh.Material.looks(m.mat[0]) { .Some(x) => sculptis.rt.copy_of(x)
+pub fn looks(m: sculptis.mesh.Mesh) -> Vec<sculptis.mesh.Material> { match m.mat[0].looks() { .Some(x) => x.to_owned()
     .None => [] } }
 
 /// Material number k of the part, on its own.
 pub fn look(m: sculptis.mesh.Mesh, k: u64) -> sculptis.mesh.Material {
-    if k > 0 { if sculptis.mesh.Material.looks(m.mat[0]) is .Some(x) { if k <= x.len() { return x[k - 1].clone_clone() } } }
+    if k > 0 { if m.mat[0].looks() is .Some(x) { if k <= x.len() { return x[k - 1].clone_clone() } } }
     m.mat[0].clone_clone()
 }
 
@@ -128,10 +128,10 @@ pub fn join(mut m: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh) {
     let pins: Vec<u64> = [0]
     for w in tags(b) { let k = at(names, w)
         pins.push(k + 1)
-        if k == names.len() { names.push(sculptis.text.st(w)) } }
+        if k == names.len() { names.push(w.clone()) } }
     for i in 0..t.len() { s.push(if i % 6 > 2 { value(hue(t[i]), to[sculptis.rt.min(slot(t[i]), to.len() - 1)], pins[sculptis.rt.min(pin(t[i]), pins.len() - 1)]) } else { t[i] }) }
-    sculptis.mesh.Material.set_paint(mut m.mat[0], move s, move xs)
-    sculptis.mesh.Material.set_tags(mut m.mat[0], move names)
+    m.mat[0].set_paint(move s, move xs)
+    m.mat[0].set_tags(move names)
 }
 
 pub fn normal(s: Vec<sculptis.math.V3>, i: u64) -> sculptis.math.V3 { s[i + 1].sub(s[i]).cross(s[i + 2].sub(s[i])).norm_in() }
@@ -143,67 +143,67 @@ pub fn cover(mut m: sculptis.mesh.Mesh, x: sculptis.mesh.Material, sel: str) {
     let s = start(m)
     let on = picked(m, s, sel)
     for i in 0..on.len() { if on[i] { for j in i * 6 + 3..i * 6 + 6 { s[j] = value(hue(s[j]), k, pin(s[j])) } } }
-    sculptis.mesh.Material.set_paint(mut m.mat[0], move s, move xs)
+    m.mat[0].set_paint(move s, move xs)
 }
 
 /// mat() on the whole part takes the place of the materials on single faces; colours stay.
 pub fn whole(mut m: sculptis.mesh.Mesh) {
-    if sculptis.mesh.Material.looks(m.mat[0]) is .None { return }
+    if m.mat[0].looks() is .None { return }
     let s = start(m)
     for i in 0..s.len() { if i % 6 > 2 { s[i] = value(hue(s[i]), 0, pin(s[i])) } }
-    sculptis.mesh.Material.set_paint(mut m.mat[0], move s, [])
+    m.mat[0].set_paint(move s, [])
 }
 
 pub fn ramp(r: Vec<(f64, sculptis.math.V3)>, h: f64) -> sculptis.math.V3 {
     for i in 0..r.len() { if h <= r[i].0 { if i == 0 { return r[0].1 }
             let (p, q) = (r[i - 1], r[i])
-            return sculptis.math.V3.lerp(p.1, q.1, (h - p.0) / (q.0 - p.0).max(1e-300)) } }
+            return p.1.lerp(q.1, (h - p.0) / (q.0 - p.0).max(1e-300)) } }
     r[r.len() - 1].1
 }
 
 /// vcolor(): a colour, a ramp by height, light and shade from a sun, and darker undersides, worked out at each corner.
 pub fn colour(move m: sculptis.mesh.Mesh, a: sculptis.lang.Args) -> Result<sculptis.mesh.Mesh, str> {
     let one = sculptis.math.V3.splat(1.0)
-    let ax: u64 = match sculptis.lang.Args.kw(a, "axis") { .Some(_) => sculptis.lang.Args.axis(a, 99, 2)
+    let ax: u64 = match a.kw("axis") { .Some(_) => a.axis(99, 2)
         .None => 2 }
     let (lo, hi) = m.bbox()
-    let (l, h): (f64, f64) = (sculptis.math.V3.axis(lo, ax), sculptis.math.V3.axis(hi, ax))
+    let (l, h): (f64, f64) = (lo.axis(ax), hi.axis(ax))
     let r: Vec<(f64, sculptis.math.V3)> = []
-    match sculptis.lang.Args.kw(a, "ramp") { .Some(.List(xs)) => { for x in xs {
+    match a.kw("ramp") { .Some(.List(xs)) => { for x in xs {
                 let good = false
                 if x is .List(p) { if p.len() == 2 { if p[0] is .Num(z) { if sculptis.lang.to_v3(p[1]) is .Some(c) { r.push((z, c))
                                 good = r.len() < 2 || r[r.len() - 2].0 <= z } } } }
                 if !good { return .Err("vcolor: ramp is [(height, (r, g, b)), ..], lowest first") } } }
         .None => {}
         _ => { return .Err("vcolor: ramp is [(height, (r, g, b)), ..], lowest first") } }
-    if r.is_empty() && (sculptis.lang.Args.kw(a, "low") is .Some(_) || sculptis.lang.Args.kw(a, "high") is .Some(_)) {
-        r = [(l, sculptis.lang.Args.vec3(a, 99, "low", sculptis.math.V3.zero())), (h, sculptis.lang.Args.vec3(a, 99, "high", one))] }
-    let flat = sculptis.lang.Args.vec3(a, 1, "color", one)
-    let lit = sculptis.lang.Args.kw(a, "sun") is .Some(_)
-    let sun = sculptis.lang.Args.vec3(a, 99, "sun", sculptis.math.v3(0.0, 0.0, 1.0)).norm_in()
-    let dark = sculptis.lang.Args.vec3(a, 99, "shadow", sculptis.math.V3.splat(sculptis.lang.Args.num(a, 99, "ambient", 0.35)))
-    let steps = sculptis.lang.Args.num(a, 99, "steps", 0.0).floor()
-    let ao = sculptis.lang.Args.num(a, 99, "ao", 0.0).max(0.0).min(1.0)
-    let sel = sculptis.lang.Args.word(a, 99, "faces", "")
-    let times = sculptis.lang.Args.boolean(a, 99, "multiply", false)
+    if r.is_empty() && (a.kw("low") is .Some(_) || a.kw("high") is .Some(_)) {
+        r = [(l, a.vec3(99, "low", sculptis.math.V3.zero())), (h, a.vec3(99, "high", one))] }
+    let flat = a.vec3(1, "color", one)
+    let lit = a.kw("sun") is .Some(_)
+    let sun = a.vec3(99, "sun", sculptis.math.v3(0.0, 0.0, 1.0)).norm_in()
+    let dark = a.vec3(99, "shadow", sculptis.math.V3.splat(a.num(99, "ambient", 0.35)))
+    let steps = a.num(99, "steps", 0.0).floor()
+    let ao = a.num(99, "ao", 0.0).max(0.0).min(1.0)
+    let sel = a.word(99, "faces", "")
+    let times = a.boolean(99, "multiply", false)
     let nrm = sculptis.export.shade(m).nrm
     let s = start(m)
     let i: u64 = 0
     let on = picked(m, s, sel)
     while i < s.len() { if on[i / 6] { for j in 0..3 {
                 let n = nrm[i / 2 + j]
-                let z = sculptis.math.V3.axis(s[i + j], ax)
+                let z = s[i + j].axis(ax)
                 let c = if r.is_empty() { flat } else { ramp(r, z) }
                 if lit { let t = (n.dot(sun) + 1.0) * 0.5
                     if steps >= 2.0 { t = ((t * steps).floor() / (steps - 1.0)).min(1.0) }
-                    c = sculptis.math.V3.hadamard(c, sculptis.math.V3.lerp(dark, one, t)) }
-                c = c.mul(1.0 - ao * (0.45 * (1.0 - (z - l) / (h - l).max(1e-300)) + 0.275 * (1.0 - sculptis.math.V3.axis(n, ax))))
+                    c = c.hadamard(dark.lerp(one, t)) }
+                c = c.mul(1.0 - ao * (0.45 * (1.0 - (z - l) / (h - l).max(1e-300)) + 0.275 * (1.0 - n.axis(ax))))
                 let q = sculptis.lang.lin(c)
                 let was = s[i + 3 + j]
-                s[i + 3 + j] = value(if times { sculptis.math.V3.hadamard(q, hue(was)) } else { q }, slot(was), pin(was)) } }
+                s[i + 3 + j] = value(if times { q.hadamard(hue(was)) } else { q }, slot(was), pin(was)) } }
         i += 6 }
     let xs = looks(m)
-    sculptis.mesh.Material.set_paint(mut m.mat[0], move s, move xs)
+    m.mat[0].set_paint(move s, move xs)
     .Ok(move m)
 }
 
@@ -211,11 +211,11 @@ pub fn colour(move m: sculptis.mesh.Mesh, a: sculptis.lang.Args) -> Result<sculp
 // shortcut: corners on the border of two materials are shaded for each side alone, and bones and fur are left out.
 pub fn split(m: sculptis.mesh.Mesh, mut out: Vec<sculptis.mesh.Mesh>) {
     let s = start(m)
-    let uv = sculptis.mesh.Mesh.uvs(m)
+    let uv = m.uvs()
     let (vs, ts) = m.tri_mesh()
     for k in 0..looks(m).len() + 1 {
         let o = sculptis.mesh.Mesh.new()
-        let to: Vec<u32> = sculptis.math.filled32(vs.len(), std.u32.MAX)
+        let to = sculptis.math.filled32(vs.len(), std.u32.MAX)
         let (sheet, tint): (Vec<sculptis.math.V3>, Vec<sculptis.math.V3>) = ([], [])
         for i in 0..ts.len() { if slot(s[i * 6 + 3]) != k { continue }
             let f: Vec<u32> = []
@@ -229,8 +229,8 @@ pub fn split(m: sculptis.mesh.Mesh, mut out: Vec<sculptis.mesh.Mesh>) {
         o.smooth = m.smooth
         o.mat[0] = look(m, k)
         o.mat[0].more = .None
-        sculptis.mesh.Material.set(mut o.mat[0], .None, move sheet)
-        sculptis.mesh.Material.set_paint(mut o.mat[0], move tint, [])
+        o.mat[0].set(.None, move sheet)
+        o.mat[0].set_paint(move tint, [])
         out.push(move o)
     }
 }
@@ -241,7 +241,7 @@ pub fn sorted(mut idx: Vec<u32>, paint: Vec<sculptis.math.V3>) -> Vec<(u64, u64,
     if paint.is_empty() { return [(0, 0, idx.len())] }
     let keys: Vec<u64> = []
     for i in 0..idx.len() / 3 { keys.push(slot(paint[i * 3])) }
-    let out: Vec<u32> = sculptis.math.room<u32>(idx.len())
+    let out = sculptis.math.room<u32>(idx.len())
     for i in sculptis.math.sort_order(keys) {
         if runs.is_empty() || runs[runs.len() - 1].0 != keys[i] { runs.push((keys[i], out.len(), 0)) }
         for j in 0..3 { out.push(idx[i * 3 + j]) }
@@ -259,11 +259,11 @@ pub fn tints(m: sculptis.mesh.Mesh) -> Vec<sculptis.math.V3> {
     let s = start(m)
     let base: Vec<sculptis.math.V3> = [sculptis.export.mean_color(m.mat[0])]
     for x in looks(m) { base.push(sculptis.export.mean_color(x)) }
-    let out: Vec<sculptis.math.V3> = sculptis.math.filled(m.faces.len(), sculptis.math.V3.zero())
-    let many: Vec<f64> = sculptis.math.filled(m.faces.len(), 0.0)
+    let out = sculptis.math.filled(m.faces.len(), sculptis.math.V3.zero())
+    let many = sculptis.math.filled(m.faces.len(), 0.0f64)
     let of = owners(m)
     for t in 0..of.len() { for j in 3..6 { let v = s[t * 6 + j]
-            out[of[t]] = out[of[t]].add(sculptis.math.V3.hadamard(hue(v), base[sculptis.rt.min(slot(v), base.len() - 1)]))
+            out[of[t]] = out[of[t]].add(hue(v).hadamard(base[sculptis.rt.min(slot(v), base.len() - 1)]))
             many[of[t]] += 1.0 } }
     for i in 0..out.len() { out[i] = out[i].mul(1.0 / many[i].max(1.0)) }
     out
@@ -274,8 +274,8 @@ pub fn byte(x: f64) -> u8 { (sculptis.forms.shown(x) * 255.0 + 0.5).floor().to_u
 /// The direction in which u grows at each corner, square to the normal, and the side v lies on.
 /// kind 1 follows the texture; 2, 3 and 4 run round the x, y or z line through the middle of the part, as on spun metal.
 pub fn tangents(sh: sculptis.export.Shaded, kind: u8) -> Vec<(sculptis.math.V3, f64)> {
-    let along: Vec<sculptis.math.V3> = sculptis.math.filled(sh.pos.len(), sculptis.math.V3.zero())
-    let side: Vec<sculptis.math.V3> = sculptis.math.filled(sh.pos.len(), sculptis.math.V3.zero())
+    let along = sculptis.math.filled(sh.pos.len(), sculptis.math.V3.zero())
+    let side = sculptis.math.filled(sh.pos.len(), sculptis.math.V3.zero())
     if kind == 1 && !sh.uv.is_empty() { let i: u64 = 0
         while i < sh.idx.len() { let (a, b, c) = (sh.idx[i].to_u64(), sh.idx[i + 1].to_u64(), sh.idx[i + 2].to_u64())
             let (p, q) = (sh.pos[b].sub(sh.pos[a]), sh.pos[c].sub(sh.pos[a]))

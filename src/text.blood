@@ -1,435 +1,116 @@
 namespace sculptis.text
 
-@overflow(wrap)
-pub fn put_u64(n: u64, mut out: str) {
-sculptis.num.put_digits(n, 1u64, mut out);
-}
+// Compact text utilities, integer parsing, word-list lookup, and JSON/fixed-point formatting helpers.
 
-@overflow(wrap)
-pub fn put_i64(n: i64, mut out: str) {
-if (n < 0i64) {
-sculptis.rt.push_char(mut out, 45u32);
-sculptis.text.put_u64(sculptis.rt.num_unsigned_abs_i64(n), mut out);
-} else {
-sculptis.text.put_u64((n).to_u64(), mut out);
-}
-}
-
-@overflow(wrap)
 pub fn parse_usize(s: str) -> Option<u64> {
-let b: [u8] = sculptis.rt.bytes_of(s);
-if b.is_empty() {
-return Option<u64>.None;
-};
-let i: u64 = 0u64;
-if (b[0u64] == 43u8) {
-i = 1u64;
-if (i >= b.len()) {
-return Option<u64>.None;
-}
-};
-let n: u64 = 0u64;
-while (i < b.len()) {
-let c: u8 = b[i];
-if ((c < 48u8) || (c > 57u8)) {
-return Option<u64>.None;
-};
-n = sculptis.rt.num_checked_add_u64(sculptis.rt.num_checked_mul_u64(n, 10u64)?, ((c - 48u8)).to_u64())?;
-i += 1u64;
-};
-Option<u64>.Some(n)
+    if s.is_empty() { return .None }
+    let t = if s.byte(0) == 43 { s[1..s.len()] } else { s[0..s.len()] }
+    if t.is_empty() { return .None }
+    (try std.num.parse_u64(t)).ok()
 }
 
-@overflow(wrap)
 pub fn parse_i64(s: str) -> Option<i64> {
-let b: [u8] = sculptis.rt.bytes_of(s);
-if b.is_empty() {
-return Option<i64>.None;
-};
-let t_1 = if (b[0u64] == 45u8) {
-(true, 1u64)
-} else if (b[0u64] == 43u8) {
-(false, 1u64)
-} else {
-(false, 0u64)
-};
-let neg: bool = t_1.0;
-let from_: u64 = t_1.1;
-if (from_ >= b.len()) {
-return Option<i64>.None;
-};
-let n: i64 = 0i64;
-let i: u64 = from_;
-while (i < b.len()) {
-let c: u8 = b[i];
-if ((c < 48u8) || (c > 57u8)) {
-return Option<i64>.None;
-};
-let d: i64 = ((c - 48u8)).to_i64();
-n = sculptis.rt.num_checked_mul_i64(n, 10i64)?;
-n = if neg {
-sculptis.rt.num_checked_sub_i64(n, d)?
-} else {
-sculptis.rt.num_checked_add_i64(n, d)?
-};
-i += 1u64;
-};
-Option<i64>.Some(n)
+    if s.is_empty() { return .None }
+    let t = if s.byte(0) == 43 { s[1..s.len()] } else { s[0..s.len()] }
+    if t.is_empty() || (t.byte(0) == 45 && t.len() == 1) { return .None }
+    (try std.num.parse_i64(t)).ok()
 }
 
-@overflow(wrap)
-pub fn bool_word(b: bool) -> view str {
-if b {
-sculptis.rt.vw("true")
-} else {
-sculptis.rt.vw("false")
-}
-}
+pub fn bool_word(b: bool) -> view str { if b { "true" } else { "false" } }
 
-@derive(Copy)
-pub struct Fixed {
-    pub f0: f64
-    pub f1: u64
-}
+@inline
+pub fn among(w: str, list: str) -> bool { which(w, list) != std.u64.MAX }
 
-@overflow(wrap)
-pub fn is_(a: str, b: str) -> bool {
-(a == b)
-}
-
-@overflow(wrap)
-pub fn same(a: str, b: str) -> bool {
-(((a.len() == b.len()) && (sculptis.rt.slice_last_c(sculptis.rt.bytes_of(a)) == sculptis.rt.slice_last_c(sculptis.rt.bytes_of(b)))) && sculptis.text.is_(a, b))
-}
-
-@overflow(wrap)
-pub fn has(hay: str, pat: str) -> bool {
-(sculptis.text.find(hay, pat, 0u64)).is_some()
-}
-
-@overflow(wrap)
-pub fn among(w: str, list: str) -> bool {
-(sculptis.text.which(w, list) != std.u64.MAX)
-}
-
-@overflow(wrap)
+/// Index of space-separated word `w` in `list`, or `u64.MAX` if absent.
 pub fn which(w: str, list: str) -> u64 {
-let l: [u8] = sculptis.rt.bytes_of(list);
-let w_2: [u8] = sculptis.rt.bytes_of(w);
-let .Some(first) = sculptis.rt.slice_first_c(w_2) else {
-return std.u64.MAX
-}
-let i: u64 = 0u64;
-let at: u64 = 0u64;
-let inside: u32 = 0u32;
-while (at < l.len()) {
-let v: simd<u8, 32> = sculptis.text.lanes(l, at);
-let word: u32 = (std.simd.boolx32.bitmask((v != std.simd.u8x32.splat(32u8))).to_u64()).to_u32();
-let starts: u32 = (word & (~((word << 1u32) | inside)));
-inside = (word >> 31u32);
-let some: u32 = (starts & (std.simd.boolx32.bitmask((v == std.simd.u8x32.splat(first))).to_u64()).to_u32());
-while (some != 0u32) {
-let s: u64 = (at + ((some).trailing_zeros()).to_u64());
-if ((match sculptis.rt.slice_get_c(l, (s + w_2.len())) {
-.Some(o_1) => {
-let b: u8 = o_1;
-(b == 32u8)
-}
-.None => true
-})) && sculptis.text.stands(w_2, l, s) && ({
-let r_2: bool = true;
-for i_3 in 0u64..w_2.len() {
-if !({
-let b_2: u8 = w_2[i_3];
-(b_2 != 32u8)
-}) { r_2 = false
-break }
-}
-r_2
-}) {
-return (i + ((((starts).to_u64() & ((some & sculptis.rt.num_wrapping_neg_u32(some)).wrapping_sub(1u32)).to_u64())).popcount().to_u32()).to_u64());
-};
-some &= some.wrapping_sub(1u32);
-};
-i = (i + ((starts).popcount()).to_u64());
-at = (at + 32u64);
-};
-std.u64.MAX
+    let wl = w.len()
+    if wl == 0 { return std.u64.MAX }
+    for j in 0..wl { if w.byte(j) == 32 { return std.u64.MAX } }
+    let ll = list.len()
+    let i: u64 = 0
+    let idx: u64 = 0
+    while i < ll {
+        while i < ll && list.byte(i) == 32 { i += 1 }
+        if i >= ll { break }
+        let s = i
+        while i < ll && list.byte(i) != 32 { i += 1 }
+        if i - s == wl && list[s..i] == w { return idx }
+        idx += 1
+    }
+    std.u64.MAX
 }
 
-@overflow(wrap)
-pub fn starts(s: str, p: str) -> bool {
-sculptis.text.stands(sculptis.rt.bytes_of(p), sculptis.rt.bytes_of(s), 0u64)
-}
-
-@overflow(wrap)
-pub fn ends(s: str, p: str) -> bool {
-((s.len() >= p.len()) && sculptis.text.stands(sculptis.rt.bytes_of(p), sculptis.rt.bytes_of(s), (s.len() - p.len())))
-}
-
-@overflow(wrap)
 pub fn word(s: str, mut i: u64) -> view str {
-while ({
-let i_2: u64 = i;
-((i_2 < s.len()) && ((sculptis.rt.bytes_of(s)[i_2] == 32u8) || ((sculptis.rt.bytes_of(s)[i_2] >= 9u8) && (sculptis.rt.bytes_of(s)[i_2] <= 13u8))))
-}) {
-i = (i + 1u64);
-};
-let from_: u64 = i;
-while (i < s.len()) && ((!{
-let i_2: u64 = i;
-((i_2 < s.len()) && ((sculptis.rt.bytes_of(s)[i_2] == 32u8) || ((sculptis.rt.bytes_of(s)[i_2] >= 9u8) && (sculptis.rt.bytes_of(s)[i_2] <= 13u8))))
-})) {
-i = (i + 1u64);
-};
-(match sculptis.rt.get_str(s, from_, i) {
-.Some(o_1) => o_1
-.None => sculptis.rt.vw("")
-})
+    let n = s.len()
+    while i < n && sculptis.rt.is_space(s.byte(i)) { i += 1 }
+    let from_ = i
+    while i < n && !sculptis.rt.is_space(s.byte(i)) { i += 1 }
+    sculptis.rt.get_str(s, from_, i) ?? ""
 }
 
-@overflow(wrap)
 pub fn nth(s: str, k: u64) -> view str {
-let i: u64 = 0u64;
-for i_1 in 0u64..k {
-let _ = i_1;
-let _ = sculptis.text.word(s, mut i);
-};
-sculptis.text.word(s, mut i)
+    let i: u64 = 0
+    for _ in 0..k { let _ = word(s, mut i) }
+    word(s, mut i)
 }
 
-@overflow(wrap)
-pub fn trim(s: str) -> view str {
-if sculptis.text.nth(s, 1u64).is_empty() {
-sculptis.text.nth(s, 0u64)
-} else {
-s
-}
-}
+pub fn trim(s: str) -> view str { if nth(s, 1).is_empty() { nth(s, 0) } else { s } }
 
-@overflow(wrap)
 pub fn after(s: str, c: u8) -> view str {
-let i: u64 = s.len();
-while (i > 0u64) && (sculptis.rt.bytes_of(s)[(i - 1u64)] != c) {
-i = (i - 1u64);
-};
-(match sculptis.rt.get_str(s, i, s.len()) {
-.Some(o_1) => o_1
-.None => sculptis.rt.vw("")
-})
+    let i = s.len()
+    while i > 0 && s.byte(i - 1) != c { i -= 1 }
+    sculptis.rt.get_str(s, i, s.len()) ?? ""
 }
 
-@overflow(wrap)
-pub fn stands(p: [u8], h: [u8], i: u64) -> bool {
-(match sculptis.rt.get_span(h, i, (i + p.len())) {
-.Some(o_1) => {
-let h_2: [u8] = o_1;
-(h_2 == p)
-}
-.None => false
-})
-}
-
-@overflow(wrap)
-pub fn lanes(l: [u8], at: u64) -> simd<u8, 32> {
-if at + 32 <= l.len() { return std.simd.u8x32.load_slice(l, at) }
-let a: [u8; 32] = [32u8; 32];
-if sculptis.rt.get_span(l, at, (at + 32u64)) is .Some(b) {
-sculptis.rt.slice_copy_from_slice(mut a, b);
-} else if sculptis.rt.get_span(l, at, l.len()) is .Some(b_2) {
-if (b_2.len() <= a.len()) {
-sculptis.rt.slice_copy_from_slice(mut a[0u64..b_2.len()], b_2);
-}
-};
-std.simd.u8x32.from_array(a)
-}
-
-@overflow(wrap)
+@inline
 pub fn find(hay: str, pat: str, from_: u64) -> Option<u64> {
-let h: [u8] = sculptis.rt.bytes_of(hay);
-let p: [u8] = sculptis.rt.bytes_of(pat);
-let .Some(c) = sculptis.rt.slice_first_c(p) else {
-return if (from_ <= h.len()) {
-Option<u64>.Some(from_)
-} else {
-Option<u64>.None
-}
-}
-let d: Option<u8> = sculptis.rt.slice_get_c(p, 1u64);
-let at: u64 = from_;
-let now: simd<u8, 32> = sculptis.text.lanes(h, at);
-while (at < h.len()) {
-let next: simd<u8, 32> = sculptis.text.lanes(h, (at + 32u64));
-let some: u64 = std.simd.boolx32.bitmask((now == std.simd.u8x32.splat(c))).to_u64();
-if d is .Some(d_2) {
-let d_3: simd<u8, 32> = std.simd.u8x32.splat(d_2);
-some &= ((std.simd.boolx32.bitmask((now == d_3)).to_u64() >> 1u64) | (std.simd.boolx32.bitmask((next == d_3)).to_u64() << 31u64));
-};
-now = next;
-while (some != 0u64) {
-let i: u64 = (at + ((some).trailing_zeros().to_u32()).to_u64());
-if sculptis.text.stands(p, h, i) {
-return Option<u64>.Some(i);
-};
-some &= some.wrapping_sub(1u64);
-};
-at = (at + 32u64);
-};
-Option<u64>.None
+    if from_ > hay.len() { return .None }
+    if pat.is_empty() { return .Some(from_) }
+    (try hay.find_from(pat, from_)).ok()
 }
 
-@overflow(wrap)
-pub fn st(s: str) -> str {
-sculptis.rt.own(s)
-}
-
-@overflow(wrap)
 pub fn lower(s: str) -> str {
-let out: str = "";
-for i_1 in (s).chars() {
-let c: u32 = i_1;
-sculptis.rt.push_char(mut out, sculptis.rt.char_to_ascii_lowercase(c));
-};
-out
+    let out = ""
+    for c in s.chars() { out.push_scalar(sculptis.rt.char_to_ascii_lowercase(c)) }
+    out
 }
 
-@derive(Copy)
-pub struct Quoted {
-    pub f0: view str
-    pub f1: bool
+pub fn fx(x: f64, n: u64) -> str {
+    let out = ""
+    sculptis.num.put_fixed(x, n, mut out)
+    out
 }
 
-@derive(Copy)
-pub struct Sep {
+pub fn q(s: view str, ctl: bool, mut out: str) {
+    out.push("\"")
+    let from_: u64 = 0
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let esc: view str = match c {
+            34 => "\\\""
+            92 => "\\\\"
+            10 if ctl => "\\n"
+            9 if ctl => "\\t"
+            _ => ""
+        }
+        if !esc.is_empty() || c < 32 {
+            out.push(s[from_..i])
+            out.push(esc)
+            if esc.is_empty() {
+                out.push(if c < 16 { "\\u000" } else { "\\u001" })
+                let hex = "0123456789abcdef"
+                out.push(hex[(c.to_u64() & 15)..(c.to_u64() & 15) + 1])
+            }
+            from_ = i + 1
+        }
+    }
+    out.push("${s[from_..s.len()]}\"")
 }
 
-@overflow(wrap)
-pub fn fail_(move s: str) -> str {
-s
+pub fn sep(mut out: str) {
+    let n = out.len()
+    if n > 0 {
+        let last = out.byte(n - 1)
+        if last != 91 && last != 123 { out.push(",") }
+    }
 }
-
-@overflow(wrap)
-pub fn piece_put_to_view_str(this: str, mut out: str) {
-out.push(this);
-}
-
-@overflow(wrap)
-pub fn Word.text(this: str) -> str {
-sculptis.rt.own(this)
-}
-
-@overflow(wrap)
-pub fn Word.is_(this: str, s: str) -> bool {
-sculptis.text.is_(this, s)
-}
-
-@overflow(wrap)
-pub fn Word.within(this: str, s: str) -> bool {
-sculptis.text.has(s, this)
-}
-
-@overflow(wrap)
-pub fn Word.piece_put_to(this: str, mut out: str) {
-out.push(this);
-}
-
-@overflow(wrap)
-pub fn Tight.text(this: str) -> str {
-sculptis.rt.own(this)
-}
-
-@overflow(wrap)
-pub fn Tight.piece_put_to(this: str, mut out: str) {
-out.push(this);
-}
-
-@overflow(wrap)
-pub fn piece_put_to_f64(this: f64, mut out: str) {
-sculptis.num.put_f64(this, mut out);
-}
-
-@overflow(wrap)
-pub fn piece_put_to_u32(this: u32, mut out: str) {
-sculptis.text.put_u64((this).to_u64(), mut out);
-}
-
-@overflow(wrap)
-pub fn piece_put_to_u64(this: u64, mut out: str) {
-sculptis.text.put_u64(this, mut out);
-}
-
-@overflow(wrap)
-pub fn piece_put_to_i64(this: i64, mut out: str) {
-sculptis.text.put_i64(this, mut out);
-}
-
-@overflow(wrap)
-pub fn piece_put_to_bool(this: bool, mut out: str) {
-{
-sculptis.text.piece_put_to_view_str(sculptis.text.bool_word(this), mut out);
-};
-}
-
-@overflow(wrap)
-pub fn piece_put_to_char(this: u32, mut out: str) {
-sculptis.rt.push_char(mut out, this);
-}
-
-@overflow(wrap)
-pub fn Fixed.piece_put_to(this: sculptis.text.Fixed, mut out: str) {
-sculptis.num.put_fixed(this.f0, this.f1, mut out);
-}
-
-@overflow(wrap)
-pub fn Quoted.piece_put_to(this: sculptis.text.Quoted, mut out: str) {
-let s: view str = this.f0;
-let ctl: bool = this.f1;
-{
-sculptis.text.piece_put_to_char(34u32, mut out);
-};
-let from_: u64 = 0u64;
-let i: u64 = 0u64;
-for i_1 in 0u64..(s).len() {
-let c: u8 = (s).byte(i_1);
-let esc: view str = match c {
-34u8 => "\\\""
-92u8 => "\\\\"
-10u8 if ctl => "\\n"
-9u8 if ctl => "\\t"
-_ => ""
-};
-if ((!esc.is_empty()) || (c < 32u8)) {
-{
-sculptis.text.piece_put_to_view_str(s[from_..i], mut out);
-sculptis.text.piece_put_to_view_str(esc, mut out);
-};
-if esc.is_empty() {
-{
-sculptis.text.piece_put_to_view_str(if (c < 16u8) {
-sculptis.rt.vw("\\u000")
-} else {
-sculptis.rt.vw("\\u001")
-}, mut out);
-sculptis.text.piece_put_to_char(([48u8, 49u8, 50u8, 51u8, 52u8, 53u8, 54u8, 55u8, 56u8, 57u8, 97u8, 98u8, 99u8, 100u8, 101u8, 102u8][((c).to_u64() & 15u64)]).to_u32(), mut out);
-};
-};
-from_ = (i + 1u64);
-};
-i = (i + 1u64);
-};
-{
-sculptis.text.piece_put_to_view_str(s[from_..s.len()], mut out);
-sculptis.text.piece_put_to_char(34u32, mut out);
-};
-}
-
-@overflow(wrap)
-pub fn Sep.piece_put_to(this: sculptis.text.Sep, mut out: str) {
-if ((!match sculptis.rt.slice_last_c(sculptis.rt.bytes_of(out)) {
-.None | .Some(91u8 | 123u8) => true
-_ => false
-})) {
-sculptis.rt.push_char(mut out, 44u32);
-}
-}
-

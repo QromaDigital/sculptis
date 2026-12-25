@@ -6,96 +6,82 @@ pub struct W2 {
     pub lo: u64
 }
 
-@overflow(wrap)
-pub fn one(lo: u64) -> sculptis.w2.W2 {
-sculptis.w2.W2 { hi: 0u64, lo: lo }
+pub fn one(lo: u64) -> W2 {
+W2 { hi: 0u64, lo: lo }
 }
 
 @overflow(wrap)
-pub fn mul(a: u64, b: u64) -> sculptis.w2.W2 {
-let al: u64 = (a & 4294967295u64);
-let ah: u64 = (a >> 32u64);
-let bl: u64 = (b & 4294967295u64);
-let bh: u64 = (b >> 32u64);
-let ll: u64 = al.wrapping_mul(bl);
-let m: u64 = ah.wrapping_mul(bl).wrapping_add((ll >> 32u64));
-let k: u64 = al.wrapping_mul(bh).wrapping_add((m & 4294967295u64));
-sculptis.w2.W2 { hi: ah.wrapping_mul(bh).wrapping_add((m >> 32u64)).wrapping_add((k >> 32u64)), lo: ((k << 32u64) | (ll & 4294967295u64)) }
+pub fn mul(a: u64, b: u64) -> W2 {
+let al = a & 4294967295
+let ah = a >> 32
+let bl = b & 4294967295
+let bh = b >> 32
+let ll = al.wrapping_mul(bl)
+let m = ah.wrapping_mul(bl).wrapping_add((ll >> 32))
+let k = al.wrapping_mul(bh).wrapping_add((m & 4294967295))
+W2 { hi: ah.wrapping_mul(bh).wrapping_add((m >> 32)).wrapping_add((k >> 32)), lo: ((k << 32) | (ll & 4294967295)) }
 }
 
 @overflow(wrap)
-pub fn div(a: sculptis.w2.W2, b: u64) -> (sculptis.w2.W2, bool) {
-let q: sculptis.w2.W2 = sculptis.w2.W2 { hi: 0u64, lo: 0u64 };
-let r: sculptis.w2.W2 = sculptis.w2.W2 { hi: 0u64, lo: 0u64 };
-let i: u32 = 128u32;
-while (i > 0u32) {
-i -= 1u32;
-r = sculptis.w2.W2.shl(r, 1u32);
-r.lo |= (sculptis.w2.W2.shr(a, i).lo & 1u64);
-q = sculptis.w2.W2.shl(q, 1u32);
-if (!sculptis.w2.W2.less(r, sculptis.w2.one(b))) {
-r = sculptis.w2.W2.sub(r, sculptis.w2.one(b));
-q.lo |= 1u64;
+pub fn div(a: W2, b: u64) -> (W2, bool) {
+let q = W2 { hi: 0u64, lo: 0u64 }
+let r = W2 { hi: 0u64, lo: 0u64 }
+let i = 128u32
+while i > 0 {
+i -= 1
+r = r.shl(1u32)
+r.lo |= (a.shr(i).lo & 1)
+q = q.shl(1u32)
+if !r.less(one(b)) {
+r = r.sub(one(b))
+q.lo |= 1u64
 }
-};
-(q, (!sculptis.w2.W2.zero(r)))
 }
-
-@overflow(wrap)
-pub fn W2.add(this: sculptis.w2.W2, b: sculptis.w2.W2) -> sculptis.w2.W2 {
-let lo: u64 = this.lo.wrapping_add(b.lo);
-sculptis.w2.W2 { hi: this.hi.wrapping_add(b.hi).wrapping_add((if (lo < this.lo) { 1u64 } else { 0u64 })), lo: lo }
+(q, (!r.zero()))
 }
 
 @overflow(wrap)
-pub fn W2.sub(this: sculptis.w2.W2, b: sculptis.w2.W2) -> sculptis.w2.W2 {
-sculptis.w2.W2 { hi: this.hi.wrapping_sub(b.hi).wrapping_sub((if (this.lo < b.lo) { 1u64 } else { 0u64 })), lo: this.lo.wrapping_sub(b.lo) }
+pub fn W2.add(this: W2, b: W2) -> W2 {
+let lo = this.lo.wrapping_add(b.lo)
+W2 { hi: this.hi.wrapping_add(b.hi).wrapping_add((if (lo < this.lo) { 1u64 } else { 0u64 })), lo: lo }
 }
 
 @overflow(wrap)
-pub fn W2.and_(this: sculptis.w2.W2, b: sculptis.w2.W2) -> sculptis.w2.W2 {
-sculptis.w2.W2 { hi: (this.hi & b.hi), lo: (this.lo & b.lo) }
+pub fn W2.sub(this: W2, b: W2) -> W2 {
+W2 { hi: this.hi.wrapping_sub(b.hi).wrapping_sub((if (this.lo < b.lo) { 1u64 } else { 0u64 })), lo: this.lo.wrapping_sub(b.lo) }
+}
+
+pub fn W2.and_(this: W2, b: W2) -> W2 {
+W2 { hi: (this.hi & b.hi), lo: (this.lo & b.lo) }
 }
 
 @overflow(wrap)
-pub fn W2.shl(this: sculptis.w2.W2, n: u32) -> sculptis.w2.W2 {
-if (n == 0u32) {
+pub fn W2.shl(this: W2, n: u32) -> W2 {
+if n == 0 {
 this
-} else if (n >= 64u32) {
-sculptis.w2.W2 { hi: (this.lo << ((n - 64u32)).to_u64()), lo: 0u64 }
+} else if n >= 64 {
+W2 { hi: (this.lo << (n - 64).to_u64()), lo: 0u64 }
 } else {
-sculptis.w2.W2 { hi: ((this.hi << (n).to_u64()) | (this.lo >> ((64u32 - n)).to_u64())), lo: (this.lo << (n).to_u64()) }
+W2 { hi: ((this.hi << n.to_u64()) | (this.lo >> (64u32 - n).to_u64())), lo: (this.lo << n.to_u64()) }
 }
 }
 
 @overflow(wrap)
-pub fn W2.shr(this: sculptis.w2.W2, n: u32) -> sculptis.w2.W2 {
-if (n == 0u32) {
+pub fn W2.shr(this: W2, n: u32) -> W2 {
+if n == 0 {
 this
-} else if (n >= 64u32) {
-sculptis.w2.W2 { hi: 0u64, lo: (this.hi >> ((n - 64u32)).to_u64()) }
+} else if n >= 64 {
+W2 { hi: 0u64, lo: (this.hi >> (n - 64).to_u64()) }
 } else {
-sculptis.w2.W2 { hi: (this.hi >> (n).to_u64()), lo: ((this.lo >> (n).to_u64()) | (this.hi << ((64u32 - n)).to_u64())) }
+W2 { hi: (this.hi >> n.to_u64()), lo: ((this.lo >> n.to_u64()) | (this.hi << (64u32 - n).to_u64())) }
 }
 }
 
-@overflow(wrap)
-pub fn W2.less(this: sculptis.w2.W2, b: sculptis.w2.W2) -> bool {
-((this.hi < b.hi) || ((this.hi == b.hi) && (this.lo < b.lo)))
-}
+pub fn W2.less(this: W2, b: W2) -> bool { ((this.hi < b.hi) || ((this.hi == b.hi) && (this.lo < b.lo))) }
 
-@overflow(wrap)
-pub fn W2.same(this: sculptis.w2.W2, b: sculptis.w2.W2) -> bool {
-((this.hi == b.hi) && (this.lo == b.lo))
-}
+pub fn W2.same(this: W2, b: W2) -> bool { ((this.hi == b.hi) && (this.lo == b.lo)) }
 
-@overflow(wrap)
-pub fn W2.ten(this: sculptis.w2.W2) -> sculptis.w2.W2 {
-sculptis.w2.W2.add(sculptis.w2.W2.shl(this, 3u32), sculptis.w2.W2.shl(this, 1u32))
-}
+pub fn W2.ten(this: W2) -> W2 { this.shl(3u32).add(this.shl(1u32)) }
 
-@overflow(wrap)
-pub fn W2.zero(this: sculptis.w2.W2) -> bool {
-((this.hi | this.lo) == 0u64)
-}
+pub fn W2.zero(this: W2) -> bool { ((this.hi | this.lo) == 0) }
 

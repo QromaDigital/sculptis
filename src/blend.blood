@@ -34,7 +34,6 @@ pub fn field(
     step: [u64; 3],
     move dist: Vec<f64>
 ) -> Field {
-    let dist = move dist
     let n = step[2] * dims[2]
     let (vs, tri_ids) = m.tri_mesh()
     let inv_h = 1.0 / h
@@ -47,8 +46,8 @@ pub fn field(
     }
 
     let votes = sculptis.math.filled(n, 0u8)
-    let cuts = sculptis.math.filled(n, 1.0)
-    for a in 0u64..3u64 {
+    let cuts = sculptis.math.filled(n, 1.0f64)
+    for a in 0..3u64 {
         let _ = sculptis.ops.voxel_sweep(ts, dims, step, a, mut votes, mut cuts)
     }
 
@@ -65,7 +64,7 @@ pub fn field(
     let dz = dims[2]
     let sx = step[1]
     let sz = step[2]
-    let pack_xyz = dx < 1024u64 && dy < 1024u64 && dz < 1024u64
+    let pack_xyz = dx < 1024 && dy < 1024 && dz < 1024
 
     // Seed exact 4 triangle sample points (vertices + centroid) with immediate push-time filtering.
     for j in 0..ts.len() {
@@ -73,7 +72,7 @@ pub fn field(
         let j32 = j.to_u32()
         let c = t.0.add(t.1).add(t.2).mul(1.0 / 3.0)
         let pts: [sculptis.math.V3; 4] = [t.0, t.1, t.2, c]
-        for k in 0u64..4u64 {
+        for k in 0..4u64 {
             let sp = pts[k]
             let gx = sp.x.to_u64()
             let gy = sp.y.to_u64()
@@ -109,8 +108,8 @@ pub fn field(
             let i: u64 = 0
             if pack_xyz {
                 let ru = raw_v.to_u64()
-                x = ru & 1023u64
-                y = (ru >> 10) & 1023u64
+                x = ru & 1023
+                y = (ru >> 10) & 1023
                 z = ru >> 20
                 i = x + y * sx + z * sz
             } else {
@@ -215,19 +214,19 @@ pub fn field(
     }
 
     for i in 0..n {
-        if votes[i] > 1u8 { dist[i] = -dist[i] }
+        if votes[i] > 1 { dist[i] = -dist[i] }
     }
     Field { dist: dist, near: near, ts: ts }
 }
 
 @inline
 pub fn blended(op: u8, k: f64, p: f64, q: f64) -> (f64, f64, f64) {
-    let p2 = if op == 0u8 { p } else { -p }
-    let q2 = if op == 2u8 { -q } else { q }
+    let p2 = if op == 0 { p } else { -p }
+    let q2 = if op == 2 { -q } else { q }
     let g = sculptis.math.fmax(k - (p2 - q2).abs(), 0.0) / (k * 2.0)
     let d = sculptis.math.fmin(p2, q2) - g * g * k
     let (u, v) = if p2 < q2 { (1.0 - g, g) } else { (g, 1.0 - g) }
-    (if op == 0u8 { d } else { -d }, u, if op == 1u8 { -v } else { v })
+    (if op == 0 { d } else { -d }, u, if op == 1 { -v } else { v })
 }
 
 @inline
@@ -243,17 +242,15 @@ pub fn blend(a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, op: u8, r: f64, size:
     }
     let (lo, hi) = a.bbox()
     let (blo, bhi) = b.bbox()
-    if op == 0u8 {
+    if op == 0 {
         lo = lo.min(blo)
         hi = hi.max(bhi)
     }
-    let far = r * (if op == 0u8 { 0.5 } else { 2.0 })
+    let far = r * (if op == 0 { 0.5 } else { 2.0 })
     let long = hi.sub(lo).max_comp() + far * 2.0
     let h = if size > 0.0 {
         sculptis.math.fmax(size, long / 128.0)
-    } else {
-        sculptis.math.clamp(r * 0.4, long / 60.0, long / 25.0)
-    }
+    } else { sculptis.math.clamp(r * 0.4, long / 60.0, long / 25.0) }
     let k = r * 2.0 / h
     let pad = sculptis.math.V3.splat(far + h * 2.0)
     let lo_2 = lo.sub(pad)
@@ -262,7 +259,7 @@ pub fn blend(a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, op: u8, r: f64, size:
     // Only run CSG box-clipping on `b` for op > 0 if `b` actually extends outside the domain box.
     let p_clip = lo_2.add(sculptis.math.V3.splat(h))
     let q_clip = hi_2.sub(sculptis.math.V3.splat(h))
-    let needs_clip = op > 0u8 && (blo.x < p_clip.x || blo.y < p_clip.y || blo.z < p_clip.z || bhi.x > q_clip.x || bhi.y > q_clip.y || bhi.z > q_clip.z)
+    let needs_clip = op > 0 && (blo.x < p_clip.x || blo.y < p_clip.y || blo.z < p_clip.z || bhi.x > q_clip.x || bhi.y > q_clip.y || bhi.z > q_clip.z)
     let b_2 = if needs_clip {
         let l: Vec<(f64, f64)> = [
             (p_clip.x, p_clip.y),
@@ -272,9 +269,7 @@ pub fn blend(a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, op: u8, r: f64, size:
         ]
         let tool = sculptis.mesh.extrude2d(l, p_clip.z, q_clip.z)
         sculptis.csg.boolean(b, tool, sculptis.csg.Op.Intersect)
-    } else {
-        b.dup()
-    }
+    } else { b.dup() }
 
     let s = hi_2.sub(lo_2)
     let dims: [u64; 3] = [
@@ -283,7 +278,7 @@ pub fn blend(a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, op: u8, r: f64, size:
         (s.z / h).ceil().to_u64() + 3,
     ]
     let step: [u64; 3] = [1u64, dims[0], dims[0] * dims[1]]
-    let o = lo_2.sub(sculptis.math.vf(0.713, 0.727, 0.739).mul(h))
+    let o = lo_2.sub(sculptis.math.v3(0.713, 0.727, 0.739).mul(h))
     let n = step[2] * dims[2]
 
     // Compute the smaller mesh's narrow-band field FIRST so the larger mesh only propagates
@@ -335,10 +330,10 @@ pub fn blend(a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, op: u8, r: f64, size:
         // Pre-fetch and lazily cache all 8 corner slopes (matching |d3| < 1.3 exactly) before the 96-iter loop!
         let c_sl: [[sculptis.math.V3; 3]; 8] = [[sculptis.math.V3.zero(); 3]; 8]
         let c_s3: [sculptis.math.V3; 8] = [sculptis.math.V3.zero(); 8]
-        let c_fa: [f64; 8] = [0.0f64; 8]
-        let c_fb: [f64; 8] = [0.0f64; 8]
-        let c_inv_den: [f64; 8] = [0.0f64; 8]
-        for ci in 0u64..8u64 {
+        let c_fa: [f64; 8] = [0.0; 8]
+        let c_fb: [f64; 8] = [0.0; 8]
+        let c_inv_den: [f64; 8] = [0.0; 8]
+        for ci in 0..8u64 {
             let i4 = corners[ci]
             let s3 = from_.add(sculptis.ops.grid_point(ci & 1, (ci >> 1) & 1, (ci >> 2) & 1))
             let si = slope_idx[i4]
@@ -366,7 +361,7 @@ pub fn blend(a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, op: u8, r: f64, size:
         }
         let p2 = orig
         let pull = 0.8
-        for iter in 0u64..96u64 {
+        for iter in 0..96u64 {
             let ci = iter & 7
             let delta = way_out(op, k, c_fa[ci], c_fb[ci], c_sl[ci], p2.sub(c_s3[ci])).mul(pull * c_inv_den[ci])
             p2 = p2.add(delta)
@@ -385,9 +380,7 @@ pub fn blend(a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, op: u8, r: f64, size:
 pub fn Field.slope(this: Field, i: u64, s: sculptis.math.V3) -> sculptis.math.V3 {
     let d0 = this.dist[i]
     let ni = this.near[i].to_u64()
-    if ni >= this.ts.len() {
-        return sculptis.math.V3.zero()
-    }
+    if ni >= this.ts.len() { return sculptis.math.V3.zero() }
     let t = this.ts[ni]
     let n = t.1.sub(t.0).cross(t.2.sub(t.0))
     let ns = n.dot(s.sub(t.0))

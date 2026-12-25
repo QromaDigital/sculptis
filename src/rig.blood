@@ -6,11 +6,11 @@ pub struct Quat {
     pub v: sculptis.math.V3
 }
 
-pub const ZERO: sculptis.math.V3 = sculptis.math.V3 { x: 0.0f64, y: 0.0f64, z: 0.0f64 }
+pub const ZERO: sculptis.math.V3 = sculptis.math.V3 { x: 0.0, y: 0.0, z: 0.0 }
 
 @derive(Copy)
 pub struct Motion {
-    pub q: sculptis.rig.Quat
+    pub q: Quat
     pub by: sculptis.math.V3
 }
 
@@ -21,25 +21,22 @@ pub struct Bone {
     pub head: sculptis.math.V3
     pub tail: sculptis.math.V3
     pub up: u64
-    pub q: sculptis.rig.Quat
+    pub q: Quat
     pub mv: sculptis.math.V3
     pub on: bool
-    pub motion: sculptis.rig.Motion
-    pub half: sculptis.rig.Motion
+    pub motion: Motion
+    pub half: Motion
 }
 
 pub struct Rig {
     pub names: str
     pub like: u64
-    pub bones: Vec<sculptis.rig.Bone>
+    pub bones: Vec<Bone>
 }
 
 pub const MOST: u64 = 120u64
 
-@overflow(wrap)
-pub fn across(p: sculptis.math.V3, u: sculptis.math.V3) -> sculptis.math.V3 {
-sculptis.math.V3.sub(p, sculptis.math.V3.mul(u, sculptis.math.V3.dot(p, u)))
-}
+pub fn across(p: sculptis.math.V3, u: sculptis.math.V3) -> sculptis.math.V3 { p.sub(u.mul(p.dot(u))) }
 
 pub const ALIASES: [str; 4] = ["hips spine chest neck head shoulder arm forearm hand thigh shin foot toes", "Hips Spine Chest Neck Head Shoulder UpperArm LowerArm Hand UpperLeg LowerLeg Foot Toes", "Hips Spine Spine1 Neck Head Shoulder Arm ForeArm Hand UpLeg Leg Foot ToeBase", "pelvis spine_01 spine_02 neck_01 head clavicle upperarm lowerarm hand thigh calf foot ball"]
 
@@ -55,813 +52,661 @@ pub struct Rest {
     pub n: sculptis.math.V3
     pub own: (u8, f64)
     pub hot: bool
-    pub s: sculptis.rig.Share
+    pub s: Share
 }
 
 pub struct Bind {
     pub key: u64
-    pub rest: Vec<sculptis.rig.Rest>
+    pub rest: Vec<Rest>
     pub rig: sculptis.lang.Value
     pub mark: u64
 }
 
 @overflow(wrap)
 pub fn key(rig: sculptis.lang.Value, h: u64, posed: bool) -> u64 {
-let h_2: u64 = h;
+let h_2 = h
 if rig is .Rig(r) {
-for i_1 in 0u64..r.bones.len() {
-let b: sculptis.rig.Bone = r.bones[i_1];
+for i_1 in 0..r.bones.len() {
+let b = r.bones[i_1]
 {
 let a_3 = [b.head, b.tail, sculptis.math.V3.splat(((sculptis.rt.min(b.up, 255u64)).to_f64() + if b.on && (!posed) {
-0.5f64
+0.5
 } else {
-0.0f64
-})), b.q.v, sculptis.math.V3.splat(b.q.w), b.mv];
-let s_4: u64 = if posed {
-6u64
-} else {
-3u64
-};
-for i_2 in 0u64..a_3.len() {
+0.0
+})), b.q.v, sculptis.math.V3.splat(b.q.w), b.mv]
+let s_4: u64 = if posed { 6u64 } else { 3u64 }
+for i_2 in 0..a_3.len() {
 if s_4 == 0 { break }
-s_4 -= 1;
-let p: sculptis.math.V3 = a_3[i_2];
-h_2 = sculptis.rig.heat_mix(h_2, p);
+s_4 -= 1
+let p = a_3[i_2]
+h_2 = heat_mix(h_2, p)
 }
 }
 }
-};
+}
 h_2
 }
 
-@overflow(wrap)
 pub fn alike(a: sculptis.lang.Value, b: sculptis.lang.Value) -> bool {
 match (a, b) {
-(.Rig(a_2), .Rig(b_2)) => sculptis.text.is_(a_2.names, b_2.names)
+(.Rig(a_2), .Rig(b_2)) => (a_2.names == b_2.names)
 _ => false
 }
 }
 
 @overflow(wrap)
 pub fn heat_mark(verts: Vec<sculptis.math.V3>, h: u64) -> u64 {
-let h_2: u64 = h;
-for i_1 in 0u64..verts.len() {
-let p: sculptis.math.V3 = verts[i_1];
-h_2 = sculptis.rig.heat_mix(h_2, p);
-};
+let h_2 = h
+for i_1 in 0..verts.len() {
+let p = verts[i_1]
+h_2 = heat_mix(h_2, p)
+}
 h_2
 }
 
 @overflow(wrap)
 pub fn heat_mix(h: u64, p: sculptis.math.V3) -> u64 {
-let h_2: u64 = h;
+let h_2 = h
 {
-let a_2 = [p.x, p.y, p.z];
-for i_1 in 0u64..a_2.len() {
-let x: f64 = a_2[i_1];
-h_2 = (h_2 ^ x.to_bits()).wrapping_mul(11400714819323198485u64);
-h_2 = (h_2 ^ (h_2 >> 29u64));
+let a_2 = [p.x, p.y, p.z]
+for i_1 in 0..a_2.len() {
+let x = a_2[i_1]
+h_2 = (h_2 ^ x.to_bits()).wrapping_mul(11400714819323198485u64)
+h_2 = (h_2 ^ (h_2 >> 29))
 }
-};
+}
 h_2
 }
 
 @overflow(wrap)
-pub fn heat_bend(mut m: sculptis.mesh.Mesh, key: u64, move rest: Vec<sculptis.rig.Rest>, move pose: sculptis.lang.Value) -> Vec<sculptis.rig.Bind> {
+pub fn heat_bend(mut m: sculptis.mesh.Mesh, key: u64, move rest: Vec<Rest>, move pose: sculptis.lang.Value) -> Vec<Bind> {
 let pose_2: sculptis.lang.Value = match move pose {
 .Rig(rig) => {
 {
-let z_2: u64 = 0;
-for i_1 in 0u64..m.verts.len() {
+let z_2: u64 = 0
+for i_1 in 0..m.verts.len() {
 if z_2 >= rest.len() { break }
-let q_3 = z_2;
-z_2 += 1;
-let r: sculptis.rig.Rest = rest[q_3];
-m.verts[i_1] = sculptis.rig.Rest.bent(r, rig);
+let q_3 = z_2
+z_2 += 1
+let r = rest[q_3]
+m.verts[i_1] = Rest.bent(r, rig)
 }
-};
-for i_4 in 0u64..rig.bones.len() {
-rig.bones[i_4].on = true;
-};
+}
+for i_4 in 0..rig.bones.len() { rig.bones[i_4].on = true }
 sculptis.lang.Value.Rig(move rig)
 }
 o => o
-};
-let b: Vec<sculptis.rig.Bind> = sculptis.rt.boxed(sculptis.rig.Bind { key: key, rest: rest, rig: pose_2, mark: sculptis.rig.heat_mark(m.verts, 0u64) });
-sculptis.mesh.Mesh.drape(mut m, Option<Vec<sculptis.rig.Bind>>.Some(sculptis.rt.copy_of(b)));
+}
+let b = sculptis.rt.boxed(Bind { key: key, rest: rest, rig: pose_2, mark: heat_mark(m.verts, 0u64) })
+m.drape(Option<Vec<Bind>>.Some(b.clone()))
 b
 }
 
 @overflow(wrap)
-pub fn heat_rebind(mut m: sculptis.mesh.Mesh, b: sculptis.rig.Bind, from_: Vec<u32>) {
-sculptis.mesh.Mesh.hold(mut m);
-let rest: Vec<sculptis.rig.Rest> = sculptis.math.room<sculptis.rig.Rest>(from_.len());
+pub fn heat_rebind(mut m: sculptis.mesh.Mesh, b: Bind, from_: Vec<u32>) {
+m.hold()
+let rest = sculptis.math.room<Rest>(from_.len())
 {
-let z_2: u64 = 0;
-for i_1 in 0u64..from_.len() {
+let z_2: u64 = 0
+for i_1 in 0..from_.len() {
 if z_2 >= m.verts.len() { break }
-let q_3 = z_2;
-z_2 += 1;
-let i: u32 = from_[i_1];
-let p: sculptis.math.V3 = m.verts[q_3];
-let r: sculptis.rig.Rest = b.rest[sculptis.rt.min((i).to_u64(), (b.rest.len() - 1u64))];
-r.p = p;
-rest.push(r);
+let q_3 = z_2
+z_2 += 1
+let i = from_[i_1]
+let p = m.verts[q_3]
+let r = b.rest[sculptis.rt.min(i.to_u64(), (b.rest.len() - 1))]
+r.p = p
+rest.push(r)
 }
-};
-let _ = sculptis.rig.heat_bend(mut m, b.key, rest, sculptis.lang.Value.clone_clone(b.rig));
+}
+let _ = heat_bend(mut m, b.key, rest, sculptis.lang.Value.clone_clone(b.rig))
 }
 
-pub const heat_CALM: f64 = 0.001f64
+pub const heat_CALM: f64 = 0.001
 
-pub const heat_NONE: sculptis.rig.Share = sculptis.rig.Share { b: [0u8; 4], w: [0.0f64; 4] }
+pub const heat_NONE: Share = Share { b: [0u8; 4], w: [0.0; 4] }
 
 @overflow(wrap)
-pub fn heat_weights(m: sculptis.mesh.Mesh, rig: sculptis.rig.Rig) -> Vec<sculptis.rig.Rest> {
-let v: Vec<sculptis.rig.Rest> = sculptis.math.filled(m.verts.len(), sculptis.rig.Rest { p: sculptis.math.V3.zero(), n: sculptis.math.V3.zero(), own: (0u8, 0.0f64), hot: false, s: sculptis.rig.heat_NONE });
-let near: Vec<Vec<u32>> = sculptis.math.lists(v.len());
-let vol: f64 = 0.0f64;
-for i_1 in 0u64..m.faces.len() {
-let f: view Vec<u32> = m.faces[i_1];
-let p0: sculptis.math.V3 = m.verts[(f[0u64]).to_u64()];
-let a: sculptis.math.V3 = sculptis.math.V3.zero();
-let e: sculptis.math.V3 = sculptis.math.V3.zero();
-for i_2 in 0u64..f.len() {
-let i: u32 = f[i_2];
-let d: sculptis.math.V3 = sculptis.math.V3.sub(m.verts[(i).to_u64()], p0);
-a = sculptis.math.V3.add(a, sculptis.math.V3.cross(e, d));
-e = d;
-};
-vol += sculptis.math.V3.dot(p0, a);
-let last: u32 = f[(f.len() - 1u64)];
-for i_3 in 0u64..f.len() {
-let i_2: u32 = f[i_3];
-let at_4: u64 = (i_2).to_u64();
-v[at_4].n = sculptis.math.V3.add(v[at_4].n, a);
-near[(last).to_u64()].push(i_2);
-last = i_2;
+pub fn heat_weights(m: sculptis.mesh.Mesh, rig: Rig) -> Vec<Rest> {
+let v = sculptis.math.filled(m.verts.len(), Rest { p: sculptis.math.V3.zero(), n: sculptis.math.V3.zero(), own: (0u8, 0.0), hot: false, s: heat_NONE })
+let near = sculptis.math.lists(v.len())
+let vol: f64 = 0.0
+for i_1 in 0..m.faces.len() {
+let f: view Vec<u32> = m.faces[i_1]
+let p0 = m.verts[(f[0]).to_u64()]
+let a = sculptis.math.V3.zero()
+let e = sculptis.math.V3.zero()
+for i_2 in 0..f.len() {
+let i = f[i_2]
+let d = m.verts[i.to_u64()].sub(p0)
+a = a.add(e.cross(d))
+e = d
 }
-};
-let segs: Vec<(u64, sculptis.math.V3, sculptis.math.V3, f64)> = sculptis.rig.heat_segments(rig, (match sculptis.rig.Rig.find(rig, "head", false) {
+vol += p0.dot(a)
+let last = f[(f.len() - 1)]
+for i_3 in 0..f.len() {
+let i_2 = f[i_3]
+let at_4 = i_2.to_u64()
+v[at_4].n = v[at_4].n.add(a)
+near[last.to_u64()].push(i_2)
+last = i_2
+}
+}
+let segs: Vec<(u64, sculptis.math.V3, sculptis.math.V3, f64)> = heat_segments(rig, (match Rig.find(rig, "head", false) {
 .Some(o_5) => o_5
-.None => sculptis.rig.ROOT
-}));
-let flip: f64 = if (vol < 0.0f64) {
-(-4.0f64)
-} else {
-4.0f64
-};
-let i_3: u64 = 0u64;
-while (i_3 < v.len()) {
-let at_6: u64 = i_3;
-v[at_6].p = m.verts[i_3];
-v[at_6].n = sculptis.math.V3.mul(sculptis.math.V3.norm(v[at_6].n), flip);
-sculptis.rig.Rest.owned(mut v[at_6], segs);
-i_3 += 1u64;
-};
-sculptis.rig.heat_islands(mut v, near, rig.bones.len());
-let from_: Vec<u64> = sculptis.math.room<u64>(v.len());
-let links: Vec<(u32, f64)> = Vec.new<(u32, f64)>();
+.None => ROOT
+}))
+let flip: f64 = if (vol < 0.0) { -4.0 } else { 4.0 }
+for i_3 in 0..v.len() {
+let at_6 = i_3
+v[at_6].p = m.verts[i_3]
+v[at_6].n = v[at_6].n.norm().mul(flip)
+Rest.owned(mut v[at_6], segs)
+}
+heat_islands(mut v, near, rig.bones.len())
+let from_ = sculptis.math.room<u64>(v.len())
+let links: Vec<(u32, f64)> = Vec.new<(u32, f64)>()
 {
-let z_8: u64 = 0;
-for i_7 in 0u64..v.len() {
+let z_8: u64 = 0
+for i_7 in 0..v.len() {
 if z_8 >= near.len() { break }
-let q_9 = z_8;
-z_8 += 1;
-let r: sculptis.rig.Rest = v[i_7];
-let near_2: view Vec<u32> = near[q_9];
-from_.push(links.len());
-for i_10 in 0u64..near_2.len() {
-let j: u32 = near_2[i_10];
-links.push((j, (1.0f64 / (sculptis.math.V3.len2(sculptis.math.V3.sub(r.p, v[(j).to_u64()].p)) + 1e-18f64))));
+let q_9 = z_8
+z_8 += 1
+let r = v[i_7]
+let near_2: view Vec<u32> = near[q_9]
+from_.push(links.len())
+for i_10 in 0..near_2.len() {
+let j = near_2[i_10]
+links.push((j, (1.0 / (r.p.sub(v[j.to_u64()].p).len2() + 1e-18))))
 }
 }
-};
-let heat: [f64; 128] = [0.0f64; 128];
-let round: i32 = 0i32;
-while (round < 400i32) {
-let calm: bool = true;
-let i_4: u64 = v.len();
-while (i_4 > 0u64) {
-i_4 -= 1u64;
-let k: u64 = if ((round % 2i32) == 0i32) {
-i_4
-} else {
-((v.len() - i_4) - 1u64)
-};
+}
+let heat: [f64; 128] = [0.0; 128]
+let round = 0i32
+while round < 400 {
+let calm = true
+let i_4 = v.len()
+while i_4 > 0 {
+i_4 -= 1
+let k: u64 = if ((round % 2) == 0) { i_4 } else { ((v.len() - i_4) - 1) }
 if v[k].hot {
-calm = false;
-sculptis.rig.heat_spread(mut v, k, links[from_[k]..(match sculptis.rt.slice_get_c(from_[..], (k + 1u64)) {
+calm = false
+heat_spread(mut v, k, links[from_[k]..(match sculptis.rt.slice_get_c(from_[..], (k + 1)) {
 .Some(o_12) => o_12
 .None => links.len()
-})], mut heat);
+})], mut heat)
 }
-};
+}
 round = if calm {
 400i32
-} else {
-(round + 1i32)
-};
-};
-for i_13 in 0u64..v.len() {
-sculptis.rig.Share.even(mut v[i_13].s, 0.01f64);
-sculptis.rig.Share.halve(mut v[i_13].s, rig);
-};
+} else { (round + 1) }
+}
+for i_13 in 0..v.len() {
+Share.even(mut v[i_13].s, 0.01)
+Share.halve(mut v[i_13].s, rig)
+}
 v
 }
 
 @overflow(wrap)
-pub fn heat_segments(rig: sculptis.rig.Rig, face: u64) -> Vec<(u64, sculptis.math.V3, sculptis.math.V3, f64)> {
-let out: Vec<(u64, sculptis.math.V3, sculptis.math.V3, f64)> = Vec.new<(u64, sculptis.math.V3, sculptis.math.V3, f64)>();
-let i: u64 = 0u64;
-let all_: u64 = (rig.bones.len() * 2u64);
-while ((i < all_) || ((i == all_) && (face != sculptis.rig.ROOT))) {
-let j: u64 = if (i < all_) {
-(i / 2u64)
-} else {
-face
-};
-let b: sculptis.rig.Bone = sculptis.rig.Rig.get(rig, j);
-let n: u64 = j;
-let a: sculptis.math.V3 = b.head;
-let d: sculptis.math.V3 = sculptis.math.V3.sub(b.tail, b.head);
-if (i == all_) {
-d = sculptis.math.v3(0.0f64, (d.z * (-0.7f64)), (d.z * (-0.3f64)));
-} else if ((i % 2u64) == 1u64) {
-n = b.up;
-if (n != sculptis.rig.ROOT) {
-let u: sculptis.rig.Bone = sculptis.rig.Rig.get(rig, n);
-let k: sculptis.math.V3 = sculptis.math.V3.sub(u.tail, u.head);
-d = sculptis.math.V3.sub(a, sculptis.rig.heat_nearest(a, u.head, k, sculptis.math.V3.len(k)).0);
-a = sculptis.math.V3.sub(a, d);
+pub fn heat_segments(rig: Rig, face: u64) -> Vec<(u64, sculptis.math.V3, sculptis.math.V3, f64)> {
+let out: Vec<(u64, sculptis.math.V3, sculptis.math.V3, f64)> = Vec.new<(u64, sculptis.math.V3, sculptis.math.V3, f64)>()
+let i = 0u64
+let all_ = rig.bones.len() * 2
+while (i < all_) || ((i == all_) && (face != ROOT)) {
+let j: u64 = if (i < all_) { (i / 2) } else { face }
+let b = Rig.get(rig, j)
+let n = j
+let a = b.head
+let d = b.tail.sub(b.head)
+if i == all_ {
+d = sculptis.math.v3(0.0, (d.z * -0.7), (d.z * -0.3))
+} else if (i % 2) == 1 {
+n = b.up
+if n != ROOT {
+let u = Rig.get(rig, n)
+let k = u.tail.sub(u.head)
+d = a.sub(heat_nearest(a, u.head, k, k.len()).0)
+a = a.sub(d)
 }
-};
-if (n != sculptis.rig.ROOT) && sculptis.rig.Rig.get(rig, n).on && b.on {
-out.push((n, a, d, sculptis.math.V3.len(d)));
-};
-i = (i + 1u64);
-};
+}
+if (n != ROOT) && Rig.get(rig, n).on && b.on { out.push((n, a, d, d.len())) }
+i += 1
+}
 out
 }
 
 @overflow(wrap)
-pub fn heat_islands(mut v: Vec<sculptis.rig.Rest>, near: Vec<Vec<u32>>, bones: u64) {
-let best: Vec<f64> = sculptis.math.filled(bones, 1e300f64);
-for i_1 in 0u64..v.len() {
-let r: sculptis.rig.Rest = v[i_1];
-let at_2: u64 = (r.own.0).to_u64();
-best[at_2] = sculptis.math.fmin(best[at_2], r.own.1);
-};
-for i_3 in 0u64..v.len() {
-let i: u64 = i_3;
-if v[i].hot {
-continue;
-};
-let own: u8 = v[i].own.0;
-let patch: Vec<u32> = [sculptis.rt.u32_of((i).to_i64())];
-v[i].hot = true;
-let d: f64 = v[i].own.1;
-let k: u64 = 0u64;
-while (k < patch.len()) {
+pub fn heat_islands(mut v: Vec<Rest>, near: Vec<Vec<u32>>, bones: u64) {
+let best = sculptis.math.filled(bones, 1e300f64)
+for i_1 in 0..v.len() {
+let r = v[i_1]
+let at_2 = (r.own.0).to_u64()
+best[at_2] = sculptis.math.fmin(best[at_2], r.own.1)
+}
+for i_3 in 0..v.len() {
+let i = i_3
+if v[i].hot { continue }
+let own = v[i].own.0
+let patch: Vec<u32> = [sculptis.rt.u32_of(i.to_i64())]
+v[i].hot = true
+let d = v[i].own.1
+let k = 0u64
+while k < patch.len() {
 {
-let at_5: u64 = (patch[k]).to_u64();
-for i_4 in 0u64..near[at_5].len() {
-let j: u32 = near[at_5][i_4];
-let at_6: u64 = (j).to_u64();
+let at_5 = (patch[k]).to_u64()
+for i_4 in 0..near[at_5].len() {
+let j = near[at_5][i_4]
+let at_6 = j.to_u64()
 if (!v[at_6].hot) && (v[at_6].own.0 == own) {
-v[at_6].hot = true;
-d = sculptis.math.fmin(d, v[at_6].own.1);
-patch.push(j);
+v[at_6].hot = true
+d = sculptis.math.fmin(d, v[at_6].own.1)
+patch.push(j)
 }
 }
-};
-k = (k + 1u64);
-};
-let far: bool = (d > (best[(own).to_u64()] * 2.0f64));
-let heat: f64 = if far {
-0.0005f64
-} else {
-0.5f64
-};
-for i_7 in 0u64..patch.len() {
-let j_2: u32 = patch[i_7];
-let at_8: u64 = (j_2).to_u64();
-v[at_8].own.1 = (((near[(j_2).to_u64()].len()).to_f64() * heat) / (v[at_8].own.1 + 1e-18f64));
-if far {
-v[at_8].s = sculptis.rig.heat_NONE;
+}
+k += 1
+}
+let far = d > (best[own.to_u64()] * 2.0)
+let heat: f64 = if far { 0.0005 } else { 0.5 }
+for i_7 in 0..patch.len() {
+let j_2 = patch[i_7]
+let at_8 = j_2.to_u64()
+v[at_8].own.1 = (((near[j_2.to_u64()].len()).to_f64() * heat) / (v[at_8].own.1 + 1e-18))
+if far { v[at_8].s = heat_NONE }
 }
 }
-};
 }
 
 @overflow(wrap)
-pub fn heat_spread(mut v: Vec<sculptis.rig.Rest>, i: u64, near: [(u32, f64)], mut heat: [f64; 128]) {
-let own: (u8, f64) = v[i].own;
-heat[((own.0).to_u64() % 128u64)] = own.1;
-let some: u64 = (1u64 << (sculptis.rt.min(own.0, 63u8)).to_u64());
-for i_1 in 0u64..near.len() {
-let j: u32 = near[i_1].0;
-let a: f64 = near[i_1].1;
-let o: sculptis.rig.Share = v[(j).to_u64()].s;
+pub fn heat_spread(mut v: Vec<Rest>, i: u64, near: [(u32, f64)], mut heat: [f64; 128]) {
+let own = v[i].own
+heat[((own.0).to_u64() % 128)] = own.1
+let some = 1u64 << (sculptis.rt.min(own.0, 63u8)).to_u64()
+for i_1 in 0..near.len() {
+let (j, a) = near[i_1]
+let o = v[j.to_u64()].s
 {
-let a_3 = [0u64, 1u64, 2u64, 3u64];
-for i_2 in 0u64..a_3.len() {
-let z: u64 = a_3[i_2];
-let b: u8 = o.b[(z % 4u64)];
-heat[((b).to_u64() % 128u64)] += (o.w[(z % 4u64)] * a);
-some |= (1u64 << (sculptis.rt.min(b, 63u8)).to_u64());
+let a_3 = [0u64, 1u64, 2u64, 3u64]
+for i_2 in 0..a_3.len() {
+let z = a_3[i_2]
+let b = o.b[z % 4]
+heat[(b.to_u64() % 128)] += (o.w[z % 4] * a)
+some |= (1u64 << (sculptis.rt.min(b, 63u8)).to_u64())
 }
 }
-};
-let s: sculptis.rig.Share = sculptis.rig.heat_NONE;
-while (some != 0u64) {
-let b_2: u64 = ((some).trailing_zeros().to_u32()).to_u64();
-some &= some.wrapping_sub(1u64);
-let end: u64 = if (b_2 < 63u64) {
-b_2
-} else {
-sculptis.rig.MOST
-};
-while (b_2 <= end) {
-let h: f64 = heat[(b_2 % 128u64)];
-if (h > 0.0f64) {
-sculptis.rig.Share.take(mut s, (sculptis.rt.min(b_2, 255u64)).to_u8(), h);
-heat[(b_2 % 128u64)] = 0.0f64;
-};
-b_2 += 1u64;
 }
-};
-sculptis.rig.Share.even(mut s, 0.0f64);
-let at_4: u64 = i;
-let moved: bool = ((((s.w[0u64] - v[at_4].s.w[0u64])).abs() > sculptis.rig.heat_CALM) || (s.b[0u64] != v[at_4].s.b[0u64]));
-v[at_4].s = s;
-v[at_4].hot = false;
+let s = heat_NONE
+while some != 0 {
+let b_2 = (some.trailing_zeros().to_u32()).to_u64()
+some &= some.wrapping_sub(1u64)
+let end: u64 = if (b_2 < 63) { b_2 } else { MOST }
+while b_2 <= end {
+let h = heat[b_2 % 128]
+if h > 0.0 {
+Share.take(mut s, (sculptis.rt.min(b_2, 255u64)).to_u8(), h)
+heat[b_2 % 128] = 0.0
+}
+b_2 += 1
+}
+}
+Share.even(mut s, 0.0)
+let at_4 = i
+let moved = (((s.w[0] - v[at_4].s.w[0])).abs() > heat_CALM) || (s.b[0] != v[at_4].s.b[0])
+v[at_4].s = s
+v[at_4].hot = false
 if moved {
-for i_5 in 0u64..near.len() {
-let j_2: u32 = near[i_5].0;
-v[(j_2).to_u64()].hot = true;
+for i_5 in 0..near.len() {
+let j_2 = near[i_5].0
+v[j_2.to_u64()].hot = true
 }
 }
 }
 
-@overflow(wrap)
 pub fn heat_nearest(p: sculptis.math.V3, a: sculptis.math.V3, d: sculptis.math.V3, l: f64) -> (sculptis.math.V3, f64) {
-let t: f64 = (sculptis.math.V3.dot(sculptis.math.V3.sub(p, a), d) / sculptis.math.fmax(sculptis.math.V3.len2(d), 1e-30f64));
-let u: f64 = sculptis.math.clamp(t, 0.0f64, 1.0f64);
-(sculptis.math.V3.add(a, sculptis.math.V3.mul(d, u)), (((t - u) * l)).abs())
+let t = p.sub(a).dot(d) / sculptis.math.fmax(d.len2(), 1e-30)
+let u = sculptis.math.clamp(t, 0.0, 1.0)
+(a.add(d.mul(u)), (((t - u) * l)).abs())
+}
+
+pub fn Quat.one() -> Quat {
+Quat { w: 1.0, v: sculptis.math.V3.zero() }
+}
+
+pub fn Quat.mul(this: Quat, o: Quat) -> Quat {
+Quat { w: ((this.w * o.w) - this.v.dot(o.v)), v: o.v.mul(this.w).add(this.v.mul(o.w)).add(this.v.cross(o.v)) }
+}
+
+pub fn Quat.inv(this: Quat) -> Quat {
+Quat { w: this.w, v: this.v.neg() }
+}
+
+pub fn Quat.turn(this: Quat, p: sculptis.math.V3) -> sculptis.math.V3 {
+let c = this.v.cross(p).mul(2.0)
+p.add(c.mul(this.w)).add(this.v.cross(c))
+}
+
+pub fn Quat.unit(this: Quat) -> Quat {
+let l = 1.0 / (((this.w * this.w) + this.v.len2())).sqrt()
+Quat { w: (this.w * l), v: this.v.mul(l) }
+}
+
+pub fn Quat.taking(this: Quat, p: sculptis.math.V3, to: sculptis.math.V3) -> Motion {
+Motion { q: this, by: to.sub(Quat.turn(this, p)) }
+}
+
+pub fn Quat.about(axis: sculptis.math.V3, a: f64) -> Quat {
+let h = sculptis.math.deg(a) * 0.5
+Quat { w: sculptis.elementary.trig_of_cos(h), v: axis.mul(sculptis.elementary.trig_of_sin(h)) }
+}
+
+pub fn Quat.euler(r: sculptis.math.V3) -> Quat {
+Quat.mul(Quat.mul(Quat.about(sculptis.math.v3(0.0, 0.0, 1.0), r.z), Quat.about(sculptis.math.v3(0.0, 1.0, 0.0), r.y)), Quat.about(sculptis.math.v3(1.0, 0.0, 0.0), r.x))
+}
+
+pub fn Quat.between(a: sculptis.math.V3, b: sculptis.math.V3) -> Quat {
+let a_2 = a.norm()
+let b_2 = b.norm()
+let w = a_2.dot(b_2) + 1.0
+if w < 1e-9 {
+return Quat { w: 0.0, v: sculptis.math.perp(a_2) }
+}
+Quat.unit(Quat { w: w, v: a_2.cross(b_2) })
+}
+
+pub fn Quat.toward(this: Quat, o: Quat, k: f64) -> Quat {
+let k_2: f64 = if (((this.w * o.w) + this.v.dot(o.v)) < 0.0) { (-k) } else { k }
+let j = 1.0 - k_2.abs()
+Quat.unit(Quat { w: ((this.w * j) + (o.w * k_2)), v: this.v.mul(j).add(o.v.mul(k_2)) })
+}
+
+pub fn Quat.half(this: Quat) -> Quat {
+let s: f64 = if (this.w < 0.0) { -1.0 } else { 1.0 }
+Quat.unit(Quat { w: ((this.w * s) + 1.0), v: this.v.mul(s) })
+}
+
+pub const Motion.NONE: Motion = Motion { q: Quat { w: 1.0, v: ZERO }, by: ZERO }
+
+pub fn Motion.moved(this: Motion, p: sculptis.math.V3) -> sculptis.math.V3 { Quat.turn(this.q, p).add(this.by) }
+
+pub fn Rig.clone_clone(this: Rig) -> Rig {
+Rig { names: this.names.clone(), like: this.like, bones: this.bones.clone() }
 }
 
 @overflow(wrap)
-pub fn Quat.one() -> sculptis.rig.Quat {
-sculptis.rig.Quat { w: 1.0f64, v: sculptis.math.V3.zero() }
+pub fn Rig.find(this: Rig, w: str, other: bool) -> Option<u64> {
+let k: u64 = if other && w.ends_with("_l") {
+sculptis.text.which("${w[0..(w.len() - 1)]}r", this.names)
+} else { sculptis.text.which(w, this.names) }
+if k < std.u64.MAX { Option<u64>.Some(k) } else { Option<u64>.None }
+}
+
+pub fn Rig.name(this: Rig, i: u64) -> view str { sculptis.text.nth(this.names, i) }
+
+pub fn Rig.get(this: Rig, i: u64) -> Bone { this.bones[i] }
+
+pub fn Rig.set(mut this: Rig, i: u64, head: sculptis.math.V3, tail: sculptis.math.V3, up: u64) {
+let b = Bone { head: head, tail: tail, up: up, q: Quat.one(), mv: sculptis.math.V3.zero(), on: true, motion: Motion.NONE, half: Motion.NONE }
+if i < this.bones.len() { this.bones[i] = b } else { this.bones.push(b) }
 }
 
 @overflow(wrap)
-pub fn Quat.mul(this: sculptis.rig.Quat, o: sculptis.rig.Quat) -> sculptis.rig.Quat {
-sculptis.rig.Quat { w: ((this.w * o.w) - sculptis.math.V3.dot(this.v, o.v)), v: sculptis.math.V3.add(sculptis.math.V3.add(sculptis.math.V3.mul(o.v, this.w), sculptis.math.V3.mul(this.v, o.w)), sculptis.math.V3.cross(this.v, o.v)) }
-}
-
-@overflow(wrap)
-pub fn Quat.inv(this: sculptis.rig.Quat) -> sculptis.rig.Quat {
-sculptis.rig.Quat { w: this.w, v: sculptis.math.V3.neg(this.v) }
-}
-
-@overflow(wrap)
-pub fn Quat.turn(this: sculptis.rig.Quat, p: sculptis.math.V3) -> sculptis.math.V3 {
-let c: sculptis.math.V3 = sculptis.math.V3.mul(sculptis.math.V3.cross(this.v, p), 2.0f64);
-sculptis.math.V3.add(sculptis.math.V3.add(p, sculptis.math.V3.mul(c, this.w)), sculptis.math.V3.cross(this.v, c))
-}
-
-@overflow(wrap)
-pub fn Quat.unit(this: sculptis.rig.Quat) -> sculptis.rig.Quat {
-let l: f64 = (1.0f64 / (((this.w * this.w) + sculptis.math.V3.len2(this.v))).sqrt());
-sculptis.rig.Quat { w: (this.w * l), v: sculptis.math.V3.mul(this.v, l) }
-}
-
-@overflow(wrap)
-pub fn Quat.taking(this: sculptis.rig.Quat, p: sculptis.math.V3, to: sculptis.math.V3) -> sculptis.rig.Motion {
-sculptis.rig.Motion { q: this, by: sculptis.math.V3.sub(to, sculptis.rig.Quat.turn(this, p)) }
-}
-
-@overflow(wrap)
-pub fn Quat.about(axis: sculptis.math.V3, a: f64) -> sculptis.rig.Quat {
-let h: f64 = (sculptis.math.deg(a) * 0.5f64);
-sculptis.rig.Quat { w: sculptis.elementary.trig_of_cos(h), v: sculptis.math.V3.mul(axis, sculptis.elementary.trig_of_sin(h)) }
-}
-
-@overflow(wrap)
-pub fn Quat.euler(r: sculptis.math.V3) -> sculptis.rig.Quat {
-sculptis.rig.Quat.mul(sculptis.rig.Quat.mul(sculptis.rig.Quat.about(sculptis.math.vf(0.0f64, 0.0f64, 1.0f64), r.z), sculptis.rig.Quat.about(sculptis.math.vf(0.0f64, 1.0f64, 0.0f64), r.y)), sculptis.rig.Quat.about(sculptis.math.vf(1.0f64, 0.0f64, 0.0f64), r.x))
-}
-
-@overflow(wrap)
-pub fn Quat.between(a: sculptis.math.V3, b: sculptis.math.V3) -> sculptis.rig.Quat {
-let a_2: sculptis.math.V3 = sculptis.math.V3.norm(a);
-let b_2: sculptis.math.V3 = sculptis.math.V3.norm(b);
-let w: f64 = (sculptis.math.V3.dot(a_2, b_2) + 1.0f64);
-if (w < 1e-9f64) {
-return sculptis.rig.Quat { w: 0.0f64, v: sculptis.math.perp(a_2) };
-};
-sculptis.rig.Quat.unit(sculptis.rig.Quat { w: w, v: sculptis.math.V3.cross(a_2, b_2) })
-}
-
-@overflow(wrap)
-pub fn Quat.toward(this: sculptis.rig.Quat, o: sculptis.rig.Quat, k: f64) -> sculptis.rig.Quat {
-let k_2: f64 = if (((this.w * o.w) + sculptis.math.V3.dot(this.v, o.v)) < 0.0f64) {
-(-k)
-} else {
-k
-};
-let j: f64 = (1.0f64 - (k_2).abs());
-sculptis.rig.Quat.unit(sculptis.rig.Quat { w: ((this.w * j) + (o.w * k_2)), v: sculptis.math.V3.add(sculptis.math.V3.mul(this.v, j), sculptis.math.V3.mul(o.v, k_2)) })
-}
-
-@overflow(wrap)
-pub fn Quat.half(this: sculptis.rig.Quat) -> sculptis.rig.Quat {
-let s: f64 = if (this.w < 0.0f64) {
-(-1.0f64)
-} else {
-1.0f64
-};
-sculptis.rig.Quat.unit(sculptis.rig.Quat { w: ((this.w * s) + 1.0f64), v: sculptis.math.V3.mul(this.v, s) })
-}
-
-pub const Motion.NONE: sculptis.rig.Motion = sculptis.rig.Motion { q: sculptis.rig.Quat { w: 1.0f64, v: sculptis.rig.ZERO }, by: sculptis.rig.ZERO }
-
-@overflow(wrap)
-pub fn Motion.moved(this: sculptis.rig.Motion, p: sculptis.math.V3) -> sculptis.math.V3 {
-sculptis.math.V3.add(sculptis.rig.Quat.turn(this.q, p), this.by)
-}
-
-@overflow(wrap)
-pub fn Rig.clone_clone(this: sculptis.rig.Rig) -> sculptis.rig.Rig {
-sculptis.rig.Rig { names: sculptis.text.st(this.names), like: this.like, bones: sculptis.rt.copy_of(this.bones) }
-}
-
-@overflow(wrap)
-pub fn Rig.find(this: sculptis.rig.Rig, w: str, other: bool) -> Option<u64> {
-let k: u64 = if other && sculptis.text.ends(w, "_l") {
-sculptis.text.which({
-let out: str = "";
-sculptis.text.piece_put_to_view_str(w[0u64..(w.len() - 1u64)], mut out);
-sculptis.text.piece_put_to_char(114u32, mut out);
-out
-}, this.names)
-} else {
-sculptis.text.which(w, this.names)
-};
-if (k < std.u64.MAX) {
-Option<u64>.Some(k)
-} else {
-Option<u64>.None
-}
-}
-
-@overflow(wrap)
-pub fn Rig.name(this: sculptis.rig.Rig, i: u64) -> view str {
-sculptis.text.nth(this.names, i)
-}
-
-@overflow(wrap)
-pub fn Rig.get(this: sculptis.rig.Rig, i: u64) -> sculptis.rig.Bone {
-this.bones[i]
-}
-
-@overflow(wrap)
-pub fn Rig.set(mut this: sculptis.rig.Rig, i: u64, head: sculptis.math.V3, tail: sculptis.math.V3, up: u64) {
-let b: sculptis.rig.Bone = sculptis.rig.Bone { head: head, tail: tail, up: up, q: sculptis.rig.Quat.one(), mv: sculptis.math.V3.zero(), on: true, motion: sculptis.rig.Motion.NONE, half: sculptis.rig.Motion.NONE };
-if (i < this.bones.len()) {
-this.bones[i] = b
-} else {
-this.bones.push(b)
-}
-}
-
-@overflow(wrap)
-pub fn Rig.base(this: sculptis.rig.Rig) -> u64 {
-if sculptis.text.is_(sculptis.rig.Rig.name(this, 0u64), "root") && ((match sculptis.rt.slice_first_c(this.bones[..]) {
-.Some(o_1) => {
-let b: sculptis.rig.Bone = o_1;
-(sculptis.math.V3.len(b.head) == 0.0f64)
-}
+pub fn Rig.base(this: Rig) -> u64 {
+if (Rig.name(this, 0u64) == "root") && ((match sculptis.rt.slice_first_c(this.bones[..]) {
+.Some(b) => (b.head.len() == 0.0)
 .None => false
 })) {
 0u64
-} else {
-sculptis.rig.ROOT
-}
+} else { ROOT }
 }
 
 @overflow(wrap)
-pub fn Rig.toward(mut this: sculptis.rig.Rig, o: sculptis.rig.Rig, k: f64) {
+pub fn Rig.toward(mut this: Rig, o: Rig, k: f64) {
 {
-let z_2: u64 = 0;
-for i_1 in 0u64..this.bones.len() {
+let z_2: u64 = 0
+for i_1 in 0..this.bones.len() {
 if z_2 >= o.bones.len() { break }
-let q_3 = z_2;
-z_2 += 1;
-let y: sculptis.rig.Bone = o.bones[q_3];
-this.bones[i_1].q = sculptis.rig.Quat.toward(this.bones[i_1].q, y.q, k);
-this.bones[i_1].mv = sculptis.math.V3.lerp(this.bones[i_1].mv, y.mv, k);
-}
-};
-let _ = sculptis.rig.Rig.settle(mut this);
-}
-
-@overflow(wrap)
-pub fn Rig.shift(mut this: sculptis.rig.Rig, p: sculptis.math.V3) {
-let up: u64 = sculptis.rig.Rig.base(this);
-for i_1 in 0u64..this.bones.len() {
-if (this.bones[i_1].up == up) {
-this.bones[i_1].mv = sculptis.math.V3.add(this.bones[i_1].mv, p);
+let q_3 = z_2
+z_2 += 1
+let y = o.bones[q_3]
+this.bones[i_1].q = Quat.toward(this.bones[i_1].q, y.q, k)
+this.bones[i_1].mv = this.bones[i_1].mv.lerp(y.mv, k)
 }
 }
+let _ = Rig.settle(mut this)
 }
 
 @overflow(wrap)
-pub fn Rig.alias(this: sculptis.rig.Rig, i: u64) -> str {
-let n: view str = sculptis.rig.Rig.name(this, i);
-let side: u64 = sculptis.text.which((match sculptis.rt.get_str(n, sculptis.rt.num_saturating_sub_u64(n.len(), 2u64), n.len()) {
-.Some(o_1) => o_1
-.None => sculptis.rt.vw("")
-}), "_l _r");
-let stem: view str = if (side < 2u64) {
-n[0u64..(n.len() - 2u64)]
+pub fn Rig.shift(mut this: Rig, p: sculptis.math.V3) {
+let up = Rig.base(this)
+for i_1 in 0..this.bones.len() {
+if this.bones[i_1].up == up { this.bones[i_1].mv = this.bones[i_1].mv.add(p) }
+}
+}
+
+@overflow(wrap)
+pub fn Rig.alias(this: Rig, i: u64) -> str {
+let n: view str = Rig.name(this, i)
+let side: u64 = sculptis.text.which(sculptis.rt.get_str(n, sculptis.rt.num_saturating_sub_u64(n.len(), 2u64), n.len()) ?? sculptis.rt.vw(""), "_l _r")
+let stem: view str = if (side < 2) { n[0..(n.len() - 2)] } else { n }
+let k = sculptis.text.which(stem, ALIASES[0])
+if (k == std.u64.MAX) || (this.like == 0) { return n.to_owned() }
+let w: view str = sculptis.text.nth(ALIASES[this.like % 4], k)
+let out = ""
+if this.like == 2 { out.push("mixamorig:") }
+if (this.like != 3) && (side < 2) {
+out.push(if (side == 0) {
+"Left"
 } else {
-n
-};
-let k: u64 = sculptis.text.which(stem, sculptis.rig.ALIASES[0u64]);
-if ((k == std.u64.MAX) || (this.like == 0u64)) {
-return sculptis.text.st(n);
-};
-let w: view str = sculptis.text.nth(sculptis.rig.ALIASES[(this.like % 4u64)], k);
-let out: str = "";
-if (this.like == 2u64) {
-out.push("mixamorig:");
-};
-if (this.like != 3u64) && (side < 2u64) {
-out.push(if (side == 0u64) {
-sculptis.rt.vw("Left")
+"Right"
+})
+}
+out.push(w)
+if (this.like == 3) && (side < 2) {
+out.push(if (side == 0) {
+"_l"
 } else {
-sculptis.rt.vw("Right")
-});
-};
-out.push(w);
-if (this.like == 3u64) && (side < 2u64) {
-out.push(if (side == 0u64) {
-sculptis.rt.vw("_l")
-} else {
-sculptis.rt.vw("_r")
-});
-};
+"_r"
+})
+}
 out
 }
 
 @overflow(wrap)
-pub fn Rig.settle(mut this: sculptis.rig.Rig) -> Option<u64> {
-let bad: Option<u64> = Option<u64>.None;
-let i: u64 = 0u64;
-while (i < this.bones.len()) {
-let up: u64 = sculptis.rig.Rig.get(this, i).up;
-let m: sculptis.rig.Motion = if (up == sculptis.rig.ROOT) {
-sculptis.rig.Motion.NONE
-} else {
-sculptis.rig.Rig.get(this, up).motion
-};
-let at_1: u64 = i;
-let j: sculptis.math.V3 = sculptis.rig.Motion.moved(m, sculptis.math.V3.add(this.bones[at_1].head, this.bones[at_1].mv));
-this.bones[at_1].motion = sculptis.rig.Quat.taking(sculptis.rig.Quat.mul(m.q, this.bones[at_1].q), this.bones[at_1].head, j);
-this.bones[at_1].half = sculptis.rig.Quat.taking(sculptis.rig.Quat.mul(m.q, sculptis.rig.Quat.half(this.bones[at_1].q)), this.bones[at_1].head, j);
-let l: f64 = sculptis.math.V3.len(sculptis.math.V3.sub(this.bones[at_1].tail, this.bones[at_1].head));
-if (!((l > 1e-12f64) && (l).is_finite())) && (bad).is_none() {
-bad = Option<u64>.Some(i);
-};
-i += 1u64;
-};
+pub fn Rig.settle(mut this: Rig) -> Option<u64> {
+let bad: Option<u64> = Option<u64>.None
+let i = 0u64
+while i < this.bones.len() {
+let up = Rig.get(this, i).up
+let m: Motion = if (up == ROOT) { Motion.NONE } else { Rig.get(this, up).motion }
+let at_1 = i
+let j = Motion.moved(m, this.bones[at_1].head.add(this.bones[at_1].mv))
+this.bones[at_1].motion = Quat.taking(Quat.mul(m.q, this.bones[at_1].q), this.bones[at_1].head, j)
+this.bones[at_1].half = Quat.taking(Quat.mul(m.q, Quat.half(this.bones[at_1].q)), this.bones[at_1].head, j)
+let l = this.bones[at_1].tail.sub(this.bones[at_1].head).len()
+if (!((l > 1e-12) && l.is_finite())) && bad.is_none() { bad = Option<u64>.Some(i) }
+i += 1
+}
 bad
 }
 
-@overflow(wrap)
-pub fn Rig.posed(this: sculptis.rig.Rig, i: u64, along: f64) -> sculptis.math.V3 {
-let b: sculptis.rig.Bone = sculptis.rig.Rig.get(this, i);
-sculptis.rig.Motion.moved(b.motion, sculptis.math.V3.lerp(b.head, b.tail, along))
+pub fn Rig.posed(this: Rig, i: u64, along: f64) -> sculptis.math.V3 {
+let b = Rig.get(this, i)
+Motion.moved(b.motion, b.head.lerp(b.tail, along))
 }
 
 @overflow(wrap)
-pub fn Rig.put(mut this: sculptis.rig.Rig, i: u64, p: sculptis.math.V3) {
-let old: sculptis.rig.Bone = sculptis.rig.Rig.get(this, i);
-let last: bool = true;
-for i_1 in 0u64..this.bones.len() {
-let j: u64 = i_1;
-if (j == old.up) && (this.bones[i_1].tail == old.head) {
-this.bones[i_1].tail = p;
-};
-last = (last && (!((this.bones[i_1].up == i) && (this.bones[i_1].head == old.tail))));
-};
-let at_3: u64 = i;
-this.bones[at_3].head = p;
-if last {
-this.bones[at_3].tail = sculptis.math.V3.add(old.tail, sculptis.math.V3.sub(p, old.head));
+pub fn Rig.put(mut this: Rig, i: u64, p: sculptis.math.V3) {
+let old = Rig.get(this, i)
+let last = true
+for i_1 in 0..this.bones.len() {
+let j = i_1
+if (j == old.up) && (this.bones[i_1].tail == old.head) { this.bones[i_1].tail = p }
+last = (last && (!((this.bones[i_1].up == i) && (this.bones[i_1].head == old.tail))))
 }
+let at_3 = i
+this.bones[at_3].head = p
+if last { this.bones[at_3].tail = old.tail.add(p.sub(old.head)) }
 }
 
 @overflow(wrap)
-pub fn Rig.limb(this: sculptis.rig.Rig, i: u64) -> f64 {
-let b: sculptis.rig.Bone = sculptis.rig.Rig.get(this, i);
+pub fn Rig.limb(this: Rig, i: u64) -> f64 {
+let b = Rig.get(this, i)
 match (match sculptis.rt.slice_get_c(this.bones[..], b.up) {
-.Some(o_1) => Option<(sculptis.math.V3, Option<sculptis.rig.Bone>)>.Some({
-let k: sculptis.rig.Bone = o_1;
+.Some(o_1) => Option<(sculptis.math.V3, Option<Bone>)>.Some({
+let k = o_1
 (k.head, sculptis.rt.slice_get_c(this.bones[..], k.up))
 })
-.None => Option<(sculptis.math.V3, Option<sculptis.rig.Bone>)>.None
+.None => Option<(sculptis.math.V3, Option<Bone>)>.None
 }) {
-.Some((k_2, .Some(h))) => (sculptis.math.V3.len(sculptis.math.V3.sub(b.head, k_2)) + sculptis.math.V3.len(sculptis.math.V3.sub(k_2, h.head)))
-_ => 0.0f64
+.Some((k_2, .Some(h))) => (b.head.sub(k_2).len() + k_2.sub(h.head).len())
+_ => 0.0
 }
 }
 
-@overflow(wrap)
-pub fn Rig.aim(mut this: sculptis.rig.Rig, i: u64, to: sculptis.math.V3, slide: bool) {
-let h: sculptis.math.V3 = sculptis.rig.Rig.posed(this, i, 0.0f64);
-let t: sculptis.math.V3 = sculptis.rig.Rig.posed(this, i, 1.0f64);
-let up: u64 = sculptis.rig.Rig.get(this, i).up;
-let q: sculptis.rig.Quat = sculptis.rig.Quat.inv(if (up == sculptis.rig.ROOT) {
-sculptis.rig.Quat.one()
+pub fn Rig.aim(mut this: Rig, i: u64, to: sculptis.math.V3, slide: bool) {
+let h = Rig.posed(this, i, 0.0)
+let t = Rig.posed(this, i, 1.0)
+let up = Rig.get(this, i).up
+let q: Quat = Quat.inv(if (up == ROOT) {
+Quat.one()
 } else {
-sculptis.rig.Rig.get(this, up).motion.q
-});
-let at_1: u64 = i;
+Rig.get(this, up).motion.q
+})
+let at_1 = i
 if slide {
-this.bones[at_1].mv = sculptis.math.V3.add(this.bones[at_1].mv, sculptis.rig.Quat.turn(q, sculptis.math.V3.sub(to, t)));
-} else {
-this.bones[at_1].q = sculptis.rig.Quat.mul(q, sculptis.rig.Quat.mul(sculptis.rig.Quat.between(sculptis.math.V3.sub(t, h), sculptis.math.V3.sub(to, h)), this.bones[at_1].motion.q));
-}
+this.bones[at_1].mv = this.bones[at_1].mv.add(Quat.turn(q, to.sub(t)))
+} else { this.bones[at_1].q = Quat.mul(q, Quat.mul(Quat.between(t.sub(h), to.sub(h)), this.bones[at_1].motion.q)) }
 }
 
 @overflow(wrap)
-pub fn Rig.reach(mut this: sculptis.rig.Rig, i: u64, p_1: [sculptis.math.V3; 3]) -> Option<f64> {
-let to: sculptis.math.V3 = p_1[0];
-let pole: sculptis.math.V3 = p_1[1];
-let turn: sculptis.math.V3 = p_1[2];
-let b: u64 = sculptis.rig.Rig.get(this, i).up;
-let a: u64 = sculptis.rt.slice_get_c(this.bones[..], b)?.up;
-let up: u64 = sculptis.rt.slice_get_c(this.bones[..], a)?.up;
-let pa: sculptis.math.V3 = sculptis.rig.Rig.posed(this, a, 0.0f64);
-let ab: sculptis.math.V3 = sculptis.math.V3.sub(sculptis.rig.Rig.posed(this, b, 0.0f64), pa);
-let ac: sculptis.math.V3 = sculptis.math.V3.sub(sculptis.rig.Rig.posed(this, i, 0.0f64), pa);
-let bc: sculptis.math.V3 = sculptis.math.V3.sub(ac, ab);
-let l1: f64 = sculptis.math.V3.len(ab);
-let l2: f64 = sculptis.math.V3.len(bc);
-let v: sculptis.math.V3 = sculptis.math.V3.sub(to, pa);
-let d: f64 = sculptis.math.clamp(sculptis.math.V3.len(v), ((((l1 - l2)).abs() * 1.0001f64) + 1e-9f64), ((l1 + l2) * 0.9999f64));
-let u: sculptis.math.V3 = sculptis.math.V3.norm(v);
-let s: sculptis.math.V3 = sculptis.rig.across(if (pole.x).is_finite() {
+pub fn Rig.reach(mut this: Rig, i: u64, p_1: [sculptis.math.V3; 3]) -> Option<f64> {
+let to = p_1[0]
+let pole = p_1[1]
+let turn = p_1[2]
+let b = Rig.get(this, i).up
+let a = sculptis.rt.slice_get_c(this.bones[..], b)?.up
+let up = sculptis.rt.slice_get_c(this.bones[..], a)?.up
+let pa = Rig.posed(this, a, 0.0)
+let ab = Rig.posed(this, b, 0.0).sub(pa)
+let ac = Rig.posed(this, i, 0.0).sub(pa)
+let bc = ac.sub(ab)
+let l1 = ab.len()
+let l2 = bc.len()
+let v = to.sub(pa)
+let d = sculptis.math.clamp(v.len(), (((l1 - l2).abs() * 1.0001) + 1e-9), ((l1 + l2) * 0.9999))
+let u = v.norm()
+let s: sculptis.math.V3 = across(if (pole.x).is_finite() {
 pole
 } else {
-sculptis.rig.across(ab, sculptis.math.V3.norm(ac))
-}, u);
-if (sculptis.math.V3.len(s) < (l1 * 0.001f64)) {
-s = sculptis.rig.across(sculptis.math.vf(0.0f64, (-1.0f64), 1e-9f64), u);
-};
-let x: f64 = ((((l1 * l1) - (l2 * l2)) + (d * d)) / (2.0f64 * d));
-let mid: sculptis.math.V3 = sculptis.math.V3.add(sculptis.math.V3.mul(u, x), sculptis.math.V3.mul(sculptis.math.V3.norm_in(s), (sculptis.math.fmax(((l1 * l1) - (x * x)), 0.0f64)).sqrt()));
-let qa: sculptis.rig.Quat = sculptis.rig.Quat.mul(sculptis.rig.Quat.between(ab, mid), sculptis.rig.Rig.get(this, a).motion.q);
-let qb: sculptis.rig.Quat = sculptis.rig.Quat.mul(sculptis.rig.Quat.between(bc, sculptis.math.V3.sub(sculptis.math.V3.mul(u, d), mid)), sculptis.rig.Rig.get(this, b).motion.q);
-this.bones[a].q = if (up == sculptis.rig.ROOT) {
+across(ab, ac.norm())
+}, u)
+if s.len() < (l1 * 0.001) { s = across(sculptis.math.v3(0.0, -1.0, 1e-9), u) }
+let x = (((l1 * l1) - (l2 * l2)) + (d * d)) / (2.0 * d)
+let mid = u.mul(x).add(s.norm_in().mul((sculptis.math.fmax(((l1 * l1) - (x * x)), 0.0)).sqrt()))
+let qa = Quat.mul(Quat.between(ab, mid), Rig.get(this, a).motion.q)
+let qb = Quat.mul(Quat.between(bc, u.mul(d).sub(mid)), Rig.get(this, b).motion.q)
+this.bones[a].q = if (up == ROOT) {
 qa
-} else {
-sculptis.rig.Quat.mul(sculptis.rig.Quat.inv(sculptis.rig.Rig.get(this, up).motion.q), qa)
-};
-this.bones[b].q = sculptis.rig.Quat.mul(sculptis.rig.Quat.inv(qa), qb);
-if (turn.x).is_finite() {
-this.bones[i].q = sculptis.rig.Quat.mul(sculptis.rig.Quat.inv(qb), sculptis.rig.Quat.euler(turn));
-};
-Option<f64>.Some((sculptis.math.V3.len(v) - (l1 + l2)))
+} else { Quat.mul(Quat.inv(Rig.get(this, up).motion.q), qa) }
+this.bones[b].q = Quat.mul(Quat.inv(qa), qb)
+if (turn.x).is_finite() { this.bones[i].q = Quat.mul(Quat.inv(qb), Quat.euler(turn)) }
+Option<f64>.Some((v.len() - (l1 + l2)))
+}
+
+pub fn Bone.hinge(this: Bone) -> sculptis.math.V3 {
+let d = this.tail.sub(this.head).norm()
+let a = d.cross(sculptis.math.v3(0.0, -1.0, 0.0))
+if a.len() > 0.2 { a.norm() } else { d.cross(sculptis.math.v3(0.0, 0.0, 1.0)).norm() }
 }
 
 @overflow(wrap)
-pub fn Bone.hinge(this: sculptis.rig.Bone) -> sculptis.math.V3 {
-let d: sculptis.math.V3 = sculptis.math.V3.norm(sculptis.math.V3.sub(this.tail, this.head));
-let a: sculptis.math.V3 = sculptis.math.V3.cross(d, sculptis.math.vf(0.0f64, (-1.0f64), 0.0f64));
-if (sculptis.math.V3.len(a) > 0.2f64) {
-sculptis.math.V3.norm(a)
-} else {
-sculptis.math.V3.norm(sculptis.math.V3.cross(d, sculptis.math.vf(0.0f64, 0.0f64, 1.0f64)))
+pub fn Share.take(mut this: Share, b: u8, w: f64) {
+let k = 3u64
+while (k > 0) && (w > this.w[((k - 1) % 4)]) {
+this.b[k % 4] = this.b[((k - 1) % 4)]
+this.w[k % 4] = this.w[((k - 1) % 4)]
+k -= 1
+}
+if (w > this.w[k % 4]) || (k < 3) {
+this.b[k % 4] = b
+this.w[k % 4] = w
 }
 }
 
+pub fn Share.some(this: Share) -> [f64] { this.w }
+
 @overflow(wrap)
-pub fn Share.take(mut this: sculptis.rig.Share, b: u8, w: f64) {
-let k: u64 = 3u64;
-while (k > 0u64) && (w > this.w[((k - 1u64) % 4u64)]) {
-this.b[(k % 4u64)] = this.b[((k - 1u64) % 4u64)];
-this.w[(k % 4u64)] = this.w[((k - 1u64) % 4u64)];
-k -= 1u64;
-};
-if ((w > this.w[(k % 4u64)]) || (k < 3u64)) {
-this.b[(k % 4u64)] = b;
-this.w[(k % 4u64)] = w;
+pub fn Share.even(mut this: Share, cut: f64) {
+let sum: f64 = 0.0
+for i_1 in 0..this.w.len() {
+this.w[i_1] = sculptis.math.fmax((this.w[i_1] - cut), 0.0)
+sum += this.w[i_1]
 }
+for i_2 in 0..this.w.len() { this.w[i_2] = (this.w[i_2] / sum) }
 }
 
 @overflow(wrap)
-pub fn Share.some(this: sculptis.rig.Share) -> [f64] {
-this.w
-}
-
-@overflow(wrap)
-pub fn Share.even(mut this: sculptis.rig.Share, cut: f64) {
-let sum: f64 = 0.0f64;
-for i_1 in 0u64..this.w.len() {
-this.w[i_1] = sculptis.math.fmax((this.w[i_1] - cut), 0.0f64);
-sum += this.w[i_1];
-};
-for i_2 in 0u64..this.w.len() {
-this.w[i_2] = (this.w[i_2] / sum);
-}
-}
-
-@overflow(wrap)
-pub fn Share.slot(this: sculptis.rig.Share, b: u64) -> u64 {
-let z: u64 = 0u64;
-while (z < 4u64) && (!(((this.b[z]).to_u64() == b) && (this.w[z] > 0.0f64))) {
-z = (z + 1u64);
-};
+pub fn Share.slot(this: Share, b: u64) -> u64 {
+let z = 0u64
+while (z < 4) && (!(((this.b[z]).to_u64() == b) && (this.w[z] > 0.0))) { z += 1 }
 z
 }
 
 @overflow(wrap)
-pub fn Share.halve(mut this: sculptis.rig.Share, rig: sculptis.rig.Rig) {
-let n: u64 = rig.bones.len();
-let i: u64 = 0u64;
-while (i < n) {
-let j: u64 = sculptis.rig.Share.slot(this, i);
-let k: u64 = sculptis.rig.Share.slot(this, sculptis.rig.Rig.get(rig, i).up);
-if (j < 4u64) && (k < 4u64) {
-let t_1 = if (this.w[j] <= this.w[k]) {
-(j, k)
-} else {
-(k, j)
-};
-let lo: u64 = t_1.0;
-let hi: u64 = t_1.1;
-let w: f64 = this.w[lo];
-this.w[hi] -= w;
-this.w[lo] = (w * 2.0f64);
-this.b[lo] = (sculptis.rt.min((i + n), 255u64)).to_u8();
-};
-i += 1u64;
-};
-let old: sculptis.rig.Share = this;
-this = sculptis.rig.heat_NONE;
-for i_2 in 0u64..4u64 {
-let z: u64 = i_2;
-sculptis.rig.Share.take(mut this, old.b[z], old.w[z]);
+pub fn Share.halve(mut this: Share, rig: Rig) {
+let n = rig.bones.len()
+for i in 0..n {
+let j = Share.slot(this, i)
+let k = Share.slot(this, Rig.get(rig, i).up)
+if (j < 4) && (k < 4) {
+let t_1 = if (this.w[j] <= this.w[k]) { (j, k) } else { (k, j) }
+let (lo, hi) = t_1
+let w = this.w[lo]
+this.w[hi] -= w
+this.w[lo] = (w * 2.0)
+this.b[lo] = (sculptis.rt.min((i + n), 255u64)).to_u8()
+}
+}
+let old = this
+this = heat_NONE
+for i_2 in 0..4u64 {
+let z = i_2
+Share.take(mut this, old.b[z], old.w[z])
 }
 }
 
 @overflow(wrap)
-pub fn Rest.bent(this: sculptis.rig.Rest, rig: sculptis.rig.Rig) -> sculptis.math.V3 {
-let n: u64 = rig.bones.len();
-let o: sculptis.math.V3 = this.p;
+pub fn Rest.bent(this: Rest, rig: Rig) -> sculptis.math.V3 {
+let n = rig.bones.len()
+let o = this.p
 {
-let a_2 = sculptis.rig.Share.some(this.s);
-for i_1 in 0u64..a_2.len() {
-let k: u64 = i_1;
-let w: f64 = a_2[i_1];
-if (w > 0.0f64) {
-let b: u64 = (this.s.b[(k % 4u64)]).to_u64();
-let t: sculptis.rig.Motion = if (b < n) {
-rig.bones[b].motion
-} else {
-rig.bones[(b - n)].half
-};
-o = sculptis.math.V3.add(o, sculptis.math.V3.mul(sculptis.math.V3.sub(sculptis.rig.Motion.moved(t, this.p), this.p), w));
+let a_2 = Share.some(this.s)
+for i_1 in 0..a_2.len() {
+let k = i_1
+let w = a_2[i_1]
+if w > 0.0 {
+let b = (this.s.b[k % 4]).to_u64()
+let t: Motion = if (b < n) { rig.bones[b].motion } else { rig.bones[b - n].half }
+o = o.add(Motion.moved(t, this.p).sub(this.p).mul(w))
 }
 }
-};
+}
 o
 }
 
 @overflow(wrap)
-pub fn Rest.owned(mut this: sculptis.rig.Rest, segs: Vec<(u64, sculptis.math.V3, sculptis.math.V3, f64)>) {
-let best: (u8, f64, f64) = (0u8, 1e300f64, 1.0f64);
-for i_1 in 0u64..segs.len() {
-let n: u64 = segs[i_1].0;
-let a: sculptis.math.V3 = segs[i_1].1;
-let d: sculptis.math.V3 = segs[i_1].2;
-let l: f64 = segs[i_1].3;
-let t_2 = sculptis.rig.heat_nearest(this.p, a, d, l);
-let q: sculptis.math.V3 = t_2.0;
-let past: f64 = t_2.1;
-let e: sculptis.math.V3 = sculptis.math.V3.sub(q, this.p);
-let cost: f64 = ((sculptis.math.V3.len(e) + sculptis.math.fmax(sculptis.math.V3.dot(this.n, e), 0.0f64)) + (past * 0.01f64));
-if (cost < best.1) {
-best = ((sculptis.rt.min(n, 255u64)).to_u8(), cost, sculptis.math.V3.len2(e));
+pub fn Rest.owned(mut this: Rest, segs: Vec<(u64, sculptis.math.V3, sculptis.math.V3, f64)>) {
+let best = (0u8, 1e300f64, 1.0f64)
+for i_1 in 0..segs.len() {
+let (n, a, d, l) = segs[i_1]
+let (q, past) = heat_nearest(this.p, a, d, l)
+let e = q.sub(this.p)
+let cost = (e.len() + sculptis.math.fmax(this.n.dot(e), 0.0)) + (past * 0.01)
+if cost < best.1 { best = ((sculptis.rt.min(n, 255u64)).to_u8(), cost, e.len2()) }
 }
-};
-this.own = (best.0, best.2);
-this.s.b[0u64] = best.0;
-this.s.w[0u64] = 1.0f64;
+this.own = (best.0, best.2)
+this.s.b[0] = best.0
+this.s.w[0] = 1.0
 }
 

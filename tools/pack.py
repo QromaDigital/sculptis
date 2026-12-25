@@ -1,8 +1,8 @@
 """pack.py IN OUT MAP: the program with its code compressed. tools/unpack.c, which is inside the program, unpacks it.
 MAP is the linker's map; order.txt beside it lists the functions that ordinary runs use, and those are unpacked first."""
 import lzma, os, re, struct, subprocess, sys
-CORE = 256 << 10  # bytes at the front, where the linker puts what most runs use: packed for speed, the rest for size
-FAST, WARM, REST = 4, 6, 5  # parts, together at most the 64 of unpack.c
+CORE = 384 << 10  # bytes at the front, where the linker puts what most runs use: packed for speed, the rest for size
+FAST, WARM, REST = 4, 4, 2  # parts, together at most the 64 of unpack.c
 p = bytearray(open(sys.argv[1], 'rb').read())
 get = lambda f, o: struct.unpack_from('<' + f, p, o)
 pe, = get('I', 60); count, = get('H', pe + 6); opt = pe + 24; table = opt + get('H', pe + 20)[0]
@@ -23,16 +23,15 @@ hot = [False] * (up(size, PAGE) // PAGE)
 for (a, name, where_from), b in zip(found, [f[0] for f in found[1:]] + [size]):
     if where_from == 'start.o' or name in often:
         for k in range(a // PAGE, max(a, b - 1) // PAGE + 1): hot[k] = True
-kind = [2 if not h else 0 if k < CORE // PAGE else 1 for k, h in enumerate(hot)]
-def split(want, n):
-    step = kind.count(want) // n + 1; out = []
-    for k, h in enumerate(kind):
-        if h != want: continue
-        if out and out[-1][1] == k and k - out[-1][0] < step: out[-1][1] = k + 1
-        else: out.append([k, k + 1])
-    return [(a * PAGE, min(b * PAGE, size)) for a, b in out]
-cuts = split(0, FAST); hots = len(cuts); cuts += split(1, WARM) + split(2, REST); assert len(cuts) <= 64
-print(f'{kind.count(0) * PAGE} of {size} bytes of code unpacked at the start, in {hots} of {len(cuts)} parts')
+core_p = min(CORE // PAGE, len(hot))
+hot_end = max(core_p, min(len(hot), sum(hot)))
+def span(a, b, n):
+    if a >= b: return []
+    step = (b - a + n - 1) // n
+    return [(k * PAGE, min((k + step) * PAGE, b * PAGE, size)) for k in range(a, b, step)]
+cuts = span(0, core_p, FAST); hots = len(cuts)
+cuts += span(core_p, hot_end, WARM) + span(hot_end, len(hot), REST); assert len(cuts) <= 64
+print(f'{core_p * PAGE} of {size} bytes of code unpacked at the start, in {hots} of {len(cuts)} parts')
 for a, b in cuts:
     i = a
     while i + 6 <= b:

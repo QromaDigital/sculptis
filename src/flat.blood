@@ -11,9 +11,7 @@ pub const AROUND: u8 = 3u8
 pub const NESTED: u8 = 4u8
 
 @inline
-pub fn flat(p: (f64, f64)) -> sculptis.math.V3 {
-    sculptis.math.v3(p.0, p.1, 0.0)
-}
+pub fn flat(p: (f64, f64)) -> sculptis.math.V3 { sculptis.math.v3(p.0, p.1, 0.0) }
 
 @inline
 pub fn within(rule: u8, a: i32, b: i32) -> bool {
@@ -84,8 +82,7 @@ fn inside_strips(
     for k in k0..k1 {
         let j = strip_edges[k].to_u64()
         if ex_hi[j] < p.x { continue }
-        let a = ends[j].0
-        let b = ends[j].1
+        let (a, b) = ends[j]
         let up = b.y > p.y
         if (a.y > p.y) != up {
             let left_of = if ex_lo[j] > p.x { true } else { (side(a, b, p) > 0.0) == up }
@@ -202,21 +199,17 @@ pub fn region_(a: Vec<Vec<(f64, f64)>>, b: Vec<Vec<(f64, f64)>>, rule: u8) -> Ve
                         }
                         prev = cur
                     }
-                    if clean && !sculptis.csg.pt_in_loop(b[0][0], ol) {
-                        clean = false
-                    }
+                    if clean && !sculptis.csg.pt_in_loop(b[0][0], ol) { clean = false }
                 }
                 if clean {
                     let res = Vec.with_capacity<Vec<(f64, f64)>>(a.len() + 1)
                     let hole = tidy(b[0])
-                    if sculptis.csg.area2(hole) > 0.0 {
-                        hole.reverse()
-                    }
+                    if sculptis.csg.area2(hole) > 0.0 { hole.reverse() }
                     // Prepend `hole` before `a` to match `region_core`'s `sides(a, b)` order (`b` before `a`).
                     if hole.len() >= 3 && sculptis.csg.area2(hole).abs() > size_est * size_est * 1e-12 {
                         res.push(move hole)
                     }
-                    for i in 0..a.len() { res.push(sculptis.rt.copy_of(a[i])) }
+                    for i in 0..a.len() { res.push(a[i].clone()) }
                     return res
                 }
             }
@@ -241,8 +234,7 @@ fn region_core(a: Vec<Vec<(f64, f64)>>, b: Vec<Vec<(f64, f64)>>, rule: u8) -> Ve
     let dom_x1 = -1e300
     let dom_y1 = -1e300
     for i in 0..ne {
-        let p = ends[i].0
-        let q = ends[i].1
+        let (p, q) = ends[i]
         let x0 = sculptis.math.fmin(p.x, q.x)
         let y0 = sculptis.math.fmin(p.y, q.y)
         let x1 = sculptis.math.fmax(p.x, q.x)
@@ -348,8 +340,7 @@ fn region_core(a: Vec<Vec<(f64, f64)>>, b: Vec<Vec<(f64, f64)>>, rule: u8) -> Ve
     let on: Vec<u32> = []
 
     for i in 0..ne {
-        let p = ends[i].0
-        let q = ends[i].1
+        let (p, q) = ends[i]
         let dx = q.x - p.x
         let dy = q.y - p.y
         far.clear()
@@ -382,8 +373,7 @@ fn region_core(a: Vec<Vec<(f64, f64)>>, b: Vec<Vec<(f64, f64)>>, rule: u8) -> Ve
                     if seen[j] == turn { continue }
                     seen[j] = turn
                     if ex_hi[j] < px0 || ex_lo[j] > px1 || ey_hi[j] < py0 || ey_lo[j] > py1 { continue }
-                    let r = ends[j].0
-                    let s = ends[j].1
+                    let (r, s) = ends[j]
                     let touch = false
                     let t0 = along(p, q, r, eps)
                     if t0 >= 0.0 {
@@ -454,8 +444,8 @@ fn region_core(a: Vec<Vec<(f64, f64)>>, b: Vec<Vec<(f64, f64)>>, rule: u8) -> Ve
         while !used[k] {
             used[k] = true
             let key = keys[k]
-            let p3 = pts[(key >> 32) & 4294967295u64]
-            let to_id = key & 4294967295u64
+            let p3 = pts[(key >> 32) & 4294967295]
+            let to_id = key & 4294967295
             let here = pts[to_id]
             l.push((p3.x, p3.y))
             let from_key = to_id << 32
@@ -469,7 +459,7 @@ fn region_core(a: Vec<Vec<(f64, f64)>>, b: Vec<Vec<(f64, f64)>>, rule: u8) -> Ve
                     let least = 9.0
                     let best_k = k
                     while j < keys.len() && (keys[j] >> 32) == to_id {
-                        let d2 = pts[keys[j] & 4294967295u64].sub(here)
+                        let d2 = pts[keys[j] & 4294967295].sub(here)
                         let g = sculptis.elementary.arc_of_atan2(d2.cross(back).z, d2.dot(back))
                         let g2 = if g <= 0.0 { g + 2.0 * sculptis.math.PI } else { g }
                         if g2 < least {
@@ -483,9 +473,7 @@ fn region_core(a: Vec<Vec<(f64, f64)>>, b: Vec<Vec<(f64, f64)>>, rule: u8) -> Ve
             }
         }
         let o2 = tidy(l)
-        if sculptis.csg.area2(o2).abs() > eps * size {
-            res.push(move o2)
-        }
+        if sculptis.csg.area2(o2).abs() > eps * size { res.push(move o2) }
     }
     res
 }
@@ -519,9 +507,7 @@ pub fn tidy(from_: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
             let cross = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0)
             let acx = c.0 - a.0
             let acy = c.1 - a.1
-            if cross.abs() > tol * (acx * acx + acy * acy).sqrt() {
-                o.push(b)
-            }
+            if cross.abs() > tol * (acx * acx + acy * acy).sqrt() { o.push(b) }
         }
         let _ = std.mem.replace(mut l, move o)
         if l.len() == n || l.len() < 3 { return l }
@@ -540,9 +526,7 @@ pub fn offset(ls: Vec<Vec<(f64, f64)>>, d: f64, segs: u64) -> Vec<Vec<(f64, f64)
         let o = Vec.with_capacity<(f64, f64)>(l.len() * 2)
         for i in 0..l.len() {
             let corner = sculptis.ops.corner(l, i)
-            let b = corner.0
-            let u = corner.1
-            let v = corner.2
+            let (b, u, v, _, _) = corner
             let n = sculptis.math.v3(-u.1, u.0, 0.0)
             let m = sculptis.math.v3(v.1, -v.0, 0.0)
             let g = sculptis.elementary.arc_of_atan2(n.cross(m).z, n.dot(m))
@@ -623,7 +607,7 @@ pub fn offset(ls: Vec<Vec<(f64, f64)>>, d: f64, segs: u64) -> Vec<Vec<(f64, f64)
             }
             if disjoint {
                 let res = Vec.with_capacity<Vec<(f64, f64)>>(1 + holes.len())
-                res.push(sculptis.rt.copy_of(out_clean[0]))
+                res.push(out_clean[0].clone())
                 for i in 0..holes.len() {
                     let hb = h_boxes[i]
                     let m_pad = sculptis.math.fmax(hb.2 - hb.0, hb.3 - hb.1) + 1.0
@@ -633,11 +617,9 @@ pub fn offset(ls: Vec<Vec<(f64, f64)>>, d: f64, segs: u64) -> Vec<Vec<(f64, f64)
                         (hb.2 + m_pad, hb.3 + m_pad),
                         (hb.0 - m_pad, hb.3 + m_pad),
                     ]
-                    let sub = region_core([bb], [sculptis.rt.copy_of(holes[i])], AROUND)
+                    let sub = region_core([bb], [holes[i].clone()], AROUND)
                     for si in 0..sub.len() {
-                        if sculptis.csg.area2(sub[si]) < 0.0 {
-                            res.push(sculptis.rt.copy_of(sub[si]))
-                        }
+                        if sculptis.csg.area2(sub[si]) < 0.0 { res.push(sub[si].clone()) }
                     }
                 }
                 return res
@@ -669,10 +651,7 @@ pub fn extrude(ls: Vec<Vec<(f64, f64)>>, z0: f64, z1: f64) -> sculptis.mesh.Mesh
         }
         rings.push(move r)
     }
-    let fs = match move sculptis.csg.triangulate_loops(move rings, sculptis.math.vf(0.0, 0.0, 1.0), 0.0) {
-        .Some(o) => o
-        .None => []
-    }
+    let fs = move sculptis.csg.triangulate_loops(move rings, sculptis.math.v3(0.0, 0.0, 1.0), 0.0) ?? []
     for i_5 in 0..fs.len() {
         let f: view Vec<sculptis.math.V3> = fs[i_5]
         let top = Vec.with_capacity<sculptis.math.V3>(f.len())

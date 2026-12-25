@@ -16,7 +16,7 @@ pub fn start(args: Vec<str>) -> Result<(), str> needs { sculptis.host.Sys, std.t
     let addr = sculptis.host.env("SCULPTIS_BIND") ?? "127.0.0.1:8080"
     let count = sculptis.host.env("SCULPTIS_WORKERS") ?? "${sculptis.rt.min(sculptis.host.threads(), 8)}"
     let i: u64 = 2
-    while i < args.len() { let v = if i + 1 < args.len() { sculptis.text.st(args[i + 1]) } else { "" }
+    while i < args.len() { let v = if i + 1 < args.len() { args[i + 1].clone() } else { "" }
         if v.is_empty() { return .Err("${args[i]} needs a value") }
         match args[i] { "--bind" | "-b" => { addr = v }
             "--workers" | "-w" => { count = v }
@@ -36,13 +36,13 @@ pub fn handle(r: Vec<u8>) needs { sculptis.host.Sys, std.tasks.Tasks } {
     let k: u64 = 0
     while k + 4 <= r.len() && !(r[k] == 13 && r[k + 1] == 10 && r[k + 2] == 13 && r[k + 3] == 10) { k += 1 }
     let head = sculptis.host.lossy(r[0..k])
-    let line = sculptis.text.st(head[0..sculptis.text.find(head, "\r\n", 0) ?? head.len()])
+    let line = head[0..sculptis.text.find(head, "\r\n", 0) ?? head.len()].clone()
     let first: Vec<str> = []
-    for w in sculptis.rt.str_split(line, 32) { first.push(sculptis.text.st(w)) }
+    for w in sculptis.rt.str_split(line, 32) { first.push(w.to_owned()) }
     if first.len() != 3 || !first[2].starts_with("HTTP/1.") { no("400 Bad Request", "not an HTTP request")
         return }
     let cut = sculptis.text.find(first[1], "?", 0) ?? first[1].len()
-    let path = sculptis.text.st(first[1][0..cut])
+    let path = first[1][0..cut].clone()
     let query = "&${first[1][sculptis.rt.min(cut + 1, first[1].len())..first[1].len()]}&"
     let want = match path { "/health" | "/spec" => "GET"
         "/v1/eval" | "/v1/process" => "POST"
@@ -53,8 +53,8 @@ pub fn handle(r: Vec<u8>) needs { sculptis.host.Sys, std.tasks.Tasks } {
     if path == "/health" { json("200 OK", "{\"status\":\"ok\",\"version\":\"${sculptis.cli.VERSION}\"}")
         return }
     if path == "/spec" {
-        let topic = if sculptis.text.has(query, "&gbnf=1&") { "gbnf" } else if sculptis.text.has(query, "&dialect=compact&") { "compact" }
-            else { match sculptis.text.find(query, "&topic=", 0) { .Some(a) => sculptis.text.st(query[a + 7..sculptis.text.find(query, "&", a + 7) ?? query.len()])
+        let topic = if query.contains("&gbnf=1&") { "gbnf" } else if query.contains("&dialect=compact&") { "compact" }
+            else { match sculptis.text.find(query, "&topic=", 0) { .Some(a) => query[a + 7..sculptis.text.find(query, "&", a + 7) ?? query.len()].clone()
                 .None => "" } }
         let s = sculptis.lang.spec_text(topic)
         if s.is_empty() { no("404 Not Found", "no such topic") } else { answer("200 OK", "text/plain; charset=utf-8", "", sculptis.rt.bytes_of(s)) }
@@ -95,7 +95,7 @@ fn process(j: sculptis.forms.J) -> Result<str, str> needs { sculptis.host.Sys } 
     if kind.is_empty() { kind = "glb" }
     if !(sculptis.forms.known(kind) || sculptis.text.which(kind, "glb gltf stl obj 3mf") < 5) { return .Err("input_format $kind is not known") }
     let _ = sculptis.host.write("in.$kind", b[..], false)
-    let s: str = "asset = load(\"in.$kind\")"
+    let s = "asset = load(\"in.$kind\")"
     if sculptis.mcp.on(j, "yup", false) { s.push(" | rot(90, 0, 0, origin=(0, 0, 0))") }
     let by = j.num("scale", 1.0)
     let each = j.nums("scale")
@@ -109,7 +109,7 @@ fn process(j: sculptis.forms.J) -> Result<str, str> needs { sculptis.host.Sys } 
 fn make(j: sculptis.forms.J, move code: str, other: str, key: str) needs { sculptis.host.Sys, std.tasks.Tasks } {
     let t0 = sculptis.host.now()
     let fmt = j.text(key)
-    if fmt.is_empty() { fmt = sculptis.text.st(other) }
+    if fmt.is_empty() { fmt = other.clone() }
     if sculptis.text.which(fmt, FORMATS) == std.u64.MAX { no("400 Bad Request", "$key must be one of $FORMATS")
         return }
     let o = sculptis.cli.plain()
@@ -133,13 +133,13 @@ fn make(j: sculptis.forms.J, move code: str, other: str, key: str) needs { sculp
         o.size = (both[0].to_u64(), both[1].to_u64()) }
     let file = "out.${if fmt == "stp" { "step" } else { fmt }}"
     let data = sculptis.text.which(fmt, "json text") > 1
-    if fmt == "png" { o.renders.push(sculptis.text.st(file)) } else if data { o.outs.push(sculptis.text.st(file)) }
+    if fmt == "png" { o.renders.push(file.clone()) } else if data { o.outs.push(file.clone()) }
     let it = sculptis.lang.Interp.new()
     let chosen: Vec<u64> = []
     let written: Vec<str> = []
-    let src: Result<str, str> = .Ok(sculptis.text.st(code))
+    let src: Result<str, str> = .Ok(code.clone())
     if sculptis.cli.eval_with(mut it, mut chosen, mut written, o, src, "", []) is .Err(e) {
-        if !e.is_empty() { no("422 Unprocessable Entity", e) } else { let s = if written.is_empty() { "" } else { sculptis.text.st(written[written.len() - 1]) }
+        if !e.is_empty() { no("422 Unprocessable Entity", e) } else { let s = if written.is_empty() { "" } else { written[written.len() - 1].clone() }
             if s.starts_with("{") { json("422 Unprocessable Entity", s) } else { no("422 Unprocessable Entity", if s.is_empty() { "the script failed" } else { s }) } }
         return }
     if !data { let s: str = ""
@@ -176,15 +176,15 @@ pub fn doctor(as_json: bool) -> Result<(), str> needs { sculptis.host.Sys, std.t
             o.size = (32, 32) }
         let good = true
         let _ = sculptis.mcp.run(if i == 2 { "new a box 1 1 1\nsub a cyl 0.2 2" } else { try_[i].1 }, o, false, mut good)
-        if !good { bad.push(sculptis.text.st(try_[i].0)) } }
+        if !good { bad.push(try_[i].0.clone()) } }
     for f in ["glb", "stl", "obj", "3mf", "ply", "off", "usda", "usdz", "dae", "amf", "x3d", "wrl"] {
         let fine = match sculptis.cli.load_file("t.$f") { .Ok(m) => m.parts.len() > 0 && sculptis.mesh.report(m.parts[0].1).watertight
             .Err(_) => false }
-        if !fine { bad.push(sculptis.text.st(f)) } }
+        if !fine { bad.push(f.clone()) } }
     if !sculptis.host.read("t.png").is_ok() { bad.push("png") }
-    let list: str = ""
+    let list = ""
     for b in bad { if !list.is_empty() { list.push(if as_json { "," } else { ", " }) }
-        list.push(if as_json { sculptis.mcp.q(b) } else { sculptis.text.st(b) }) }
+        list.push(if as_json { sculptis.mcp.q(b) } else { b.clone() }) }
     let ok = bad.is_empty()
     let _ = sculptis.host.out(if as_json { "{\"ok\":${if ok { "true" } else { "false" }},\"version\":\"${sculptis.cli.VERSION}\",\"processors\":$cores,\"blender\":${if blender { "true" } else { "false" }},\"failed\":[$list]}\n" }
         else { "sculptis ${sculptis.cli.VERSION}\n  processors: $cores\n  blender:    ${if blender { "BLENDER_BIN is set" } else { "BLENDER_BIN is not set (only .blend and .fbx output need it)" }}\n${if ok { "OK: shapes, pictures and 13 file formats work" } else { "WRONG: $list" }}\n" })

@@ -4,23 +4,23 @@ namespace sculptis.host
 // What a call reads waits on the C side until taken() copies it out, before the next call.
 
 pub extern service Sys {
-    fn take(mut b: [u8]) = "sc_take";
-    fn read(path: [u8]) -> i64 = "sc_read";
-    fn save(path: [u8], data: [u8], add: i32) -> i64 = "sc_save";
-    fn drop_(path: [u8]) = "sc_drop";
-    fn say(err: i32, data: [u8]) -> i64 = "sc_say";
-    fn more() -> i64 = "sc_more";
-    fn now() -> f64 = "sc_now";
-    fn env(name: [u8]) -> i64 = "sc_env";
-    fn cores() -> i32 = "sc_cores";
-    fn args() -> i64 = "sc_args";
-    fn run(line: [u8]) -> i64 = "sc_run";
-    fn exit(code: i32) = "sc_exit";
-    fn boxed() = "sc_box";
-    fn serve(addr: [u8], workers: i32) -> i64 = "sc_serve";
-    fn worker(door: i64) -> i32 = "sc_worker";
-    fn next() -> i64 = "sc_next";
-    fn reply(head: [u8], body: [u8]) = "sc_reply";
+    fn take(mut b: [u8]) = "sc_take"
+    fn read(path: [u8]) -> i64 = "sc_read"
+    fn save(path: [u8], data: [u8], add: i32) -> i64 = "sc_save"
+    fn drop_(path: [u8]) = "sc_drop"
+    fn say(err: i32, data: [u8]) -> i64 = "sc_say"
+    fn more() -> i64 = "sc_more"
+    fn now() -> f64 = "sc_now"
+    fn env(name: [u8]) -> i64 = "sc_env"
+    fn cores() -> i32 = "sc_cores"
+    fn args() -> i64 = "sc_args"
+    fn run(line: [u8]) -> i64 = "sc_run"
+    fn exit(code: i32) = "sc_exit"
+    fn boxed() = "sc_box"
+    fn serve(addr: [u8], workers: i32) -> i64 = "sc_serve"
+    fn worker(door: i64) -> i32 = "sc_worker"
+    fn next() -> i64 = "sc_next"
+    fn reply(head: [u8], body: [u8]) = "sc_reply"
 }
 
 /// The words for a call's result below 0.
@@ -38,44 +38,44 @@ pub fn problem(e: i64) -> str {
     }
 }
 
-fn taken(n: i64) -> Result<Vec<u8>, str> needs { sculptis.host.Sys } {
+fn taken(n: i64) -> Result<Vec<u8>, str> needs { Sys } {
     if n < 0 { return .Err(problem(n)) }
-    let b: Vec<u8> = Vec.filled(n.to_u64(), 0u8)
+    let b = Vec.filled(n.to_u64(), 0u8)
     Sys.take(mut b[..])
     .Ok(move b)
 }
 
-fn had(n: i64) -> Vec<u8> needs { sculptis.host.Sys } { match move taken(n) { .Ok(b) => b
+fn had(n: i64) -> Vec<u8> needs { Sys } { match move taken(n) { .Ok(b) => b
     .Err(_) => [] } }
 
-pub fn read(path: str) -> Result<Vec<u8>, str> needs { sculptis.host.Sys } { let own = sculptis.text.st(path)
-    let n: i64 = Sys.read(sculptis.rt.bytes_of(own))
+pub fn read(path: str) -> Result<Vec<u8>, str> needs { Sys } { let own = path.clone()
+    let n = Sys.read(sculptis.rt.bytes_of(own))
     taken(n) }
 
 pub fn text_of(b: Vec<u8>) -> Result<str, str> {
     match try std.text.from_utf8_slice(b) {
-        .Ok(s) => Result<str, str>.Ok(s)
-        .Err(_) => Result<str, str>.Err("stream did not contain valid UTF-8")
+        .Ok(s) => .Ok(s)
+        .Err(_) => .Err("stream did not contain valid UTF-8")
     }
 }
 
-pub fn read_text(path: str) -> Result<str, str> needs { sculptis.host.Sys } {
+pub fn read_text(path: str) -> Result<str, str> needs { Sys } {
     match read(path) {
         .Ok(b) => text_of(b)
-        .Err(e) => Result<str, str>.Err(e)
+        .Err(e) => .Err(e)
     }
 }
 
 /// Writes a file, or adds to its end.
-pub fn write(path: str, data: [u8], add: bool) -> Result<(), str> needs { sculptis.host.Sys } {
+pub fn write(path: str, data: [u8], add: bool) -> Result<(), str> needs { Sys } {
     let e = Sys.save(sculptis.rt.bytes_of(path), data, if add { 1i32 } else { 0i32 })
     if e < 0 { .Err(problem(e)) } else { .Ok(()) }
 }
 
-pub fn remove(path: str) needs { sculptis.host.Sys } { Sys.drop_(sculptis.rt.bytes_of(path)) }
+pub fn remove(path: str) needs { Sys } { Sys.drop_(sculptis.rt.bytes_of(path)) }
 
 /// Reads what has come in; false at the end.
-pub fn more(mut held: Vec<u8>) -> bool needs { sculptis.host.Sys } {
+pub fn more(mut held: Vec<u8>) -> bool needs { Sys } {
     match taken(Sys.more()) {
         .Ok(v) => { sculptis.export.add(mut held, v)
             !v.is_empty() }
@@ -83,21 +83,21 @@ pub fn more(mut held: Vec<u8>) -> bool needs { sculptis.host.Sys } {
     }
 }
 
-pub fn stdin() -> Result<str, str> needs { sculptis.host.Sys } {
+pub fn stdin() -> Result<str, str> needs { Sys } {
     let b: Vec<u8> = []
     while more(mut b) {}
     text_of(b)
 }
 
-pub fn out(s: str) -> bool needs { sculptis.host.Sys } { Sys.say(0i32, sculptis.rt.bytes_of(s)) >= 0 }
+pub fn out(s: str) -> bool needs { Sys } { Sys.say(0i32, sculptis.rt.bytes_of(s)) >= 0 }
 
-pub fn err(s: str) -> bool needs { sculptis.host.Sys } { Sys.say(1i32, sculptis.rt.bytes_of(s)) >= 0 }
+pub fn err(s: str) -> bool needs { Sys } { Sys.say(1i32, sculptis.rt.bytes_of(s)) >= 0 }
 
 /// Seconds from some fixed point.
-pub fn now() -> f64 needs { sculptis.host.Sys } { Sys.now() }
+pub fn now() -> f64 needs { Sys } { Sys.now() }
 
 /// The program's name (left empty), then its arguments.
-pub fn args() -> Vec<str> needs { sculptis.host.Sys } {
+pub fn args() -> Vec<str> needs { Sys } {
     let v: Vec<str> = [""]
     let b = had(Sys.args())
     let from_: u64 = 0
@@ -106,35 +106,35 @@ pub fn args() -> Vec<str> needs { sculptis.host.Sys } {
     v
 }
 
-pub fn env(name: str) -> Option<str> needs { sculptis.host.Sys } {
-    let own = sculptis.text.st(name)
+pub fn env(name: str) -> Option<str> needs { Sys } {
+    let own = name.clone()
     match taken(Sys.env(sculptis.rt.bytes_of(own))) { .Ok(b) => .Some(lossy(b[..]))
         .Err(_) => .None }
 }
 
 /// Runs a program and waits for it; true if it ended well.
-pub fn run(args: Vec<str>) -> bool needs { sculptis.host.Sys } {
-    let line: str = ""
+pub fn run(args: Vec<str>) -> bool needs { Sys } {
+    let line = ""
     for i in 0..args.len() { line.push("${if i > 0 { " " } else { "" }}\"${args[i].replace("\"", "\\\"")}\"") }
     Sys.run(sculptis.rt.bytes_of(line)) == 0
 }
 
-pub fn exit(code: i32) needs { sculptis.host.Sys } { Sys.exit(code) }
+pub fn exit(code: i32) needs { Sys } { Sys.exit(code) }
 
 /// How many processors there are.
-pub fn threads() -> u64 needs { sculptis.host.Sys } { sculptis.rt.max(Sys.cores().to_u64(), 1) }
+pub fn threads() -> u64 needs { Sys } { sculptis.rt.max(Sys.cores().to_u64(), 1) }
 
 pub fn lossy(b: [u8]) -> str { std.text.from_utf8_lossy(b) }
 
 /// From here on every file is one in memory.
-pub fn boxed() needs { sculptis.host.Sys } { Sys.boxed() }
+pub fn boxed() needs { Sys } { Sys.boxed() }
 
 /// Runs the HTTP server's worker processes. Comes back only with what went wrong.
-pub fn serve(addr: str, workers: u64) -> str needs { sculptis.host.Sys } { problem(Sys.serve(sculptis.rt.bytes_of(addr), workers.to_i32())) }
+pub fn serve(addr: str, workers: u64) -> str needs { Sys } { problem(Sys.serve(sculptis.rt.bytes_of(addr), workers.to_i32())) }
 
-pub fn worker(door: i64) -> bool needs { sculptis.host.Sys } { Sys.worker(door) != 0 }
+pub fn worker(door: i64) -> bool needs { Sys } { Sys.worker(door) != 0 }
 
 /// The next request, head and body.
-pub fn next() -> Vec<u8> needs { sculptis.host.Sys } { had(Sys.next()) }
+pub fn next() -> Vec<u8> needs { Sys } { had(Sys.next()) }
 
-pub fn reply(head: str, body: [u8]) needs { sculptis.host.Sys } { Sys.reply(sculptis.rt.bytes_of(head), body) }
+pub fn reply(head: str, body: [u8]) needs { Sys } { Sys.reply(sculptis.rt.bytes_of(head), body) }

@@ -11,12 +11,12 @@ fn list(t: [str]) -> str { let o: str = ""
 
 /// Points such as "0,1 2,3" from word i on, each of k numbers.
 fn points(ws: Vec<str>, mut i: u64, k: u64) -> Result<str, str> {
-    let o: str = "["
+    let o = "["
     let n: u64 = 0
-    while i < ws.len() && sculptis.text.has(ws[i], ",") {
-        let w = sculptis.text.st(ws[i])
+    while i < ws.len() && ws[i].contains(",") {
+        let w = ws[i].clone()
         let xs: Vec<str> = []
-        for x in sculptis.rt.str_split(w, 44) { xs.push(sculptis.text.st(x)) }
+        for x in sculptis.rt.str_split(w, 44) { xs.push(x.to_owned()) }
         for x in xs { if !number(x) { return .Err("'$w' is not a point") } }
         if xs.len() != k { return .Err("'$w' needs $k numbers") }
         if n > 0 { o.push(", ") }
@@ -32,16 +32,16 @@ fn points(ws: Vec<str>, mut i: u64, k: u64) -> Result<str, str> {
 fn places(ws: Vec<str>, mut i: u64) -> Result<str, str> {
     let xs: Vec<str> = []
     i += 1
-    while i < ws.len() { let w = sculptis.text.st(ws[i])
+    while i < ws.len() { let w = ws[i].clone()
         let parts: Vec<str> = []
-        for x in sculptis.rt.str_split(w, 44) { if !x.is_empty() { parts.push(sculptis.text.st(x)) } }
+        for x in sculptis.rt.str_split(w, 44) { if !x.is_empty() { parts.push(x.to_owned()) } }
         let good = true
         for x in parts { good = good && number(x) }
         if !good { break }
-        for x in parts { xs.push(sculptis.text.st(x)) }
+        for x in parts { xs.push(x.clone()) }
         i += 1 }
     if xs.is_empty() || xs.len() % 3 != 0 { return .Err("@ needs x y z, or several with commas between") }
-    let o: str = "at=["
+    let o = "at=["
     for k in 0..xs.len() / 3 { o.push("(${list(xs[k * 3..k * 3 + 3])}), ") }
     o.push("]")
     .Ok(o)
@@ -49,14 +49,14 @@ fn places(ws: Vec<str>, mut i: u64) -> Result<str, str> {
 
 /// Reads up to `most` plain numbers.
 fn some(ws: Vec<str>, mut i: u64, most: u64) -> Vec<str> { let o: Vec<str> = []
-    while o.len() < most && i < ws.len() && number(ws[i]) { o.push(sculptis.text.st(ws[i]))
+    while o.len() < most && i < ws.len() && number(ws[i]) { o.push(ws[i].clone())
         i += 1 }
     o }
 
 /// A shape with its options, from word i on.
 fn shape(ws: Vec<str>, mut i: u64) -> Result<str, str> {
     if i >= ws.len() { return .Err("a shape is missing") }
-    let kind = sculptis.text.st(ws[i])
+    let kind = ws[i].clone()
     i += 1
     let (least, most): (u64, u64) = match kind { "box" => (3, 3)
         "cyl" => (2, 3)
@@ -109,9 +109,9 @@ fn named(w: str) -> bool { let b = sculptis.rt.bytes_of(w)
     true }
 
 fn one(ws: Vec<str>) -> Result<str, str> {
-    let word = sculptis.text.st(ws[0])
+    let word = ws[0].clone()
     if ws.len() < 2 { return .Err("'$word' needs a name after it") }
-    let id = sculptis.text.st(ws[1])
+    let id = ws[1].clone()
     if word == "units" { if sculptis.text.which(id, sculptis.lang.UNITS) == std.u64.MAX { return .Err("units are ${sculptis.lang.UNITS}") }
         return .Ok("units(\"$id\")") }
     if !named(id) { return .Err("'$id' is not a name") }
@@ -123,7 +123,7 @@ fn one(ws: Vec<str>) -> Result<str, str> {
         _ => "" }
     if !verb.is_empty() {
         if i < ws.len() && named(ws[i]) && sculptis.text.which(ws[i], "box cyl cone sph ico tor rev arc tube ext2") > 9 {
-            let other = sculptis.text.st(ws[i])
+            let other = ws[i].clone()
             i += 1
             if i == ws.len() { return .Ok("$id = $id | $verb($other)") }
             if ws[i] != "@" { return .Err("'${ws[i]}' after $other: only @ x y z may follow") }
@@ -131,7 +131,7 @@ fn one(ws: Vec<str>) -> Result<str, str> {
             if i < ws.len() { return .Err("'${ws[i]}' was not expected") }
             return .Ok("$id = $id | $verb($other, $at)") }
         return .Ok("$id = $id | $verb(${shape(ws, mut i)?})") }
-    let side = if i < ws.len() { sculptis.text.st(ws[i]) } else { "" }
+    let side = if i < ws.len() { ws[i].clone() } else { "" }
     let picks = match word { "bev" => "vertical top_rim bottom_rim outer_rim sharp all"
         "ext" => "top bottom sides"
         "ins" => "top bottom"
@@ -168,13 +168,13 @@ fn one(ws: Vec<str>) -> Result<str, str> {
 pub fn plain(src: str) -> Result<str, str> {
     let lines: Vec<str> = []
     let marks: Vec<(str, u64)> = []
-    let own = sculptis.text.st(src)
+    let own = src.clone()
     for l in sculptis.rt.str_split(own, 10) {
-        let line = sculptis.text.st(l)
-        if sculptis.text.find(line, "#", 0) is .Some(k) { line = sculptis.text.st(line[0..k]) }
+        let line = l.to_owned()
+        if sculptis.text.find(line, "#", 0) is .Some(k) { line = line[0..k].clone() }
         let flat = line.replace("\t", " ").replace("\r", " ")
         let ws: Vec<str> = []
-        for w in sculptis.rt.str_split(flat, 32) { if !w.is_empty() { ws.push(sculptis.text.st(w)) } }
+        for w in sculptis.rt.str_split(flat, 32) { if !w.is_empty() { ws.push(w.to_owned()) } }
         lines.push("")
         let here = lines.len()
         if ws.is_empty() { continue }
@@ -184,7 +184,7 @@ pub fn plain(src: str) -> Result<str, str> {
                 if k == 0 { return .Err("line $here: nothing to undo") }
                 lines[k - 1] = "" }
             "ckpt" | "rb" => { if ws.len() != 2 { return .Err("line $here: ${ws[0]} needs a name") }
-                if ws[0] == "ckpt" { marks.push((sculptis.text.st(ws[1]), here))
+                if ws[0] == "ckpt" { marks.push((ws[1].clone(), here))
                     continue }
                 let to = std.u64.MAX
                 for i in 0..marks.len() { if marks[i].0 == ws[1] { to = marks[i].1 } }
@@ -192,7 +192,7 @@ pub fn plain(src: str) -> Result<str, str> {
                 for i in to..here { lines[i] = "" } }
             _ => match one(ws) { .Ok(s) => { lines[here - 1] = s }
                 .Err(e) => return .Err("line $here: $e") } } }
-    let o: str = ""
+    let o = ""
     for l in lines { o.push("$l\n") }
     .Ok(o)
 }

@@ -15,4 +15,4 @@ pub fn Note.word(n: Note, t: str) { n.text.with({ mut s => {
     s.push(t)
     s.push(" ") } }) }
 
-pub fn Note.free(move n: Note) { match n { sculptis.note.Note { text } => { let _ = std.sync.Mutex.into_inner<str>(move text) } } }
+pub fn Note.free(move n: Note) { match n { Note { text } => { let _ = std.sync.Mutex.into_inner<str>(move text) } } }

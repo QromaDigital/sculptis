@@ -1,13 +1,209 @@
 namespace sculptis.elementary
 
-// Thin wrappers delegating elementary transcendental functions to Blood's built-in `std.f64`.
+// Bit-exact double-double sin/cos (matching the reference tables with a 33-entry quarter-wave table)
+// and thin `std.f64` wrappers for all other elementary functions.
 
-@inline
-pub fn trig_of_sin(x: f64) -> f64 { std.f64.sin(x) }
-@inline
-pub fn trig_of_cos(x: f64) -> f64 { std.f64.cos(x) }
-@inline
-pub fn trig_sin_cos(x: f64) -> (f64, f64) { std.f64.sin_cos(x) }
+const WHOLE: f64 = 6755399441055744.0
+const TRIG_TINY: f64 = 3.725290298461914e-9
+const TRIG_SMALL: f64 = 0.25
+const TRIG_CLOSE: f64 = 3.0517578125e-5
+
+// Quarter-wave sin(k * pi / 64) for k = 0..=32 as (high, low) double-double pairs.
+const SINES: [[f64; 2]; 33] = [
+    [0.0, 0.0],
+    [0.049067674327418015, -6.79610372051828e-19],
+    [0.0980171403295606, -1.634582362244256e-18],
+    [0.14673047445536175, 3.726947147046568e-18],
+    [0.19509032201612828, -7.991079068461731e-18],
+    [0.2429801799032639, -8.751431529719663e-18],
+    [0.2902846772544624, -1.892797870777425e-17],
+    [0.33688985339222005, -4.200094003347509e-19],
+    [0.3826834323650898, -1.0050772696461588e-17],
+    [0.4275550934302821, 9.411189816295473e-18],
+    [0.47139673682599764, 6.516678136069013e-18],
+    [0.5141027441932218, -4.5712707523615624e-17],
+    [0.5555702330196022, 4.709410940561677e-17],
+    [0.5956993044924334, -1.3438641936579467e-17],
+    [0.6343932841636455, 1.0420901929280035e-17],
+    [0.6715589548470184, -4.048903774929669e-17],
+    [0.7071067811865476, -4.833646656726457e-17],
+    [0.7409511253549591, -1.4708616952297345e-17],
+    [0.773010453362737, -3.256590703364977e-17],
+    [0.8032075314806449, -3.306060980481491e-17],
+    [0.8314696123025452, 1.4073856984728024e-18],
+    [0.8577286100002721, -4.818344793633662e-17],
+    [0.881921264348355, -1.9843248405890562e-17],
+    [0.9039892931234433, -6.609754468748431e-18],
+    [0.9238795325112867, 1.7645047084336677e-17],
+    [0.9415440651830208, -2.789637954769834e-17],
+    [0.9569403357322088, 4.05538698618757e-17],
+    [0.970031253194544, 1.8365300348428844e-17],
+    [0.9807852804032304, 1.8546939997825006e-17],
+    [0.989176509964781, -4.098730993704711e-17],
+    [0.9951847266721969, -4.248691367830441e-17],
+    [0.9987954562051724, -1.2291693337075465e-17],
+    [1.0, 0.0],
+]
+
+const TWO_OVER_PI: [u64; 21] = [
+    0, 11743562013128004905, 18169587780923219392, 15808362127397457985,
+    18325537948574664033, 13196794004601950944, 452944820249399836, 18311050168422213438,
+    16754012890938950788, 16833452818741296705, 4148332274289687028, 11278244420634880059,
+    2303758334597371919, 17235013589178936607, 7869616827067468215, 5712322887342352941,
+    8441921394348257659, 4397547296490951402, 7780917995555872008, 6197850593633725355,
+    17352294737506481693,
+]
+
+@derive(Copy)
+priv struct Dd { high: f64, low: f64 }
+
+@derive(Copy)
+priv struct Split { steps: u64, rest: Dd }
+
+priv fn exact_sum(a: f64, b: f64) -> (f64, f64) {
+    let s = a + b
+    (s, (a - s) + b)
+}
+
+priv fn sine_row(index: u64) -> Dd {
+    let j = index & 127
+    let r = if j <= 32 { j } else if j <= 64 { 64 - j } else if j <= 96 { j - 64 } else { 128 - j }
+    let hi = SINES[r][0]
+    let lo = SINES[r][1]
+    if j > 64 {
+        Dd { high: -hi, low: if lo == 0.0 { 0.0 } else { -lo } }
+    } else {
+        Dd { high: hi, low: lo }
+    }
+}
+
+@overflow(wrap)
+priv fn digits(pos: u64) -> u64 {
+    let idx = pos / 64
+    let off = pos % 64
+    (TWO_OVER_PI[idx] << off) | ((TWO_OVER_PI[idx + 1] >> 1) >> (63 - off))
+}
+
+@overflow(wrap)
+priv fn reduce_large(bits: u64) -> (u64, Dd) {
+    let sig = (bits & 4503599627370495) | (1 << 52)
+    let start = if (bits >> 52) > 1013 { (bits >> 52) - 1013 } else { 0 }
+    let low = sculptis.w2.mul(sig, digits(start + 128))
+    let mid = sculptis.w2.mul(sig, digits(start + 64)).add(low.shr(64))
+    let turns = sculptis.w2.mul(sig, digits(start)).shl(64).add(mid)
+    let nearest = turns.add(sculptis.w2.one(1).shl(125)).shr(126)
+    let frac = turns.shl(2)
+    let first = (frac.hi.to_i64() >> 22).to_f64() * 2.2737367544323206e-13
+    let second = (frac.shr(44).lo % (1 << 42)).to_f64() * 5.169878828456423e-26
+    let third = (frac.shr(2).lo % (1 << 42)).to_f64() * 1.1754943508222875e-38
+    let (h0, l0) = exact_sum(first, second)
+    let (h1, l1) = exact_sum(h0, l0 + third)
+    let qh = 1.5707963267948966
+    let ql = 6.123233995736766e-17
+    let p = h1 * qh
+    let pe = std.f64.fma(h1, qh, -p)
+    let (mh, ml) = exact_sum(p, std.f64.fma(h1, ql, std.f64.fma(l1, qh, pe)))
+    (nearest.lo, Dd { high: mh, low: ml })
+}
+
+@overflow(wrap)
+priv fn nearest_mark(x: f64) -> Split {
+    let shifted = std.f64.fma(x, 20.371832715762604, WHOLE)
+    let back = WHOLE - shifted
+    Split {
+        steps: shifted.to_bits(),
+        rest: Dd { high: std.f64.fma(back, 0.04908738521234052, x), low: back * 1.9135106236677394e-18 },
+    }
+}
+
+@overflow(wrap)
+priv fn trig_split(size: f64) -> Split {
+    if size < 1e8 {
+        let a = nearest_mark(size)
+        if a.rest.high.abs() >= TRIG_CLOSE || (a.steps & 31) != 0 { return a }
+    }
+    let (turns, rest) = if size >= 1e9 && size <= std.f64.MAX {
+        reduce_large(size.to_bits())
+    } else {
+        let shifted = size * 0.6366197723675814 + WHOLE
+        let t = shifted - WHOLE
+        let first = std.f64.fma(t, -1.5707963267948966, size)
+        let ql = -6.123233995736766e-17
+        let sec = t * ql
+        let err = std.f64.fma(t, ql, -sec)
+        let (hi, lo) = exact_sum(first, sec)
+        let sbits = if shifted == shifted { shifted.to_bits() } else { 32760 << 48 }
+        (sbits & 3, Dd { high: hi, low: lo + (err + t * 1.4973849048591698e-33) })
+    }
+    let steps = turns * 32
+    if rest.high.abs() >= TRIG_CLOSE {
+        let more = nearest_mark(rest.high)
+        Split { steps: steps + more.steps, rest: Dd { high: more.rest.high, low: more.rest.low + rest.low } }
+    } else {
+        Split { steps: steps, rest: rest }
+    }
+}
+
+@overflow(wrap)
+priv fn trig_sine(steps: u64, rest: Dd) -> f64 {
+    let s = sine_row(steps)
+    let c = sine_row(steps + 32)
+    let r = rest.high + rest.low
+    let rough = rest.high * rest.high
+    let sq = r * r
+    let even = sq * std.f64.fma(sq, std.f64.fma(rough, -0.001388859117542567, 0.04166666665588282), -0.4999999999999989)
+    let odd = std.f64.fma(sq * r, std.f64.fma(sq, std.f64.fma(rough, -0.0001984094056255432, 0.008333333332149286), -0.16666666666666655), rest.low)
+    let hi = std.f64.fma(c.high, rest.high, s.high)
+    let lost = std.f64.fma(c.high, rest.high, s.high - hi)
+    let lows = std.f64.fma(c.low, rest.high, s.low)
+    hi + (std.f64.fma(c.high, odd, lost) + std.f64.fma(s.high, even, lows))
+}
+
+priv fn small_sin(x: f64) -> f64 {
+    let sq = x * x
+    let q = sq * sq
+    let lo = std.f64.fma(sq, 0.008333333333331772, -0.16666666666666666)
+    let hi = std.f64.fma(q, -2.5019276577712733e-8, std.f64.fma(sq, 2.7557293671674703e-6, -0.00019841269831944177))
+    std.f64.fma(sq * x, std.f64.fma(q, hi, lo), x)
+}
+
+priv fn small_cos(x: f64) -> f64 {
+    let sq = x * x
+    let q = sq * sq
+    let lo = std.f64.fma(sq, 0.041666666666654695, -0.49999999999999994)
+    let hi = std.f64.fma(q, -2.7518477437507335e-7, std.f64.fma(sq, 2.48015603127515e-5, -0.0013888888880327474))
+    std.f64.fma(sq, std.f64.fma(q, hi, lo), 1.0)
+}
+
+@overflow(wrap)
+pub fn trig_of_sin(x: f64) -> f64 {
+    let size = x.abs()
+    if size >= TRIG_SMALL {
+        let a = trig_split(size)
+        trig_sine(a.steps + ((x.to_bits() >> 63) * 64), a.rest)
+    } else if size < TRIG_TINY { x } else { small_sin(x) }
+}
+
+@overflow(wrap)
+pub fn trig_of_cos(x: f64) -> f64 {
+    let size = x.abs()
+    if size >= TRIG_SMALL {
+        let a = trig_split(size)
+        trig_sine(a.steps + 32, a.rest)
+    } else if size < TRIG_TINY { 1.0 } else { small_cos(x) }
+}
+
+@overflow(wrap)
+pub fn trig_sin_cos(x: f64) -> (f64, f64) {
+    let size = x.abs()
+    if size >= TRIG_SMALL {
+        let a = trig_split(size)
+        (trig_sine(a.steps + ((x.to_bits() >> 63) * 64), a.rest), trig_sine(a.steps + 32, a.rest))
+    } else if size < TRIG_TINY {
+        (x, 1.0)
+    } else { (small_sin(x), small_cos(x)) }
+}
+
 @inline
 pub fn trig_of_tan(x: f64) -> f64 { std.f64.tan(x) }
 @inline

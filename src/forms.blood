@@ -22,10 +22,10 @@ pub fn cut(x: f64) -> str { let s = dec(x, 6)
     let n = s.len()
     while s.byte(n - 1) == 48 { n -= 1 }
     if s.byte(n - 1) == 46 { n -= 1 }
-    sculptis.text.st(s[0..n]) }
+    s[0..n].clone() }
 
 pub fn write(fmt: str, parts: Vec<(view str, view sculptis.mesh.Mesh)>, unit: str, at: Option<f64>, notes: Vec<str>, res: u64) -> Result<Vec<u8>, str> {
-    let s: str = ""
+    let s = ""
     if at is .Some(z) { return flat(fmt, parts, z) }
     match fmt {
         "ply" => return .Ok(ply(parts))
@@ -102,7 +102,7 @@ pub fn flat(fmt: str, parts: Vec<(view str, view sculptis.mesh.Mesh)>, z: f64) -
 
 pub fn quoted(s: str) -> str { let o: str = ""
     for i in 0..s.len() { let c = s.byte(i)
-        if c >= 32 && c < 127 && c != 39 && c != 92 { sculptis.text.piece_put_to_char(c.to_u32(), mut o) } else { o.push("_") } }
+        if c >= 32 && c < 127 && c != 39 && c != 92 { o.push_scalar(c.to_u32()) } else { o.push("_") } }
     o }
 
 pub fn callouts(mut s: str, round: Vec<sculptis.extra.Bore>, notes: Vec<str>, deep: u64, u: u64, up: u64, x: f64, y: f64, size: f64) {
@@ -115,7 +115,7 @@ pub fn callouts(mut s: str, round: Vec<sculptis.extra.Bore>, notes: Vec<str>, de
         let n: u64 = 0
         for o in round { if o.axis == deep && (o.r - b.r).abs() < b.r * 1e-4 { n += 1 } }
         // A note is H7, or 20=H7 for the bore of 20 only.
-        let fit: str = ""
+        let fit = ""
         for t in notes { match sculptis.text.find(t, "=", 0) {
             .Some(k) => { if sculptis.num.parse_f64(t[0..k]) is .Some(d) && (d - b.r * 2.0).abs() < 1e-3 * d { fit = " ${t[k + 1..t.len()]}" } }
             .None => { if b.hole && !t.is_empty() { fit = " $t" } } } }
@@ -126,7 +126,7 @@ pub fn callouts(mut s: str, round: Vec<sculptis.extra.Bore>, notes: Vec<str>, de
 
 // ---- JSON
 
-pub enum J { Null, Bool(bool), Num(f64), Str(str), List(Vec<sculptis.forms.J>), Obj(Vec<(str, sculptis.forms.J)>) }
+pub enum J { Null, Bool(bool), Num(f64), Str(str), List(Vec<J>), Obj(Vec<(str, J)>) }
 
 pub fn json(t: str) -> Option<J> { let i: u64 = 0
     let v = item(t, mut i, 0)?
@@ -176,7 +176,7 @@ pub fn hex4(t: str, i: u64) -> Option<u32> { if i + 4 > t.len() { return .None }
 pub fn quote(t: str, mut i: u64) -> Option<str> {
     if i >= t.len() || t.byte(i) != 34 { return .None }
     i += 1
-    let o: str = ""
+    let o = ""
     loop { let from_ = i
         while i < t.len() && t.byte(i) != 34 && t.byte(i) != 92 { i += 1 }
         if i >= t.len() { return .None }
@@ -197,7 +197,7 @@ pub fn quote(t: str, mut i: u64) -> Option<str> {
                 i += 4
                 if x >= 55296 && x < 56320 && i + 6 <= t.len() && t.byte(i) == 92 { if hex4(t, i + 2) is .Some(y) && y >= 56320 && y < 57344 { x = 65536 + (x - 55296) * 1024 + (y - 56320)
                     i += 6 } }
-                sculptis.text.piece_put_to_char(if x >= 55296 && x < 57344 { 65533 } else { x }, mut o) }
+                o.push_scalar(if x >= 55296 && x < 57344 { 65533 } else { x }) }
             _ => return .None } }
 }
 
@@ -211,7 +211,7 @@ pub fn J.at(this: J, i: u64) -> Option<view J> { match this { .List(xs) if i < x
 pub fn J.num(this: J, key: str, other: f64) -> f64 { match this.get(key) { .Some(.Num(x)) => x
     _ => other } }
 
-pub fn J.text(this: J, key: str) -> str { match this.get(key) { .Some(.Str(x)) => sculptis.text.st(x)
+pub fn J.text(this: J, key: str) -> str { match this.get(key) { .Some(.Str(x)) => x.clone()
     _ => "" } }
 
 pub fn J.nums(this: J, key: str) -> Vec<f64> { let o: Vec<f64> = []
@@ -311,33 +311,33 @@ pub fn merged(ps: Vec<Piece>) -> Option<sculptis.mesh.Mesh> {
         let to: Vec<u64> = [sculptis.paint.number(m.mat[0], mut xs, p.m.mat[0])]
         for x in sculptis.paint.looks(p.m) { to.push(sculptis.paint.number(m.mat[0], mut xs, x)) }
         for v in sculptis.paint.start(p.m) { s.push(if s.len() % 6 > 2 { sculptis.paint.value(sculptis.paint.hue(v), to[sculptis.paint.slot(v)], 0) } else { v }) } }
-    sculptis.mesh.Material.set_paint(mut m.mat[0], move s, move xs)
+    m.mat[0].set_paint(move s, move xs)
     .Some(move m)
 }
 
 /// A name that a script or a file can hold, and that no other part has.
 pub fn clean(w: str, mut names: Vec<str>) -> str {
-    let n: str = ""
+    let n = ""
     for k in 0..w.len() { let c = w.byte(k)
         let d = c | 32
         if d >= 97 && d <= 122 || c == 95 || (c >= 48 && c <= 57 && !n.is_empty()) { n.push(w[k..k + 1]) } else { n.push("_") } }
     // A leading _ would hide the part.
     if n.is_empty() || n.starts_with("_") { n = "part$n" }
-    let own = sculptis.text.st(n)
+    let own = n.clone()
     let k: u64 = 2
     while sculptis.paint.at(names, n) < names.len() { n = "${own}_$k"
         k += 1 }
-    names.push(sculptis.text.st(n))
+    names.push(n.clone())
     n
 }
 
 /// load_scene: one load() for each part of a GLB, with its groups. Helpers for collisions and distant views are left out.
 // shortcut: load() reads the file again for each part; keep the pieces if files with hundreds of parts turn up.
 pub fn scene_text(path: str, ps: Vec<Piece>, frames: bool) -> str {
-    let s: str = ""
+    let s = ""
     let names: Vec<str> = []
     for i in 0..ps.len() { let w: view str = ps[i].name
-        if w.starts_with("UCX_") || (sculptis.text.has(w, "_LOD") && !sculptis.text.has(w, "_LOD0")) { continue }
+        if w.starts_with("UCX_") || (w.contains("_LOD") && !w.contains("_LOD0")) { continue }
         let n = clean(w, mut names)
         if !s.is_empty() { s.push("; ") }
         s.push("$n = load(${sculptis.extra.quoted("$path#$i")})")
@@ -453,8 +453,8 @@ pub fn read_dxf(t: str) -> Option<sculptis.mesh.Mesh> {
     let loose: Vec<((f64, f64), (f64, f64))> = []
     let code: u64 = 0
     let key = true
-    let kind: str = ""
-    let v: Vec<f64> = sculptis.math.filled(100, 0.0)
+    let kind = ""
+    let v = sculptis.math.filled(100, 0.0f64)
     let l: Vec<(f64, f64, f64)> = []
     let shut = false
     let m = sculptis.mesh.Mesh.new()
@@ -488,7 +488,7 @@ pub fn read_dxf(t: str) -> Option<sculptis.mesh.Mesh> {
         if w == "POLYLINE" || w == "LWPOLYLINE" || w == "SEQEND" { l.clear()
             shut = false }
         for i in 0..100 { v[i] = 0.0 }
-        kind = sculptis.text.st(w) }
+        kind = w.to_owned() }
     if !m.faces.is_empty() { return .Some(move m) }
     for x in chained(move loose) { r.push(x.clone()) }
     raised(r)
@@ -554,7 +554,7 @@ pub fn read_svg(t: str) -> Option<sculptis.mesh.Mesh> {
 
 pub fn svg_path(d: str, mut r: Vec<Vec<(f64, f64)>>) {
     let l: Vec<(f64, f64)> = []
-    let at: (f64, f64) = (0.0, 0.0)
+    let at = (0.0f64, 0.0f64)
     let start = at
     let prev = at
     let i: u64 = 0
@@ -658,52 +658,32 @@ pub fn svg_arc(mut l: Vec<(f64, f64)>, a: (f64, f64), b: (f64, f64), v: Vec<f64>
 /// A 3MF file with a colour for each face; files writes the others.
 @overflow(wrap)
 pub fn mf3(parts: Vec<(view str, view sculptis.mesh.Mesh)>, unit: str) -> Result<Vec<u8>, str> {
-if parts.is_empty() {
-return Result<Vec<u8>, str>.Err(sculptis.text.Tight.text("3MF: no parts to write"));
-};
-let mm: f64 = sculptis.export.unit_mm(unit);
-let s: str = sculptis.text.Tight.text("<?xml version=\"1.0\" encoding=\"UTF-8\"?><model unit=\"millimeter\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\" xmlns:m=\"http://schemas.microsoft.com/3dmanufacturing/material/2015/02\"><resources><basematerials id=\"1\">");
-for i_1 in 0u64..parts.len() {
-let m: view sculptis.mesh.Mesh = parts[i_1].1;
-let mt: view Vec<sculptis.mesh.Material> = m.mat;
-{
-sculptis.text.Word.piece_put_to("<base name=\"", mut s);
-sculptis.export.Xml.piece_put_to(sculptis.export.Xml { f0: mt[0].name }, mut s);
-sculptis.text.Tight.piece_put_to("\" displaycolor=\"#", mut s);
-};
-let c: sculptis.math.V3 = sculptis.export.mean_color(mt[0]);
-sculptis.export.put_channel(mut s, c.x);
-sculptis.export.put_channel(mut s, c.y);
-sculptis.export.put_channel(mut s, c.z);
-{
-sculptis.text.piece_put_to_view_str("\"/>", mut s);
-};
-};
-{
-sculptis.text.piece_put_to_view_str("</basematerials>", mut s);
-};
-for i_2 in 0u64..parts.len() {
-let i: u64 = i_2;
-let name: view str = parts[i_2].0;
-let m_2: view sculptis.mesh.Mesh = parts[i_2].1;
-let r: sculptis.mesh.Report = sculptis.mesh.report(m_2);
-if (!r.watertight) && (r.tris > 0u64) {
-return Result<Vec<u8>, str>.Err({
-let out: str = "";
-sculptis.text.Word.piece_put_to("3MF: part '", mut out);
-sculptis.text.piece_put_to_view_str(name, mut out);
-sculptis.text.Tight.piece_put_to("' is not watertight (", mut out);
-sculptis.text.piece_put_to_u64(r.boundary_edges, mut out);
-sculptis.text.Word.piece_put_to(" open and ", mut out);
-sculptis.text.piece_put_to_u64(r.nonmanifold_edges, mut out);
-sculptis.text.Tight.piece_put_to(" non-manifold edges)", mut out);
-out
-});
-};
-let t_4 = sculptis.mesh.Mesh.tri_mesh(m_2);
-let vs: Vec<sculptis.math.V3> = t_4.0;
-let ts: Vec<[u32; 3]> = t_4.1;
-let tint: Vec<u64> = if sculptis.paint.on(m_2) { sculptis.paint.owners(m_2) } else { [] };
+if parts.is_empty() { return Result<Vec<u8>, str>.Err("3MF: no parts to write") }
+let mm = sculptis.export.unit_mm(unit)
+let s = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><model unit=\"millimeter\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\" xmlns:m=\"http://schemas.microsoft.com/3dmanufacturing/material/2015/02\"><resources><basematerials id=\"1\">"
+for i_1 in 0..parts.len() {
+let m: view sculptis.mesh.Mesh = parts[i_1].1
+let mt: view Vec<sculptis.mesh.Material> = m.mat
+s.push("<base name=\"")
+sculptis.export.Xml.piece_put_to(sculptis.export.Xml { f0: mt[0].name }, mut s)
+s.push("\" displaycolor=\"#")
+let c = sculptis.export.mean_color(mt[0])
+sculptis.export.put_channel(mut s, c.x)
+sculptis.export.put_channel(mut s, c.y)
+sculptis.export.put_channel(mut s, c.z)
+s.push("\"/>")
+}
+s.push("</basematerials>")
+for i_2 in 0..parts.len() {
+let i = i_2
+let name: view str = parts[i_2].0
+let m_2: view sculptis.mesh.Mesh = parts[i_2].1
+let r = sculptis.mesh.report(m_2)
+if (!r.watertight) && (r.tris > 0) {
+return Result<Vec<u8>, str>.Err("3MF: part '$name' is not watertight (${r.boundary_edges} open and ${r.nonmanifold_edges} non-manifold edges)")
+}
+let (vs, ts) = m_2.tri_mesh()
+let tint: Vec<u64> = if sculptis.paint.on(m_2) { sculptis.paint.owners(m_2) } else { [] }
 if sculptis.paint.on(m_2) { let cs = sculptis.paint.tints(m_2)
 s.push("<m:colorgroup id=\"${parts.len() + 2 + i}\">")
 for k in 0..cs.len() { s.push("<m:color color=\"#")
@@ -711,92 +691,54 @@ sculptis.export.put_channel(mut s, cs[k].x)
 sculptis.export.put_channel(mut s, cs[k].y)
 sculptis.export.put_channel(mut s, cs[k].z)
 s.push("\"/>") }
-s.push("</m:colorgroup>") };
-{
-sculptis.text.Word.piece_put_to("<object id=\"", mut s);
-sculptis.text.piece_put_to_u64((i + 2u64), mut s);
-sculptis.text.Word.piece_put_to("\" name=\"", mut s);
-sculptis.export.Xml.piece_put_to(sculptis.export.Xml { f0: name }, mut s);
-sculptis.text.Tight.piece_put_to("\" pid=\"1\" pindex=\"", mut s);
-sculptis.text.piece_put_to_u64(i, mut s);
-sculptis.text.Tight.piece_put_to("\"><mesh><vertices>", mut s);
-};
+s.push("</m:colorgroup>") }
+s.push("<object id=\"${i + 2}\" name=\"")
+sculptis.export.Xml.piece_put_to(sculptis.export.Xml { f0: name }, mut s)
+s.push("\" pid=\"1\" pindex=\"$i\"><mesh><vertices>")
 let o: sculptis.math.V3 = (match sculptis.rt.slice_first_c(vs[..]) {
-.Some(o_5) => {
-let p: sculptis.math.V3 = o_5;
-p
-}
+.Some(p) => p
 .None => sculptis.math.V3.zero()
-});
-for i_6 in 0u64..vs.len() {
+})
+for i_6 in 0..vs.len() {
+s.push("<vertex")
+put_length(mut s, " x=\"", (vs[i_6].x * mm))
+put_length(mut s, " y=\"", (vs[i_6].y * mm))
+put_length(mut s, " z=\"", (vs[i_6].z * mm))
+s.push("/>")
+vs[i_6] = vs[i_6].sub(o)
+}
+let v = sculptis.mesh.tri_volume(vs, ts)
+if (!v.is_finite()) || (v <= 0.0) {
+return Result<Vec<u8>, str>.Err("3MF: part '$name' is empty, flat or inside out")
+}
+s.push("</vertices><triangles>")
+for i_7 in 0..ts.len() {
+let t: [u32; 3] = ts[i_7]
 {
-sculptis.text.piece_put_to_view_str("<vertex", mut s);
-};
-put_length(mut s, " x=\"", (vs[i_6].x * mm));
-put_length(mut s, " y=\"", (vs[i_6].y * mm));
-put_length(mut s, " z=\"", (vs[i_6].z * mm));
-{
-sculptis.text.piece_put_to_view_str("/>", mut s);
-};
-vs[i_6] = sculptis.math.V3.sub(vs[i_6], o);
-};
-let v: f64 = sculptis.mesh.tri_volume(vs, ts);
-if ((!(v).is_finite()) || (v <= 0.0f64)) {
-return Result<Vec<u8>, str>.Err({
-let out_2: str = "";
-sculptis.text.Word.piece_put_to("3MF: part '", mut out_2);
-sculptis.text.piece_put_to_view_str(name, mut out_2);
-sculptis.text.Tight.piece_put_to("' is empty, flat or inside out", mut out_2);
-out_2
-});
-};
-{
-sculptis.text.Tight.piece_put_to("</vertices><triangles>", mut s);
-};
-for i_7 in 0u64..ts.len() {
-let t: [u32; 3] = ts[i_7];
-{
-sculptis.text.piece_put_to_view_str("<triangle v1=\"", mut s);
-sculptis.text.piece_put_to_u32(t[0u64], mut s);
-sculptis.text.piece_put_to_view_str("\" v2=\"", mut s);
-sculptis.text.piece_put_to_u32(t[1u64], mut s);
-sculptis.text.piece_put_to_view_str("\" v3=\"", mut s);
-sculptis.text.piece_put_to_u32(t[2u64], mut s);
-if !tint.is_empty() { s.push("\" pid=\"${parts.len() + 2 + i}\" p1=\"${tint[i_7]}") };
-sculptis.text.piece_put_to_view_str("\"/>", mut s);
-};
-};
-{
-sculptis.text.Tight.piece_put_to("</triangles></mesh></object>", mut s);
-};
-};
-{
-sculptis.text.Tight.piece_put_to("</resources><build>", mut s);
-};
-for i_8 in 0u64..parts.len() {
-let i_2: u64 = i_8;
-{
-sculptis.text.piece_put_to_view_str("<item objectid=\"", mut s);
-sculptis.text.piece_put_to_u64((i_2 + 2u64), mut s);
-sculptis.text.piece_put_to_view_str("\"/>", mut s);
-};
-};
-{
-sculptis.text.piece_put_to_view_str("</build></model>", mut s);
-};
-if (s.len() > (1u64 << 30u64)) {
-return Result<Vec<u8>, str>.Err(sculptis.text.Tight.text("3MF: the model is too large"));
-};
-let files: str = "[Content_Types].xml\u{1}<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"model\" ContentType=\"application/vnd.ms-package.3dmanufacturing-3dmodel+xml\"/></Types>\u{1}_rels/.rels\u{1}<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"m\" Target=\"/3D/3dmodel.model\" Type=\"http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel\"/></Relationships>\u{1}3D/3dmodel.model\u{1}";
-files.push(s);
+s.push("<triangle v1=\"${t[0].to_u64()}\" v2=\"${t[1].to_u64()}\" v3=\"${t[2].to_u64()}")
+if !tint.is_empty() { s.push("\" pid=\"${parts.len() + 2 + i}\" p1=\"${tint[i_7]}") }
+s.push("\"/>")
+}
+}
+s.push("</triangles></mesh></object>")
+}
+s.push("</resources><build>")
+for i_8 in 0..parts.len() {
+let i_2 = i_8
+s.push("<item objectid=\"${i_2 + 2}\"/>")
+}
+s.push("</build></model>")
+if s.len() > (1u64 << 30u64) { return Result<Vec<u8>, str>.Err("3MF: the model is too large") }
+let files = "[Content_Types].xml\u{1}<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"model\" ContentType=\"application/vnd.ms-package.3dmanufacturing-3dmodel+xml\"/></Types>\u{1}_rels/.rels\u{1}<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"m\" Target=\"/3D/3dmodel.model\" Type=\"http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel\"/></Relationships>\u{1}3D/3dmodel.model\u{1}"
+files.push(s)
 Result<Vec<u8>, str>.Ok(sculptis.export.zip(files, true))
 }
 
 @overflow(wrap)
 pub fn put_length(mut s: str, key: str, x: f64) {
 {
-sculptis.text.piece_put_to_view_str(key, mut s);
-sculptis.text.piece_put_to_f64(((sculptis.rt.round((x * 1e6f64)) / 1e6f64) + 0.0f64), mut s);
-sculptis.text.piece_put_to_char(34u32, mut s);
-};
+s.push(key)
+sculptis.num.put_f64(((sculptis.rt.round((x * 1e6)) / 1e6) + 0.0), mut s)
+s.push("\"")
+}
 }

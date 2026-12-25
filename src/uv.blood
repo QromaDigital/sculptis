@@ -2,41 +2,35 @@ namespace sculptis.uv
 
 @overflow(wrap)
 pub fn get(x: [sculptis.math.V3], i: u64) -> sculptis.math.V3 {
-(match sculptis.rt.slice_get_c(x, i) {
-.Some(o_2) => o_2
-.None => sculptis.math.V3.zero()
-})
+(sculptis.rt.slice_get_c(x, i) ?? sculptis.math.V3.zero())
 }
 
 @overflow(wrap)
 pub fn three(x: [sculptis.math.V3], i: u64) -> [sculptis.math.V3; 3] {
-[sculptis.uv.get(x, i), sculptis.uv.get(x, (i + 1u64)), sculptis.uv.get(x, (i + 2u64))]
+[get(x, i), get(x, (i + 1)), get(x, (i + 2))]
 }
 
-@overflow(wrap)
 pub fn corners(vs: [sculptis.math.V3], c: [u32; 3]) -> [sculptis.math.V3; 3] {
-[sculptis.uv.get(vs, (c[0u64]).to_u64()), sculptis.uv.get(vs, (c[1u64]).to_u64()), sculptis.uv.get(vs, (c[2u64]).to_u64())]
+[get(vs, (c[0]).to_u64()), get(vs, (c[1]).to_u64()), get(vs, (c[2]).to_u64())]
 }
 
-@overflow(wrap)
 pub fn three_more(mut out: Vec<sculptis.math.V3>, p: [sculptis.math.V3; 3]) {
-out.push(p[0u64]);
-out.push(p[1u64]);
-out.push(p[2u64]);
+out.push(p[0])
+out.push(p[1])
+out.push(p[2])
 }
 
-@overflow(wrap)
 pub fn mix(x: [sculptis.math.V3; 3], w: sculptis.math.V3) -> sculptis.math.V3 {
-sculptis.math.V3.add(sculptis.math.V3.add(sculptis.math.V3.mul(x[0u64], w.x), sculptis.math.V3.mul(x[1u64], w.y)), sculptis.math.V3.mul(x[2u64], w.z))
+x[0].mul(w.x).add(x[1].mul(w.y)).add(x[2].mul(w.z))
 }
 
 @overflow(wrap)
 pub fn same(s: [sculptis.math.V3], j: u64, out: [sculptis.math.V3], at: u64) -> bool {
 {
-let r_1: bool = true;
+let r_1 = true
 for i_2 in at..out.len() {
 if !({
-let i: u64 = i_2;
+let i = i_2
 (sculptis.rt.slice_get_c(s, (j + (i - at))) == sculptis.rt.slice_get_c(out, i))
 }) { r_1 = false
 break }
@@ -53,38 +47,24 @@ pub struct Near {
 
 @overflow(wrap)
 pub fn face(f: Vec<u32>, g: Vec<u32>, vs: Vec<sculptis.math.V3>, vt: Vec<sculptis.math.V3>, mut out: Vec<sculptis.math.V3>) {
-let ok: bool = ((f.len() == g.len()) && {
-let r_1: bool = true;
-for i_2 in 0u64..g.len() {
-if !({
-let i: u32 = g[i_2];
-((i).to_u64() < vt.len())
-}) { r_1 = false
-break }
-}
-r_1
-});
-for i_3 in 0u64..(sculptis.rt.num_saturating_sub_u64(f.len(), 2u64) * 6u64) {
-let i_2: u64 = i_3;
-let c: u64 = if ((i_2 % 3u64) == 0u64) {
-0u64
-} else {
-((i_2 / 6u64) + (i_2 % 3u64))
-};
-out.push(if ((i_2 % 6u64) < 3u64) {
-sculptis.uv.get(vs[..], (f[c]).to_u64())
+let ok: bool = ((f.len() == g.len()) && (for i_2 in 0..g.len() { if !((g[i_2].to_u64() < vt.len())) { break false } } else { true }))
+for i_3 in 0..(sculptis.rt.num_saturating_sub_u64(f.len(), 2u64) * 6) {
+let i_2 = i_3
+let c: u64 = if ((i_2 % 3) == 0) { 0u64 } else { ((i_2 / 6) + (i_2 % 3)) }
+out.push(if ((i_2 % 6) < 3) {
+get(vs[..], (f[c]).to_u64())
 } else if ok {
-sculptis.uv.get(vt[..], (g[c]).to_u64())
+get(vt[..], (g[c]).to_u64())
 } else {
 sculptis.math.V3.zero()
-});
+})
 }
 }
 
 @overflow(wrap)
 pub fn byte(b: [u8], i: u64) -> u64 {
 match sculptis.rt.slice_get_c(b, i) {
-.Some(c) => (c).to_u64()
+.Some(c) => c.to_u64()
 .None => 0u64
 }
 }
@@ -92,12 +72,12 @@ match sculptis.rt.slice_get_c(b, i) {
 @overflow(wrap)
 pub fn be(b: [u8], i: u64) -> u64 {
 {
-let r_1: u64 = 0u64;
-for i_2 in 0u64..4u64 {
+let r_1 = 0u64
+for i_2 in 0..4u64 {
 r_1 = {
-let n: u64 = r_1;
-let k: u64 = i_2;
-((n * 256u64) + sculptis.uv.byte(b, (i + k)))
+let n = r_1
+let k = i_2
+((n * 256) + byte(b, (i + k)))
 }
 }
 r_1
@@ -106,11 +86,11 @@ r_1
 
 @inline
 fn rev_bits(code: u32, len: u32) -> u64 {
-    let r: u32 = 0u32
+    let r = 0u32
     let c = code
     for _ in 0u32..len {
-        r = (r << 1u32) | (c & 1u32)
-        c = c >> 1u32
+        r = (r << 1) | (c & 1)
+        c = c >> 1
     }
     r.to_u64()
 }
@@ -119,15 +99,15 @@ fn rev_bits(code: u32, len: u32) -> u64 {
 /// packing `(sym << 8) | len` (0 for codes > 9 bits).
 @overflow(wrap)
 fn build_huff(lens: [u8], mut lut: [u32; 512], mut counts: [u32; 16], mut syms: Vec<u32>) {
-    for i in 0u64..512u64 { lut[i] = 0u32 }
-    for i in 0u64..16u64 { counts[i] = 0u32 }
+    for i in 0..512u64 { lut[i] = 0u32 }
+    for i in 0..16u64 { counts[i] = 0u32 }
     for i in 0..lens.len() {
         let l = lens[i]
-        if l > 0u8 && l < 16u8 { counts[l.to_u64()] += 1u32 }
+        if l > 0 && l < 16 { counts[l.to_u64()] += 1 }
     }
     let offs: [u32; 16] = [0u32; 16]
-    let total: u32 = 0u32
-    for l in 1u64..16u64 {
+    let total = 0u32
+    for l in 1..16u64 {
         offs[l] = total
         total += counts[l]
     }
@@ -135,30 +115,30 @@ fn build_huff(lens: [u8], mut lut: [u32; 512], mut counts: [u32; 16], mut syms: 
     for _ in 0u32..total { syms.push(0u32) }
     for i in 0..lens.len() {
         let l = lens[i]
-        if l > 0u8 && l < 16u8 {
+        if l > 0 && l < 16 {
             let idx = offs[l.to_u64()]
-            offs[l.to_u64()] = idx + 1u32
+            offs[l.to_u64()] = idx + 1
             syms[idx.to_u64()] = i.to_u32()
         }
     }
     // Populate 9-bit lookup table for all symbols with code length 1..=9.
-    let code: u32 = 0u32
-    let sym_i: u64 = 0u64
+    let code = 0u32
+    let sym_i = 0u64
     for l in 1u32..10u32 {
         let cnt = counts[l.to_u64()]
         let step = 1u64 << l.to_u64()
         for _ in 0u32..cnt {
             let s = syms[sym_i]
-            sym_i += 1u64
-            let entry = (s << 8u32) | l
+            sym_i += 1
+            let entry = (s << 8) | l
             let idx = rev_bits(code, l)
-            while idx < 512u64 {
+            while idx < 512 {
                 lut[idx] = entry
                 idx += step
             }
-            code += 1u32
+            code += 1
         }
-        code = code << 1u32
+        code = code << 1
     }
 }
 
@@ -168,9 +148,9 @@ pub fn inflate(b: [u8], size: u64) -> Vec<u8> {
     let out = Vec.with_capacity<u8>(sculptis.rt.min(size, 64u64 * 1024u64 * 1024u64))
     let lens = Vec.with_capacity<u8>(320u64)
     let blen = b.len()
-    let pos: u64 = 2u64
-    let buf: u64 = 0u64
-    let nbits: u32 = 0u32
+    let pos = 2u64
+    let buf = 0u64
+    let nbits = 0u32
 
     let ll_lut: [u32; 512] = [0u32; 512]
     let ll_cnt: [u32; 16] = [0u32; 16]
@@ -182,146 +162,142 @@ pub fn inflate(b: [u8], size: u64) -> Vec<u8> {
     let cl_cnt: [u32; 16] = [0u32; 16]
     let cl_sym = Vec.with_capacity<u32>(20u64)
 
-    while out.len() < size && (pos < blen || nbits > 0u32) {
-        while nbits <= 56u32 && pos < blen {
+    while out.len() < size && (pos < blen || nbits > 0) {
+        while nbits <= 56 && pos < blen {
             buf |= (b[pos]).to_u64() << nbits.to_u64()
-            pos += 1u64
-            nbits += 8u32
+            pos += 1
+            nbits += 8
         }
-        let hdr = buf & 7u64
-        buf = buf >> 3u64
-        nbits = if nbits >= 3u32 { nbits - 3u32 } else { 0u32 }
-        let kind = hdr >> 1u64
+        let hdr = buf & 7
+        buf = buf >> 3
+        nbits = if nbits >= 3 { nbits - 3 } else { 0u32 }
+        let kind = hdr >> 1
 
-        if kind == 0u64 {
+        if kind == 0 {
             // Stored block: byte-align bit buffer and copy directly.
-            let drop_b = nbits & 7u32
+            let drop_b = nbits & 7
             buf = buf >> drop_b.to_u64()
             nbits -= drop_b
-            while nbits < 32u32 && pos < blen {
+            while nbits < 32 && pos < blen {
                 buf |= (b[pos]).to_u64() << nbits.to_u64()
-                pos += 1u64
-                nbits += 8u32
+                pos += 1
+                nbits += 8
             }
-            let len = buf & 65535u64
-            buf = buf >> 32u64
-            nbits = if nbits >= 32u32 { nbits - 32u32 } else { 0u32 }
+            let len = buf & 65535
+            buf = buf >> 32
+            nbits = if nbits >= 32 { nbits - 32 } else { 0u32 }
             // Rewind any remaining full bytes in `buf` back into `pos`.
-            let rem_bytes = (nbits / 8u32).to_u64()
+            let rem_bytes = (nbits / 8).to_u64()
             pos -= rem_bytes
             buf = 0u64
             nbits = 0u32
             let avail = if pos < blen { sculptis.rt.min(len, blen - pos) } else { 0u64 }
-            for k in 0u64..avail { out.push(b[pos + k]) }
+            for k in 0..avail { out.push(b[pos + k]) }
             pos += avail
             for _ in avail..len { out.push(0u8) }
             continue
         }
 
-        let nl: u64 = 288u64
-        let all_: u64 = 320u64
+        let nl = 288u64
+        let all_ = 320u64
         lens.clear()
-        if kind == 1u64 {
-            for k in 0u64..all_ {
-                lens.push(if k < 144u64 { 8u8 } else if k < 256u64 { 9u8 } else if k < 280u64 { 7u8 } else if k < 288u64 { 8u8 } else { 5u8 })
+        if kind == 1 {
+            for k in 0..all_ {
+                lens.push(if k < 144 { 8u8 } else if k < 256 { 9u8 } else if k < 280 { 7u8 } else if k < 288 { 8u8 } else { 5u8 })
             }
         } else {
-            while nbits < 14u32 && pos < blen {
+            while nbits < 14 && pos < blen {
                 buf |= (b[pos]).to_u64() << nbits.to_u64()
-                pos += 1u64
-                nbits += 8u32
+                pos += 1
+                nbits += 8
             }
-            nl = (buf & 31u64) + 257u64
-            buf = buf >> 5u64
-            all_ = (buf & 31u64) + 1u64 + nl
-            buf = buf >> 5u64
-            let ncl = (buf & 15u64) + 4u64
-            buf = buf >> 4u64
-            nbits = if nbits >= 14u32 { nbits - 14u32 } else { 0u32 }
+            nl = (buf & 31) + 257
+            buf = buf >> 5
+            all_ = (buf & 31) + 1 + nl
+            buf = buf >> 5
+            let ncl = (buf & 15) + 4
+            buf = buf >> 4
+            nbits = if nbits >= 14 { nbits - 14 } else { 0u32 }
 
             let cl_order: [u8; 19] = [16u8, 17u8, 18u8, 0u8, 8u8, 7u8, 9u8, 6u8, 10u8, 5u8, 11u8, 4u8, 12u8, 3u8, 13u8, 2u8, 14u8, 1u8, 15u8]
             let cl_lens: [u8; 19] = [0u8; 19]
-            for ci in 0u64..ncl {
-                if nbits < 3u32 && pos < blen {
+            for ci in 0..ncl {
+                if nbits < 3 && pos < blen {
                     buf |= (b[pos]).to_u64() << nbits.to_u64()
-                    pos += 1u64
-                    nbits += 8u32
+                    pos += 1
+                    nbits += 8
                 }
-                cl_lens[cl_order[ci].to_u64()] = (buf & 7u64).to_u8()
-                buf = buf >> 3u64
-                nbits = if nbits >= 3u32 { nbits - 3u32 } else { 0u32 }
+                cl_lens[cl_order[ci].to_u64()] = (buf & 7).to_u8()
+                buf = buf >> 3
+                nbits = if nbits >= 3 { nbits - 3 } else { 0u32 }
             }
             build_huff(cl_lens[..], mut cl_lut, mut cl_cnt, mut cl_sym)
 
             while lens.len() < all_ {
-                while nbits <= 56u32 && pos < blen {
+                while nbits <= 56 && pos < blen {
                     buf |= (b[pos]).to_u64() << nbits.to_u64()
-                    pos += 1u64
-                    nbits += 8u32
+                    pos += 1
+                    nbits += 8
                 }
-                let ent = cl_lut[buf & 511u64]
-                let s: u64 = if ent != 0u32 {
-                    let ln = ent & 255u32
+                let ent = cl_lut[buf & 511]
+                let s: u64 = if ent != 0 {
+                    let ln = ent & 255
                     buf = buf >> ln.to_u64()
                     nbits = if nbits >= ln { nbits - ln } else { 0u32 }
-                    (ent >> 8u32).to_u64()
-                } else {
-                    999u64
-                }
-                let rep: u64 = if s < 16u64 {
+                    (ent >> 8).to_u64()
+                } else { 999u64 }
+                let rep: u64 = if s < 16 {
                     1u64
-                } else if s == 16u64 {
-                    let r = (buf & 3u64) + 3u64
-                    buf = buf >> 2u64
-                    nbits = if nbits >= 2u32 { nbits - 2u32 } else { 0u32 }
+                } else if s == 16 {
+                    let r = (buf & 3) + 3
+                    buf = buf >> 2
+                    nbits = if nbits >= 2 { nbits - 2 } else { 0u32 }
                     r
-                } else if s == 17u64 {
-                    let r = (buf & 7u64) + 3u64
-                    buf = buf >> 3u64
-                    nbits = if nbits >= 3u32 { nbits - 3u32 } else { 0u32 }
+                } else if s == 17 {
+                    let r = (buf & 7) + 3
+                    buf = buf >> 3
+                    nbits = if nbits >= 3 { nbits - 3 } else { 0u32 }
                     r
                 } else {
-                    let r = (buf & 127u64) + 11u64
-                    buf = buf >> 7u64
-                    nbits = if nbits >= 7u32 { nbits - 7u32 } else { 0u32 }
+                    let r = (buf & 127) + 11
+                    buf = buf >> 7
+                    nbits = if nbits >= 7 { nbits - 7 } else { 0u32 }
                     r
                 }
-                let v: u8 = if s < 16u64 {
-                    (s & 15u64).to_u8()
-                } else if s == 16u64 && !lens.is_empty() {
-                    lens[lens.len() - 1u64]
-                } else {
-                    0u8
-                }
-                for _ in 0u64..rep { lens.push(v) }
+                let v: u8 = if s < 16 {
+                    (s & 15).to_u8()
+                } else if s == 16 && !lens.is_empty() {
+                    lens[lens.len() - 1]
+                } else { 0u8 }
+                for _ in 0..rep { lens.push(v) }
             }
         }
 
-        build_huff(lens[0u64..nl], mut ll_lut, mut ll_cnt, mut ll_sym)
+        build_huff(lens[0..nl], mut ll_lut, mut ll_cnt, mut ll_sym)
         build_huff(lens[nl..all_], mut d_lut, mut d_cnt, mut d_sym)
 
         while out.len() < size {
-            while nbits <= 56u32 && pos < blen {
+            while nbits <= 56 && pos < blen {
                 buf |= (b[pos]).to_u64() << nbits.to_u64()
-                pos += 1u64
-                nbits += 8u32
+                pos += 1
+                nbits += 8
             }
-            let ent = ll_lut[buf & 511u64]
-            let s2: u64 = if ent != 0u32 {
-                let ln = ent & 255u32
+            let ent = ll_lut[buf & 511]
+            let s2: u64 = if ent != 0 {
+                let ln = ent & 255
                 buf = buf >> ln.to_u64()
                 nbits = if nbits >= ln { nbits - ln } else { 0u32 }
-                (ent >> 8u32).to_u64()
+                (ent >> 8).to_u64()
             } else {
                 // Slow canonical fallback for 10..15-bit symbols.
-                let code: u64 = 0u64
-                let first: u64 = 0u64
-                let idx_s: u64 = 0u64
-                let found: u64 = 999u64
-                for l in 1u64..16u64 {
-                    code = (code << 1u64) | (buf & 1u64)
-                    buf = buf >> 1u64
-                    nbits = if nbits >= 1u32 { nbits - 1u32 } else { 0u32 }
+                let code = 0u64
+                let first = 0u64
+                let idx_s = 0u64
+                let found = 999u64
+                for l in 1..16u64 {
+                    code = (code << 1) | (buf & 1)
+                    buf = buf >> 1
+                    nbits = if nbits >= 1 { nbits - 1 } else { 0u32 }
                     let cnt = ll_cnt[l].to_u64()
                     if code < first + cnt {
                         let k_s = idx_s + code - first
@@ -329,44 +305,44 @@ pub fn inflate(b: [u8], size: u64) -> Vec<u8> {
                         break
                     }
                     idx_s += cnt
-                    first = (first + cnt) << 1u64
+                    first = (first + cnt) << 1
                 }
                 found
             }
 
-            if s2 < 256u64 {
+            if s2 < 256 {
                 out.push(s2.to_u8())
-            } else if s2 == 256u64 || s2 > 285u64 {
+            } else if s2 == 256 || s2 > 285 {
                 break
             } else {
-                let li = s2 - 257u64
+                let li = s2 - 257
                 let lex = sculptis.export.extra(li, 4u64)
-                let match_len = sculptis.export.LBASE[li].to_u64() + (buf & ((1u64 << lex) - 1u64))
+                let match_len = sculptis.export.LBASE[li].to_u64() + (buf & ((1u64 << lex) - 1))
                 buf = buf >> lex
                 nbits = if nbits >= lex.to_u32() { nbits - lex.to_u32() } else { 0u32 }
 
-                if nbits < 30u32 {
-                    while nbits <= 56u32 && pos < blen {
+                if nbits < 30 {
+                    while nbits <= 56 && pos < blen {
                         buf |= (b[pos]).to_u64() << nbits.to_u64()
-                        pos += 1u64
-                        nbits += 8u32
+                        pos += 1
+                        nbits += 8
                     }
                 }
-                let dent = d_lut[buf & 511u64]
-                let s3: u64 = if dent != 0u32 {
-                    let ln = dent & 255u32
+                let dent = d_lut[buf & 511]
+                let s3: u64 = if dent != 0 {
+                    let ln = dent & 255
                     buf = buf >> ln.to_u64()
                     nbits = if nbits >= ln { nbits - ln } else { 0u32 }
-                    (dent >> 8u32).to_u64()
+                    (dent >> 8).to_u64()
                 } else {
-                    let code: u64 = 0u64
-                    let first: u64 = 0u64
-                    let idx_s: u64 = 0u64
-                    let found: u64 = 999u64
-                    for l in 1u64..16u64 {
-                        code = (code << 1u64) | (buf & 1u64)
-                        buf = buf >> 1u64
-                        nbits = if nbits >= 1u32 { nbits - 1u32 } else { 0u32 }
+                    let code = 0u64
+                    let first = 0u64
+                    let idx_s = 0u64
+                    let found = 999u64
+                    for l in 1..16u64 {
+                        code = (code << 1) | (buf & 1)
+                        buf = buf >> 1
+                        nbits = if nbits >= 1 { nbits - 1 } else { 0u32 }
                         let cnt = d_cnt[l].to_u64()
                         if code < first + cnt {
                             let k_s = idx_s + code - first
@@ -374,24 +350,22 @@ pub fn inflate(b: [u8], size: u64) -> Vec<u8> {
                             break
                         }
                         idx_s += cnt
-                        first = (first + cnt) << 1u64
+                        first = (first + cnt) << 1
                     }
                     found
                 }
                 let dex = sculptis.export.extra(s3, 2u64)
-                let dbase = if s3 < 30u64 { sculptis.export.DBASE[s3].to_u64() } else { 999u64 }
-                let back = dbase + (buf & ((1u64 << dex) - 1u64))
+                let dbase = if s3 < 30 { sculptis.export.DBASE[s3].to_u64() } else { 999u64 }
+                let back = dbase + (buf & ((1u64 << dex) - 1))
                 buf = buf >> dex
                 nbits = if nbits >= dex.to_u32() { nbits - dex.to_u32() } else { 0u32 }
 
                 let cur_len = out.len()
-                if back > 0u64 && back <= cur_len {
+                if back > 0 && back <= cur_len {
                     let src = cur_len - back
-                    for m_i in 0u64..match_len {
-                        out.push(out[src + m_i])
-                    }
+                    for m_i in 0..match_len { out.push(out[src + m_i]) }
                 } else {
-                    for _ in 0u64..match_len { out.push(0u8) }
+                    for _ in 0..match_len { out.push(0u8) }
                 }
             }
         }
@@ -401,243 +375,211 @@ pub fn inflate(b: [u8], size: u64) -> Vec<u8> {
 
 @overflow(wrap)
 pub fn decode_png(b: [u8], srgb: bool) -> Option<(u64, u64, Vec<sculptis.math.V3>)> {
-let w: u64 = sculptis.uv.be(b, 16u64);
-let h: u64 = sculptis.uv.be(b, 20u64);
-let kind: u64 = sculptis.uv.byte(b, 25u64);
-let size: u64 = (sculptis.uv.byte(b, 24u64) / 8u64);
-let ch: u64 = sculptis.uv.byte([1u8, 0u8, 3u8, 1u8, 2u8, 0u8, 4u8], kind);
-let bpp: u64 = (ch * size);
-let row: u64 = ((w * bpp) + 1u64);
-let z: Vec<u8> = Vec.new<u8>();
-let pal: u64 = 0u64;
-let i: u64 = 8u64;
-while (i < b.len()) {
-let n: u64 = sculptis.uv.be(b, i);
-let tag: u64 = sculptis.uv.be(b, (i + 4u64));
-i = (i + 8u64);
-if (tag == 1229209940u64) {
-for i_1 in 0u64..sculptis.rt.min(n, b.len()) {
-let k: u64 = i_1;
-z.push(((sculptis.uv.byte(b, (i + k)) & 255u64)).to_u8());
+let w = be(b, 16u64)
+let h = be(b, 20u64)
+let kind = byte(b, 25u64)
+let size = byte(b, 24u64) / 8
+let ch = byte([1u8, 0u8, 3u8, 1u8, 2u8, 0u8, 4u8], kind)
+let bpp = ch * size
+let row = (w * bpp) + 1
+let z: Vec<u8> = []
+let pal = 0u64
+let i = 8u64
+while i < b.len() {
+let n = be(b, i)
+let tag = be(b, (i + 4))
+i += 8
+if tag == 1229209940 {
+for i_1 in 0..sculptis.rt.min(n, b.len()) {
+let k = i_1
+z.push(((byte(b, (i + k)) & 255)).to_u8())
 }
-} else if (tag == 1347179589u64) {
-pal = i;
-};
-i = ((i + n) + 4u64);
-};
-let d: Vec<u8> = sculptis.uv.inflate(z[..], sculptis.rt.num_saturating_mul_u64(row, h));
-let px: Vec<sculptis.math.V3> = Vec.new<sculptis.math.V3>();
-if (bpp > 0u64) && (sculptis.uv.byte(b, 24u64) == (size * 8u64)) && (size < 3u64) && (sculptis.uv.byte(b, 28u64) == 0u64) && (w > 0u64) && (h > 0u64) && (d.len() == sculptis.rt.num_saturating_mul_u64(row, h)) && ((sculptis.export.adler(d[..])).to_u64() == sculptis.uv.be(z[..], sculptis.rt.num_saturating_sub_u64(z.len(), 4u64))) {
-sculptis.uv.unfilter(mut d, row, bpp);
-let k_2: u64 = if (ch < 3u64) {
-0u64
-} else {
-size
-};
-for i_2 in 0u64..(w * h) {
-let i_2: u64 = i_2;
-let at: u64 = (((row * (i_2 / w)) + 1u64) + ((i_2 % w) * bpp));
-let c: sculptis.math.V3 = if (kind == 3u64) {
-sculptis.uv.rgb(b, (pal + (sculptis.uv.byte(d[..], at) * 3u64)), 1u64)
-} else {
-sculptis.uv.rgb(d[..], at, k_2)
-};
+} else if tag == 1347179589 { pal = i }
+i = ((i + n) + 4)
+}
+let d = inflate(z[..], sculptis.rt.num_saturating_mul_u64(row, h))
+let px: Vec<sculptis.math.V3> = []
+if (bpp > 0) && (byte(b, 24u64) == (size * 8)) && (size < 3) && (byte(b, 28u64) == 0) && (w > 0) && (h > 0) && (d.len() == sculptis.rt.num_saturating_mul_u64(row, h)) && ((sculptis.export.adler(d[..])).to_u64() == be(z[..], sculptis.rt.num_saturating_sub_u64(z.len(), 4u64))) {
+unfilter(mut d, row, bpp)
+let k_2: u64 = if (ch < 3) { 0u64 } else { size }
+for i_2 in 0..(w * h) {
+let i_2 = i_2
+let at = ((row * (i_2 / w)) + 1) + ((i_2 % w) * bpp)
+let c: sculptis.math.V3 = if (kind == 3) {
+rgb(b, (pal + (byte(d[..], at) * 3)), 1u64)
+} else { rgb(d[..], at, k_2) }
 px.push(if srgb {
 sculptis.lang.lin(c)
 } else {
 c
-});
+})
 }
-};
+}
 if px.is_empty() {
 Option<(u64, u64, Vec<sculptis.math.V3>)>.None
-} else {
-Option<(u64, u64, Vec<sculptis.math.V3>)>.Some((w, h, px))
-}
+} else { Option<(u64, u64, Vec<sculptis.math.V3>)>.Some((w, h, px)) }
 }
 
 @overflow(wrap)
 pub fn rgb(x: [u8], at: u64, k: u64) -> sculptis.math.V3 {
 sculptis.math.v3({
-let i: u64 = 0u64;
-((sculptis.uv.byte(x, (at + (k * i)))).to_f64() / 255.0f64)
+let i = 0u64
+((byte(x, (at + (k * i)))).to_f64() / 255.0)
 }, {
-let i: u64 = 1u64;
-((sculptis.uv.byte(x, (at + (k * i)))).to_f64() / 255.0f64)
+let i = 1u64
+((byte(x, (at + (k * i)))).to_f64() / 255.0)
 }, {
-let i: u64 = 2u64;
-((sculptis.uv.byte(x, (at + (k * i)))).to_f64() / 255.0f64)
+let i = 2u64
+((byte(x, (at + (k * i)))).to_f64() / 255.0)
 })
 }
 
 @overflow(wrap)
 pub fn unfilter(mut d: Vec<u8>, row: u64, bpp: u64) {
-for i_1 in 0u64..d.len() {
-let i: u64 = i_1;
-let x: u64 = (i % row);
-if (x == 0u64) {
-continue;
-};
-let left: u64 = if (x > bpp) {
-bpp
-} else {
-(d.len() + row)
-};
-let f: u64 = sculptis.uv.byte(d[..], (i - x));
-let a: u64 = sculptis.uv.byte(d[..], i.wrapping_sub(left));
-let u: u64 = sculptis.uv.byte(d[..], i.wrapping_sub(row));
-let c: u64 = sculptis.uv.byte(d[..], i.wrapping_sub(row).wrapping_sub(left));
-let p: u64 = sculptis.rt.num_abs_diff(u, c);
-let q: u64 = sculptis.rt.num_abs_diff(a, c);
-let s: u64 = sculptis.rt.num_abs_diff((a + u), (c * 2u64));
-let v: u64 = if (f == 0u64) {
+for i_1 in 0..d.len() {
+let i = i_1
+let x = i % row
+if x == 0 { continue }
+let left: u64 = if (x > bpp) { bpp } else { (d.len() + row) }
+let f = byte(d[..], (i - x))
+let a = byte(d[..], i.wrapping_sub(left))
+let u = byte(d[..], i.wrapping_sub(row))
+let c = byte(d[..], i.wrapping_sub(row).wrapping_sub(left))
+let p = sculptis.rt.num_abs_diff(u, c)
+let q = sculptis.rt.num_abs_diff(a, c)
+let s = sculptis.rt.num_abs_diff((a + u), (c * 2))
+let v: u64 = if (f == 0) {
 0u64
-} else if (f == 1u64) {
+} else if f == 1 {
 a
-} else if (f == 2u64) {
+} else if f == 2 {
 u
-} else if (f == 3u64) {
-((a + u) / 2u64)
+} else if f == 3 {
+((a + u) / 2)
 } else if (p <= q) && (p <= s) {
 a
-} else if (q <= s) {
+} else if q <= s {
 u
-} else {
-c
-};
-d[i] = (((sculptis.uv.byte(d[..], i) + v) & 255u64)).to_u8();
+} else { c }
+d[i] = (((byte(d[..], i) + v) & 255)).to_u8()
 }
 }
 
 @overflow(wrap)
 pub fn smaller(p_1: (u64, u64, u64)) -> (u64, u64, u64) {
-let at: u64 = p_1.0;
-let w: u64 = p_1.1;
-let h: u64 = p_1.2;
-((at + (w * h)), sculptis.rt.max((w / 2u64), 1u64), sculptis.rt.max((h / 2u64), 1u64))
+let (at, w, h) = p_1
+((at + (w * h)), sculptis.rt.max((w / 2), 1u64), sculptis.rt.max((h / 2), 1u64))
 }
 
 @overflow(wrap)
 pub fn shrink(mut im: sculptis.mesh.Img) {
-let from_: (u64, u64, u64) = (0u64, im.w, im.h);
-while (sculptis.rt.max(from_.1, from_.2) > 1u64) {
-let to: (u64, u64, u64) = sculptis.uv.smaller(from_);
-for i_1 in 0u64..(to.1 * to.2) {
-let i: u64 = i_1;
-let c: sculptis.math.V3 = sculptis.uv.around(im, from_, ((((i % to.1)).to_f64() + 0.5f64) / (to.1).to_f64()), (-((((i / to.1)).to_f64() + 0.5f64) / (to.2).to_f64())));
-im.px.push(c);
-};
-from_ = to;
+let from_ = (0u64, im.w, im.h)
+while sculptis.rt.max(from_.1, from_.2) > 1 {
+let to = smaller(from_)
+for i_1 in 0..(to.1 * to.2) {
+let i = i_1
+let c = around(im, from_, (((i % to.1).to_f64() + 0.5) / (to.1).to_f64()), (-(((i / to.1).to_f64() + 0.5) / (to.2).to_f64())))
+im.px.push(c)
+}
+from_ = to
 }
 }
 
-@overflow(wrap)
 pub fn sheet(im: sculptis.mesh.Img, uv: [sculptis.math.V3; 3], off: sculptis.math.V3) -> sculptis.math.V3 {
-let w: f64 = (im.w).to_f64();
-let h: f64 = (im.h).to_f64();
-let u: f64 = (uv[0u64].x + (sculptis.math.V3.dot(off, uv[1u64]) / w));
-let v: f64 = (uv[0u64].y + (sculptis.math.V3.dot(off, uv[2u64]) / h));
-let n: f64 = (uv[0u64].z * sculptis.math.fmax(w, h));
-let at: (u64, u64, u64) = (0u64, im.w, im.h);
-while (n >= 2.0f64) && (at.0 < im.px.len()) {
-at = sculptis.uv.smaller(at);
-n = (n * 0.5f64);
-};
-let c0 = sculptis.uv.around(im, at, u, v);
-if n <= 1.0f64 { return c0; };
-sculptis.math.V3.lerp(c0, sculptis.uv.around(im, sculptis.uv.smaller(at), u, v), (n - 1.0f64))
+let w = (im.w).to_f64()
+let h = (im.h).to_f64()
+let u = uv[0].x + (off.dot(uv[1]) / w)
+let v = uv[0].y + (off.dot(uv[2]) / h)
+let n = uv[0].z * sculptis.math.fmax(w, h)
+let at = (0u64, im.w, im.h)
+while (n >= 2.0) && (at.0 < im.px.len()) {
+at = smaller(at)
+n = (n * 0.5)
+}
+let c0 = around(im, at, u, v)
+if n <= 1.0 { return c0; }
+c0.lerp(around(im, smaller(at), u, v), (n - 1.0))
 }
 
-@overflow(wrap)
 pub fn around(im: sculptis.mesh.Img, at: (u64, u64, u64), u: f64, v: f64) -> sculptis.math.V3 {
-let w: f64 = (at.1).to_f64();
-let h: f64 = (at.2).to_f64();
-let x: f64 = ((((u - (u).floor()) * w) + w) - 0.5f64);
-let y: f64 = ((((((v).floor() + 1.0f64) - v) * h) + h) - 0.5f64);
-let s: f64 = (x - (x).floor());
-let x1: f64 = (x + 1.0f64);
-let y1: f64 = (y + 1.0f64);
-sculptis.math.V3.lerp(sculptis.math.V3.lerp(sculptis.uv.pixel(im, at, x, y), sculptis.uv.pixel(im, at, x1, y), s), sculptis.math.V3.lerp(sculptis.uv.pixel(im, at, x, y1), sculptis.uv.pixel(im, at, x1, y1), s), (y - (y).floor()))
+let w = (at.1).to_f64()
+let h = (at.2).to_f64()
+let x = (((u - (u).floor()) * w) + w) - 0.5
+let y = (((((v).floor() + 1.0) - v) * h) + h) - 0.5
+let s = x - (x).floor()
+let x1 = x + 1.0
+let y1 = y + 1.0
+pixel(im, at, x, y).lerp(pixel(im, at, x1, y), s).lerp(pixel(im, at, x, y1).lerp(pixel(im, at, x1, y1), s), (y - (y).floor()))
 }
 
 @overflow(wrap)
 pub fn pixel(im: sculptis.mesh.Img, p_1: (u64, u64, u64), x: f64, y: f64) -> sculptis.math.V3 {
-let at: u64 = p_1.0;
-let w: u64 = p_1.1;
-let h: u64 = p_1.2;
-let i: u64 = ((at + (((y).to_u64() % h) * w)) + ((x).to_u64() % w));
-sculptis.uv.get(im.px[..], sculptis.rt.min(i, sculptis.rt.num_saturating_sub_u64(im.px.len(), 1u64)))
+let (at, w, h) = p_1
+let i = (at + ((y.to_u64() % h) * w)) + (x.to_u64() % w)
+get(im.px[..], sculptis.rt.min(i, sculptis.rt.num_saturating_sub_u64(im.px.len(), 1u64)))
 }
 
 @overflow(wrap)
-pub fn Near.start(mut this: sculptis.uv.Near) {
-let boxes: Vec<(sculptis.math.V3, sculptis.math.V3)> = Vec.new<(sculptis.math.V3, sculptis.math.V3)>();
-let i: u64 = 0u64;
-while (i < this.s.len()) {
-let p: [sculptis.math.V3; 3] = sculptis.uv.three(this.s, i);
-boxes.push(sculptis.csg.tri_box(p[0u64], p[1u64], p[2u64]));
-i = (i + 6u64);
-};
-this.g = sculptis.csg.Grid.new(move boxes);
-this.eps = sculptis.math.fmax((sculptis.math.V3.len(this.g.size) * 2e-6f64), 1e-300f64);
+pub fn Near.start(mut this: Near) {
+let boxes: Vec<(sculptis.math.V3, sculptis.math.V3)> = Vec.new<(sculptis.math.V3, sculptis.math.V3)>()
+let i = 0u64
+while i < this.s.len() {
+let p: [sculptis.math.V3; 3] = three(this.s, i)
+boxes.push(sculptis.csg.tri_box(p[0], p[1], p[2]))
+i += 6
+}
+this.g = sculptis.csg.Grid.new(move boxes)
+this.eps = sculptis.math.fmax((this.g.size.len() * 2e-6), 1e-300)
 }
 
 @overflow(wrap)
-pub fn Near.on(this: sculptis.uv.Near, j: u64, q: sculptis.math.V3) -> sculptis.math.V3 {
-let p: [sculptis.math.V3; 3] = sculptis.uv.three(this.s, j);
-let e: sculptis.math.V3 = sculptis.math.V3.sub(p[1u64], p[0u64]);
-let f: sculptis.math.V3 = sculptis.math.V3.sub(p[2u64], p[0u64]);
-let d: sculptis.math.V3 = sculptis.math.V3.sub(q, p[0u64]);
-let m: sculptis.math.V3 = sculptis.math.V3.cross(e, f);
-let m_2: sculptis.math.V3 = sculptis.math.V3.mul(m, (1.0f64 / sculptis.math.fmax(sculptis.math.V3.len2(m), 1e-300f64)));
-let v: f64 = sculptis.math.V3.dot(sculptis.math.V3.cross(d, f), m_2);
-let w: f64 = sculptis.math.V3.dot(sculptis.math.V3.cross(e, d), m_2);
-sculptis.uv.mix(sculptis.uv.three(this.s, (j + 3u64)), sculptis.math.v3(((1.0f64 - v) - w), v, w))
+pub fn Near.on(this: Near, j: u64, q: sculptis.math.V3) -> sculptis.math.V3 {
+let p: [sculptis.math.V3; 3] = three(this.s, j)
+let e = p[1].sub(p[0])
+let f = p[2].sub(p[0])
+let d = q.sub(p[0])
+let m = e.cross(f)
+let m_2 = m.mul((1.0 / sculptis.math.fmax(m.len2(), 1e-300)))
+let v = d.cross(f).dot(m_2)
+let w = e.cross(d).dot(m_2)
+mix(three(this.s, (j + 3)), sculptis.math.v3(((1.0 - v) - w), v, w))
 }
 
 @overflow(wrap)
-pub fn Near.at(mut this: sculptis.uv.Near, q: sculptis.math.V3) -> u64 {
-if (this.eps == 0.0f64) {
-sculptis.uv.Near.start(mut this);
-};
-let pad: f64 = this.eps;
-let got: Vec<u32> = Vec.new<u32>();
-let best: (f64, u64) = (1e300f64, 0u64);
-while (best.0 > pad) && (pad < 1e300f64) {
-sculptis.csg.Grid.query(mut this.g, q, q, pad, mut got);
-for i_1 in 0u64..got.len() {
-let j: u32 = got[i_1];
-let j_2: u64 = ((j).to_u64() * 6u64);
-let p: [sculptis.math.V3; 3] = sculptis.uv.three(this.s, j_2);
-let d: f64 = sculptis.lang.point_tri_dist(q, p[0u64], p[1u64], p[2u64]);
-if (d < best.0) {
-best = (d, j_2);
+pub fn Near.at(mut this: Near, q: sculptis.math.V3) -> u64 {
+if this.eps == 0.0 { Near.start(mut this) }
+let pad = this.eps
+let got: Vec<u32> = []
+let best = (1e300f64, 0u64)
+while (best.0 > pad) && (pad < 1e300) {
+sculptis.csg.Grid.query(mut this.g, q, q, pad, mut got)
+for i_1 in 0..got.len() {
+let j = got[i_1]
+let j_2 = j.to_u64() * 6
+let p: [sculptis.math.V3; 3] = three(this.s, j_2)
+let d = sculptis.lang.point_tri_dist(q, p[0], p[1], p[2])
+if d < best.0 { best = (d, j_2) }
 }
-};
-pad = (pad * 4.0f64);
-};
+pad = (pad * 4.0)
+}
 best.1
 }
 
 @overflow(wrap)
-pub fn Near.look(mut this: sculptis.uv.Near, at: u64, mut out: Vec<sculptis.math.V3>) -> u64 {
-let mid: sculptis.math.V3 = sculptis.uv.mix(sculptis.uv.three(out[..], at), sculptis.math.V3.splat((1.0f64 / 3.0f64)));
-let j: u64 = sculptis.uv.Near.at(mut this, mid);
-let t: sculptis.math.V3 = sculptis.uv.Near.on(this, j, mid);
+pub fn Near.look(mut this: Near, at: u64, mut out: Vec<sculptis.math.V3>) -> u64 {
+let mid = mix(three(out[..], at), sculptis.math.V3.splat((1.0 / 3.0)))
+let j = Near.at(mut this, mid)
+let t = Near.on(this, j, mid)
 for i_1 in at..out.len() {
-let i: u64 = i_1;
-let q: sculptis.math.V3 = sculptis.uv.get(out[..], i);
-let i_2: u64 = sculptis.uv.Near.at(mut this, sculptis.math.V3.lerp(q, mid, 0.02f64));
-let o: sculptis.math.V3 = sculptis.uv.Near.on(this, i_2, q);
-let far: sculptis.math.V3 = sculptis.uv.Near.on(this, j, q);
-let o_2: sculptis.math.V3 = if (sculptis.math.V3.len2(sculptis.math.V3.sub(o, far)) > ((sculptis.math.V3.len2(sculptis.math.V3.sub(far, t)) * 4.0f64) + 1e-18f64)) {
-far
-} else {
-o
-};
-let k: f64 = 1e7f64;
-out.push(sculptis.math.v3((sculptis.rt.round((o_2.x * k)) / k), (sculptis.rt.round((o_2.y * k)) / k), o_2.z));
-};
+let i = i_1
+let q = get(out[..], i)
+let i_2 = Near.at(mut this, q.lerp(mid, 0.02))
+let o = Near.on(this, i_2, q)
+let far = Near.on(this, j, q)
+let o_2: sculptis.math.V3 = if (o.sub(far).len2() > ((far.sub(t).len2() * 4.0) + 1e-18)) { far } else { o }
+let k: f64 = 1e7
+out.push(sculptis.math.v3((sculptis.rt.round((o_2.x * k)) / k), (sculptis.rt.round((o_2.y * k)) / k), o_2.z))
+}
 j
 }
 

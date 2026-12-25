@@ -7,53 +7,24 @@ pub struct V3 {
     pub z: f64
 }
 
-@overflow(wrap)
-pub fn v3(x: f64, y: f64, z: f64) -> sculptis.math.V3 {
-sculptis.math.V3 { x: x, y: y, z: z }
-}
+pub fn v3(x: f64, y: f64, z: f64) -> V3 { V3 { x: x, y: y, z: z } }
 
-@overflow(wrap)
-pub fn vf(x: f64, y: f64, z: f64) -> sculptis.math.V3 {
-sculptis.math.V3 { x: x, y: y, z: z }
-}
-
-@overflow(wrap)
 pub fn fmin(a: f64, b: f64) -> f64 {
-if (a < b) {
-a
-} else {
-b
-}
+if a < b { a } else { b }
 }
 
-@overflow(wrap)
 pub fn fmax(a: f64, b: f64) -> f64 {
-if (a > b) {
-a
-} else {
-b
-}
+if a > b { a } else { b }
 }
 
-@overflow(wrap)
-pub fn clamp(a: f64, lo: f64, hi: f64) -> f64 {
-sculptis.math.fmin(sculptis.math.fmax(a, lo), hi)
-}
+pub fn clamp(a: f64, lo: f64, hi: f64) -> f64 { fmin(fmax(a, lo), hi) }
 
-pub const PI: f64 = 3.141592653589793f64
+pub const PI: f64 = 3.141592653589793
 
-@overflow(wrap)
-pub fn deg(a: f64) -> f64 {
-((a * sculptis.math.PI) / 180.0f64)
-}
+pub fn deg(a: f64) -> f64 { ((a * PI) / 180.0) }
 
-@overflow(wrap)
-pub fn perp(n: sculptis.math.V3) -> sculptis.math.V3 {
-if ((n.x).abs() < 0.9f64) {
-sculptis.math.V3.norm(sculptis.math.V3.cross(n, sculptis.math.vf(1.0f64, 0.0f64, 0.0f64)))
-} else {
-sculptis.math.V3.norm(sculptis.math.V3.cross(n, sculptis.math.vf(0.0f64, 1.0f64, 0.0f64)))
-}
+pub fn perp(n: V3) -> V3 {
+if (n.x).abs() < 0.9 { n.cross(v3(1.0, 0.0, 0.0)).norm() } else { n.cross(v3(0.0, 1.0, 0.0)).norm() }
 }
 
 @derive(Copy)
@@ -61,29 +32,15 @@ pub struct Mat {
     pub m: [f64; 12]
 }
 
-pub const AXES: [sculptis.math.V3; 3] = [sculptis.math.vf(1.0f64, 0.0f64, 0.0f64), sculptis.math.vf(0.0f64, 1.0f64, 0.0f64), sculptis.math.vf(0.0f64, 0.0f64, 1.0f64)]
+pub const AXES: [V3; 3] = [v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, 0.0, 1.0)]
 
-pub const O: f64 = 0.0f64
+pub const O: f64 = 0.0
 
-pub const I: f64 = 1.0f64
+pub const I: f64 = 1.0
 
-@overflow(wrap)
 pub fn sin_cos(a: f64) -> (f64, f64) {
-({
-let x: f64 = sculptis.elementary.trig_of_sin(a);
-if ((x).abs() < 1e-15f64) {
-0.0f64
-} else {
-x
-}
-}, {
-let x: f64 = sculptis.elementary.trig_of_cos(a);
-if ((x).abs() < 1e-15f64) {
-0.0f64
-} else {
-x
-}
-})
+    let (s, c) = sculptis.elementary.trig_sin_cos(a)
+    (if s.abs() < 1e-15 { 0.0 } else { s }, if c.abs() < 1e-15 { 0.0 } else { c })
 }
 
 @derive(Copy)
@@ -100,637 +57,515 @@ pub struct Rng {
 pub const LD: u32 = 24u32
 
 @overflow(wrap)
-pub fn rev32(x: u32) -> u32 {
-x.reverse_bits()
-}
+pub fn rev32(x: u32) -> u32 { x.reverse_bits() }
 
 @overflow(wrap)
 pub fn hash32(x: u32) -> u32 {
-let x = x;
-x ^= (x >> 16u32);
-x = x.wrapping_mul(2146121005u32);
-x ^= (x >> 15u32);
-x = x.wrapping_mul(2221713035u32);
-(x ^ (x >> 16u32))
+let x = x
+x ^= (x >> 16)
+x = x.wrapping_mul(2146121005u32)
+x ^= (x >> 15)
+x = x.wrapping_mul(2221713035u32)
+(x ^ (x >> 16))
 }
 
 @overflow(wrap)
 pub fn lk(v: simd<u32, 8>, seed: simd<u32, 8>) -> simd<u32, 8> {
-let v_2: simd<u32, 8> = (v + seed);
-v_2 ^= (v_2 * std.simd.u32x8.splat(1817228412u32));
-v_2 ^= (v_2 * std.simd.u32x8.splat(3090095698u32));
-v_2 ^= (v_2 * std.simd.u32x8.splat(3350193720u32));
-v_2 ^= (v_2 * std.simd.u32x8.splat(2367878886u32));
+let v_2 = v + seed
+v_2 ^= (v_2 * std.simd.u32x8.splat(1817228412u32))
+v_2 ^= (v_2 * std.simd.u32x8.splat(3090095698u32))
+v_2 ^= (v_2 * std.simd.u32x8.splat(3350193720u32))
+v_2 ^= (v_2 * std.simd.u32x8.splat(2367878886u32))
 {
 let v_3: simd<u32, 8> = {
 let v_3: simd<u32, 8> = {
-let v_3: simd<u32, 8> = v_2;
-let n: u32 = 1u32;
-let m: u32 = 1431655765u32;
+let v_3 = v_2
+let n = 1u32
+let m = 1431655765u32
 (((v_3 & std.simd.u32x8.splat(m)) << std.simd.u32x8.splat(n)) | ((v_3 >> std.simd.u32x8.splat(n)) & std.simd.u32x8.splat(m)))
-};
-let n: u32 = 2u32;
-let m: u32 = 858993459u32;
+}
+let n = 2u32
+let m = 858993459u32
 (((v_3 & std.simd.u32x8.splat(m)) << std.simd.u32x8.splat(n)) | ((v_3 >> std.simd.u32x8.splat(n)) & std.simd.u32x8.splat(m)))
-};
-let n: u32 = 4u32;
-let m: u32 = 252645135u32;
+}
+let n = 4u32
+let m = 252645135u32
 (((v_3 & std.simd.u32x8.splat(m)) << std.simd.u32x8.splat(n)) | ((v_3 >> std.simd.u32x8.splat(n)) & std.simd.u32x8.splat(m)))
 }
 }
 
 @overflow(wrap)
 pub fn hashes(x: simd<u32, 8>) -> simd<u32, 8> {
-let x = x;
+let x = x
 x ^= (x >> {
-let n: u32 = 16u32;
+let n = 16u32
 std.simd.u32x8.splat(n)
-});
+})
 x *= {
-let n: u32 = 2146121005u32;
+let n = 2146121005u32
 std.simd.u32x8.splat(n)
-};
+}
 x ^= (x >> {
-let n: u32 = 15u32;
+let n = 15u32
 std.simd.u32x8.splat(n)
-});
+})
 x *= {
-let n: u32 = 2221713035u32;
+let n = 2221713035u32
 std.simd.u32x8.splat(n)
-};
+}
 (x ^ (x >> {
-let n: u32 = 16u32;
+let n = 16u32
 std.simd.u32x8.splat(n)
 }))
 }
 
 @overflow(wrap)
 pub fn fkey(x: f64) -> u64 {
-let b: u64 = (x + 0.0f64).to_bits();
-if ((b >> 63u64) == 1u64) {
-(~b)
-} else {
-(b | (1u64 << 63u64))
-}
+let b = (x + 0.0).to_bits()
+if (b >> 63) == 1 { (~b) } else { (b | (1u64 << 63u64)) }
 }
 
 @overflow(wrap)
-pub fn pkey(a: u32, b: u32) -> u64 {
-(((a).to_u64() << 32u64) | (b).to_u64())
-}
+pub fn pkey(a: u32, b: u32) -> u64 { ((a.to_u64() << 32) | b.to_u64()) }
 
 @overflow(wrap)
 pub fn iota(n: u64) -> Vec<u64> {
-let v: Vec<u64> = sculptis.math.room<u64>(n);
-let i: u64 = 0u64;
-while (i < n) && ((n - i) >= 8u64) {
-sculptis.rt.vec_extend_from_slice(mut v, [i, (i + 1u64), (i + 2u64), (i + 3u64), (i + 4u64), (i + 5u64), (i + 6u64), (i + 7u64)]);
-i = (i + 8u64);
-};
-while (i < n) {
-v.push(i);
-i = (i + 1u64);
-};
+let v = room<u64>(n)
+let i = 0u64
+while (i < n) && ((n - i) >= 8) {
+sculptis.rt.vec_extend_from_slice(mut v, [i, (i + 1), (i + 2), (i + 3), (i + 4), (i + 5), (i + 6), (i + 7)])
+i += 8
+}
+while i < n {
+v.push(i)
+i += 1
+}
 v
 }
 
 @overflow(wrap)
 pub fn one<T>(move x: T) -> Vec<T> {
-let v: Vec<T> = Vec.new<T>();
-v.push(move x);
+let v: Vec<T> = []
+v.push(move x)
 v
 }
 
 @overflow(wrap)
-pub fn room<T>(n: u64) -> Vec<T> {
-Vec.with_capacity<T>(n)
-}
+pub fn room<T>(n: u64) -> Vec<T> { Vec.with_capacity<T>(n) }
 
 @overflow(wrap)
 pub fn filled<T: std.Copy + std.Storable>(n: u64, v: T) -> Vec<T> {
-let out: Vec<T> = sculptis.math.room<T>(n);
-while (out.len() < n) {
-out.push(sculptis.rt.copy_c(v));
-};
+let out = room<T>(n)
+while out.len() < n { out.push(sculptis.rt.copy_c(v)) }
 out
 }
 
-@overflow(wrap)
 pub fn lists(n: u64) -> Vec<Vec<u32>> {
-let out: Vec<Vec<u32>> = sculptis.math.room<Vec<u32>>(n);
-while (out.len() < n) {
-out.push(Vec.new<u32>());
-};
+let out = room<Vec<u32>>(n)
+while out.len() < n { out.push(Vec.new<u32>()) }
 out
 }
 
-@overflow(wrap)
 pub fn filled32(n: u64, v: u32) -> Vec<u32> {
-let out: Vec<u32> = sculptis.math.room<u32>(n);
-while (out.len() < n) {
-out.push(v);
-};
+let out = room<u32>(n)
+while out.len() < n { out.push(sculptis.rt.copy_c(v)) }
 out
 }
 
 @overflow(wrap)
 pub fn iota32(n: u32) -> Vec<u32> {
-let v: Vec<u32> = sculptis.math.room<u32>((n).to_u64());
-let i: u32 = 0u32;
-while (i < n) {
-v.push(i);
-i = (i + 1u32);
-};
+let v = room<u32>(n.to_u64())
+let i = 0u32
+while i < n {
+v.push(i)
+i += 1
+}
 v
 }
 
 @overflow(wrap)
 pub fn varying(keys: Vec<u64>) -> [(u32, u32); 2] {
-let first: u64 = keys[0u64];
-let diff: u64 = 0u64;
-for i_1 in 0u64..keys.len() {
-let k: u64 = keys[i_1];
-diff |= (k ^ first);
-};
+let first = keys[0]
+let diff = 0u64
+for i_1 in 0..keys.len() {
+let k = keys[i_1]
+diff |= (k ^ first)
+}
 [{
-let d: u64 = (diff & 4294967295u64);
-let from_: u32 = 0u32;
-if (d == 0u64) {
+let d = diff & 4294967295
+let from_ = 0u32
+if d == 0 {
 (0u32, 0u32)
 } else {
-((from_ + (d).trailing_zeros().to_u32()), ((64u32 - (d).leading_zeros().to_u32()) - (d).trailing_zeros().to_u32()))
+((from_ + d.trailing_zeros().to_u32()), ((64u32 - (d).leading_zeros().to_u32()) - d.trailing_zeros().to_u32()))
 }
 }, {
-let d: u64 = (diff >> 32u64);
-let from_: u32 = 32u32;
-if (d == 0u64) {
+let d = diff >> 32
+let from_ = 32u32
+if d == 0 {
 (0u32, 0u32)
 } else {
-((from_ + (d).trailing_zeros().to_u32()), ((64u32 - (d).leading_zeros().to_u32()) - (d).trailing_zeros().to_u32()))
+((from_ + d.trailing_zeros().to_u32()), ((64u32 - (d).leading_zeros().to_u32()) - d.trailing_zeros().to_u32()))
 }
 }]
 }
 
 @overflow(wrap)
 pub fn radix(mut v: Vec<u64>, mut t: Vec<u64>, from_: u32, bits: u32) {
-let from_ = from_;
-let most: u32 = sculptis.rt.max(sculptis.rt.min((64u32 - (v.len()).leading_zeros().to_u32()), 14u32), 1u32);
-let left: u32 = (((bits + most) - 1u32) / most);
-let end: u32 = (from_ + bits);
-while (left > 0u32) {
-let width: u32 = ((((end - from_) + left) - 1u32) / left);
-let size: u64 = (1u64 << (width).to_u64());
-let mask: u64 = (size - 1u64);
-let sh: u32 = (from_ & 63u32);
-let count: Vec<u32> = sculptis.math.filled32(size, 0u32);
-for i_1 in 0u64..v.len() {
-let k: u64 = v[i_1];
-let d: u64 = ((k >> (sh).to_u64()) & mask);
-count[d] = (count[d] + 1u32);
-};
-let sum: u32 = 0u32;
-for i_2 in 0u64..count.len() {
-let n: u32 = count[i_2];
-count[i_2] = sum;
-sum = (sum + n);
-};
-for i_3 in 0u64..v.len() {
-let k_2: u64 = v[i_3];
-let at_4: u64 = ((k_2 >> (sh).to_u64()) & mask);
-t[(count[at_4]).to_u64()] = k_2;
-count[at_4] = (count[at_4] + 1u32);
-};
-std.mem.swap(mut v, mut t);
-from_ = (from_ + width);
-left = (left - 1u32);
+let from_ = from_
+let most = sculptis.rt.max(sculptis.rt.min((64u32 - (v.len()).leading_zeros().to_u32()), 14u32), 1u32)
+let left = ((bits + most) - 1) / most
+let end = from_ + bits
+while left > 0 {
+let width = (((end - from_) + left) - 1) / left
+let size = 1u64 << width.to_u64()
+let mask = size - 1
+let sh = from_ & 63
+let count = filled32(size, 0u32)
+for i_1 in 0..v.len() {
+let k = v[i_1]
+let d = (k >> sh.to_u64()) & mask
+count[d] = (count[d] + 1)
+}
+let sum = 0u32
+for i_2 in 0..count.len() {
+let n = count[i_2]
+count[i_2] = sum
+sum += n
+}
+for i_3 in 0..v.len() {
+let k_2 = v[i_3]
+let at_4 = (k_2 >> sh.to_u64()) & mask
+t[(count[at_4]).to_u64()] = k_2
+count[at_4] = (count[at_4] + 1)
+}
+std.mem.swap(mut v, mut t)
+from_ += width
+left -= 1
 }
 }
 
 @overflow(wrap)
 pub fn order_by(keys: Vec<u64>, p_1: (u32, u32), p_2: (u32, u32), both: bool, mut idx: Vec<u64>, mut v: Vec<u64>, mut t: Vec<u64>) {
-let s0: u32 = p_1.0;
-let bits: u32 = p_1.1;
-let s1: u32 = p_2.0;
-let low: u32 = p_2.1;
-let mask: u64 = ((1u64 << (low).to_u64()) - 1u64);
-let j: u64 = 0u64;
-while (j < idx.len()) {
-let i: u64 = idx[j];
-let k: u64 = keys[i];
-let high: u64 = if both {
-((k >> ((s1 & 63u32)).to_u64()) << ((low & 63u32)).to_u64())
-} else {
-0u64
-};
-v[j] = (((high | ((k >> ((s0 & 63u32)).to_u64()) & mask)) << 32u64) | i);
-j = (j + 1u64);
-};
-sculptis.math.radix(mut v, mut t, 32u32, bits);
-idx.clear();
-for i_3 in 0u64..v.len() {
-let x: u64 = v[i_3];
-idx.push((x & 4294967295u64));
+let (s0, bits) = p_1
+let (s1, low) = p_2
+let mask = (1u64 << low.to_u64()) - 1
+let j = 0u64
+while j < idx.len() {
+let i = idx[j]
+let k = keys[i]
+let high: u64 = if both { ((k >> (s1 & 63).to_u64()) << (low & 63).to_u64()) } else { 0u64 }
+v[j] = (((high | ((k >> (s0 & 63).to_u64()) & mask)) << 32) | i)
+j += 1
+}
+radix(mut v, mut t, 32u32, bits)
+idx.clear()
+for i_3 in 0..v.len() {
+let x = v[i_3]
+idx.push((x & 4294967295))
 }
 }
 
 @overflow(wrap)
 pub fn sort_order(keys: Vec<u64>) -> Vec<u64> {
-let n: u64 = keys.len();
-let idx: Vec<u64> = sculptis.math.iota(n);
-if (n <= 32u64) {
-let i: u64 = 1u64;
-while (i < n) {
-let x: u64 = idx[i];
-let kx: u64 = keys[x];
-let j: u64 = i;
-while (j > 0u64) && (keys[idx[(j - 1u64)]] > kx) {
-idx[j] = idx[(j - 1u64)];
-j -= 1u64;
-};
-idx[j] = x;
-i += 1u64;
-};
-return idx;
-};
-let v: Vec<u64> = sculptis.rt.copy_of(keys);
-let t: Vec<u64> = sculptis.rt.copy_of(keys);
-let t_1 = sculptis.math.varying(keys);
-let s0: u32 = t_1[0].0;
-let b0: u32 = t_1[0].1;
-let s1: u32 = t_1[1].0;
-let b1: u32 = t_1[1].1;
-let one: bool = ((b0 + b1) <= 32u32);
-sculptis.math.order_by(keys, (s0, if one {
+let n = keys.len()
+let idx = iota(n)
+if n <= 32 {
+let i = 1u64
+while i < n {
+let x = idx[i]
+let kx = keys[x]
+let j = i
+while (j > 0) && (keys[idx[j - 1]] > kx) {
+idx[j] = idx[j - 1]
+j -= 1
+}
+idx[j] = x
+i += 1
+}
+return idx
+}
+let v = keys.clone()
+let t = keys.clone()
+let t_1 = varying(keys)
+let (s0, b0) = t_1[0]
+let (s1, b1) = t_1[1]
+let one = (b0 + b1) <= 32
+order_by(keys, (s0, if one {
 (b0 + b1)
 } else {
 b0
-}), (s1, b0), one, mut idx, mut v, mut t);
-if (!one) {
-sculptis.math.order_by(keys, (s1, b1), (0u32, 32u32), false, mut idx, mut v, mut t);
-};
+}), (s1, b0), one, mut idx, mut v, mut t)
+if !one { order_by(keys, (s1, b1), (0u32, 32u32), false, mut idx, mut v, mut t) }
 idx
 }
 
 @overflow(wrap)
 pub fn sort_keys(mut v: Vec<u64>) {
-let n: u64 = v.len();
-if (n <= 32u64) {
-let i: u64 = 1u64;
-while (i < n) {
-let x: u64 = v[i];
-let j: u64 = i;
-while (j > 0u64) && (v[(j - 1u64)] > x) {
-v[j] = v[(j - 1u64)];
-j -= 1u64;
-};
-v[j] = x;
-i += 1u64;
-};
-return;
-};
-let t: Vec<u64> = sculptis.rt.copy_of(v);
-{
-let a_2 = sculptis.math.varying(v);
-for i_1 in 0u64..a_2.len() {
-let from_: u32 = a_2[i_1].0;
-let bits: u32 = a_2[i_1].1;
-sculptis.math.radix(mut v, mut t, from_, bits);
+let n = v.len()
+if n <= 32 {
+let i = 1u64
+while i < n {
+let x = v[i]
+let j = i
+while (j > 0) && (v[j - 1] > x) {
+v[j] = v[j - 1]
+j -= 1
 }
-};
+v[j] = x
+i += 1
+}
+return
+}
+let t = v.clone()
+{
+let a_2 = varying(v)
+for i_1 in 0..a_2.len() {
+let (from_, bits) = a_2[i_1]
+radix(mut v, mut t, from_, bits)
+}
+}
 }
 
 @overflow(wrap)
 pub fn sort_dedup(mut v: Vec<u64>) {
-sculptis.math.sort_keys(mut v);
-let n: u64 = 0u64;
-let i: u64 = 0u64;
-while (i < v.len()) {
-let k: u64 = v[i];
-if ((n == 0u64) || (v[(n - 1u64)] != k)) {
-v[n] = k;
-n = (n + 1u64);
-};
-i += 1u64;
-};
-v.truncate(n);
+sort_keys(mut v)
+let n = 0u64
+let i = 0u64
+while i < v.len() {
+let k = v[i]
+if (n == 0) || (v[n - 1] != k) {
+v[n] = k
+n += 1
+}
+i += 1
+}
+v.truncate(n)
 }
 
 @overflow(wrap)
 pub fn sort_dedup_u32(mut v: Vec<u32>) {
-let n: u64 = v.len();
-if (n > 32u64) {
-let ks: Vec<u64> = sculptis.math.room<u64>(n);
-for i_1 in 0u64..v.len() {
-let x: u32 = v[i_1];
-ks.push((x).to_u64());
-};
-sculptis.math.sort_dedup(mut ks);
-v.clear();
-for i_2 in 0u64..ks.len() {
-let k: u64 = ks[i_2];
-v.push(sculptis.rt.u32_of((k).to_i64()));
-};
-return;
-};
-let i: u64 = 1u64;
-while (i < n) {
-let x_2: u32 = v[i];
-let j: u64 = i;
-while (j > 0u64) && (v[(j - 1u64)] > x_2) {
-v[j] = v[(j - 1u64)];
-j -= 1u64;
-};
-v[j] = x_2;
-i = (i + 1u64);
-};
-sculptis.rt.vec_dedup(mut v);
+let n = v.len()
+if n > 32 {
+let ks = room<u64>(n)
+for i_1 in 0..v.len() {
+let x = v[i_1]
+ks.push(x.to_u64())
+}
+sort_dedup(mut ks)
+v.clear()
+for i_2 in 0..ks.len() {
+let k = ks[i_2]
+v.push(sculptis.rt.u32_of(k.to_i64()))
+}
+return
+}
+let i = 1u64
+while i < n {
+let x_2 = v[i]
+let j = i
+while (j > 0) && (v[j - 1] > x_2) {
+v[j] = v[j - 1]
+j -= 1
+}
+v[j] = x_2
+i += 1
+}
+sculptis.rt.vec_dedup(mut v)
 }
 
-@overflow(wrap)
-pub fn ask(b: bool) -> bool {
-b
+pub fn ask(b: bool) -> bool { b }
+
+pub fn V3.zero() -> V3 { v3(0.0, 0.0, 0.0) }
+
+pub fn V3.splat(a: f64) -> V3 { v3(a, a, a) }
+
+pub fn V3.add(this: V3, o: V3) -> V3 { v3((this.x + o.x), (this.y + o.y), (this.z + o.z)) }
+
+pub fn V3.sub(this: V3, o: V3) -> V3 { v3((this.x - o.x), (this.y - o.y), (this.z - o.z)) }
+
+pub fn V3.mul(this: V3, s: f64) -> V3 { v3((this.x * s), (this.y * s), (this.z * s)) }
+
+pub fn V3.hadamard(this: V3, o: V3) -> V3 { v3((this.x * o.x), (this.y * o.y), (this.z * o.z)) }
+
+pub fn V3.neg(this: V3) -> V3 { v3((-this.x), (-this.y), (-this.z)) }
+
+pub fn V3.dot(this: V3, o: V3) -> f64 { (((this.x * o.x) + (this.y * o.y)) + (this.z * o.z)) }
+
+pub fn V3.cross(this: V3, o: V3) -> V3 {
+v3(((this.y * o.z) - (this.z * o.y)), ((this.z * o.x) - (this.x * o.z)), ((this.x * o.y) - (this.y * o.x)))
 }
 
-@overflow(wrap)
-pub fn V3.zero() -> sculptis.math.V3 {
-sculptis.math.vf(0.0f64, 0.0f64, 0.0f64)
+pub fn V3.len2(this: V3) -> f64 { this.dot(this) }
+
+pub fn V3.len(this: V3) -> f64 { (this.len2()).sqrt() }
+
+pub fn V3.to(this: V3, o: V3) -> f64 { this.sub(o).len() }
+
+pub fn V3.norm(this: V3) -> V3 { this.norm_in() }
+
+pub fn V3.norm_in(this: V3) -> V3 {
+let l = this.len()
+if l > 1e-300 { this.mul((1.0 / l)) } else { v3(0.0, 0.0, 1.0) }
 }
 
-@overflow(wrap)
-pub fn V3.splat(a: f64) -> sculptis.math.V3 {
-sculptis.math.v3(a, a, a)
-}
+pub fn V3.lerp(this: V3, o: V3, t: f64) -> V3 { this.add(o.sub(this).mul(t)) }
 
-@overflow(wrap)
-pub fn V3.add(this: sculptis.math.V3, o: sculptis.math.V3) -> sculptis.math.V3 {
-sculptis.math.v3((this.x + o.x), (this.y + o.y), (this.z + o.z))
-}
+pub fn V3.min(this: V3, o: V3) -> V3 { v3(fmin(this.x, o.x), fmin(this.y, o.y), fmin(this.z, o.z)) }
 
-@overflow(wrap)
-pub fn V3.sub(this: sculptis.math.V3, o: sculptis.math.V3) -> sculptis.math.V3 {
-sculptis.math.v3((this.x - o.x), (this.y - o.y), (this.z - o.z))
-}
+pub fn V3.max(this: V3, o: V3) -> V3 { v3(fmax(this.x, o.x), fmax(this.y, o.y), fmax(this.z, o.z)) }
 
-@overflow(wrap)
-pub fn V3.mul(this: sculptis.math.V3, s: f64) -> sculptis.math.V3 {
-sculptis.math.v3((this.x * s), (this.y * s), (this.z * s))
-}
-
-@overflow(wrap)
-pub fn V3.hadamard(this: sculptis.math.V3, o: sculptis.math.V3) -> sculptis.math.V3 {
-sculptis.math.v3((this.x * o.x), (this.y * o.y), (this.z * o.z))
-}
-
-@overflow(wrap)
-pub fn V3.neg(this: sculptis.math.V3) -> sculptis.math.V3 {
-sculptis.math.v3((-this.x), (-this.y), (-this.z))
-}
-
-@overflow(wrap)
-pub fn V3.dot(this: sculptis.math.V3, o: sculptis.math.V3) -> f64 {
-(((this.x * o.x) + (this.y * o.y)) + (this.z * o.z))
-}
-
-@overflow(wrap)
-pub fn V3.cross(this: sculptis.math.V3, o: sculptis.math.V3) -> sculptis.math.V3 {
-sculptis.math.v3(((this.y * o.z) - (this.z * o.y)), ((this.z * o.x) - (this.x * o.z)), ((this.x * o.y) - (this.y * o.x)))
-}
-
-@overflow(wrap)
-pub fn V3.len2(this: sculptis.math.V3) -> f64 {
-sculptis.math.V3.dot(this, this)
-}
-
-@overflow(wrap)
-pub fn V3.len(this: sculptis.math.V3) -> f64 {
-(sculptis.math.V3.len2(this)).sqrt()
-}
-
-@overflow(wrap)
-pub fn V3.to(this: sculptis.math.V3, o: sculptis.math.V3) -> f64 {
-sculptis.math.V3.len(sculptis.math.V3.sub(this, o))
-}
-
-@overflow(wrap)
-pub fn V3.norm(this: sculptis.math.V3) -> sculptis.math.V3 {
-sculptis.math.V3.norm_in(this)
-}
-
-@overflow(wrap)
-pub fn V3.norm_in(this: sculptis.math.V3) -> sculptis.math.V3 {
-let l: f64 = sculptis.math.V3.len(this);
-if (l > 1e-300f64) {
-sculptis.math.V3.mul(this, (1.0f64 / l))
-} else {
-sculptis.math.vf(0.0f64, 0.0f64, 1.0f64)
-}
-}
-
-@overflow(wrap)
-pub fn V3.lerp(this: sculptis.math.V3, o: sculptis.math.V3, t: f64) -> sculptis.math.V3 {
-sculptis.math.V3.add(this, sculptis.math.V3.mul(sculptis.math.V3.sub(o, this), t))
-}
-
-@overflow(wrap)
-pub fn V3.min(this: sculptis.math.V3, o: sculptis.math.V3) -> sculptis.math.V3 {
-sculptis.math.v3(sculptis.math.fmin(this.x, o.x), sculptis.math.fmin(this.y, o.y), sculptis.math.fmin(this.z, o.z))
-}
-
-@overflow(wrap)
-pub fn V3.max(this: sculptis.math.V3, o: sculptis.math.V3) -> sculptis.math.V3 {
-sculptis.math.v3(sculptis.math.fmax(this.x, o.x), sculptis.math.fmax(this.y, o.y), sculptis.math.fmax(this.z, o.z))
-}
-
-@overflow(wrap)
-pub fn V3.axis(this: sculptis.math.V3, a: u64) -> f64 {
-if (a == 0u64) {
+pub fn V3.axis(this: V3, a: u64) -> f64 {
+if a == 0 {
 this.x
-} else if (a == 1u64) {
+} else if a == 1 {
 this.y
-} else {
-this.z
+} else { this.z }
 }
+
+pub fn V3.max_comp(this: V3) -> f64 { fmax(this.x, fmax(this.y, this.z)) }
+
+pub fn V3.lum(this: V3) -> f64 { (((0.2126 * this.x) + (0.7152 * this.y)) + (0.0722 * this.z)) }
+
+pub fn Mat.ident() -> Mat {
+Mat { m: [I, O, O, O, O, I, O, O, O, O, I, O] }
+}
+
+pub fn Mat.translate(t: V3) -> Mat {
+Mat { m: [I, O, O, t.x, O, I, O, t.y, O, O, I, t.z] }
+}
+
+pub fn Mat.scale(s: V3) -> Mat {
+Mat { m: [s.x, O, O, O, O, s.y, O, O, O, O, s.z, O] }
+}
+
+pub fn Mat.rot_x(a: f64) -> Mat {
+let t_1 = sin_cos(a)
+let (s, c) = t_1
+Mat { m: [I, O, O, O, O, c, (-s), O, O, s, c, O] }
+}
+
+pub fn Mat.rot_y(a: f64) -> Mat {
+let t_1 = sin_cos(a)
+let (s, c) = t_1
+Mat { m: [c, O, s, O, O, I, O, O, (-s), O, c, O] }
+}
+
+pub fn Mat.rot_z(a: f64) -> Mat {
+let (s, c) = sin_cos(a)
+Mat { m: [c, (-s), O, O, s, c, O, O, O, O, I, O] }
+}
+
+pub fn Mat.euler_deg(r: V3) -> Mat { Mat.rot_z(deg(r.z)).mul(Mat.rot_y(deg(r.y)).mul(Mat.rot_x(deg(r.x)))) }
+
+@overflow(wrap)
+pub fn Mat.mul(this: Mat, o: Mat) -> Mat {
+let a: [f64; 12] = this.m
+let b: [f64; 12] = o.m
+let out: [f64; 12] = [O; 12]
+for i in 0..3 {
+let j = 0u64
+while j < 4 {
+let s = ((a[i * 4] * b[j]) + (a[((i * 4) + 1)] * b[4u64 + j])) + (a[((i * 4) + 2)] * b[8u64 + j])
+if j == 3 { s += a[((i * 4) + 3)] }
+out[((i * 4) + j)] = s
+j += 1
+}
+}
+Mat { m: out }
+}
+
+pub fn Mat.point(this: Mat, p: V3) -> V3 {
+let m: [f64; 12] = this.m
+v3(((((m[0] * p.x) + (m[1] * p.y)) + (m[2] * p.z)) + m[3]), ((((m[4] * p.x) + (m[5] * p.y)) + (m[6] * p.z)) + m[7]), ((((m[8] * p.x) + (m[9] * p.y)) + (m[10] * p.z)) + m[11]))
+}
+
+pub fn Mat.vector(this: Mat, p: V3) -> V3 {
+let m: [f64; 12] = this.m
+v3((((m[0] * p.x) + (m[1] * p.y)) + (m[2] * p.z)), (((m[4] * p.x) + (m[5] * p.y)) + (m[6] * p.z)), (((m[8] * p.x) + (m[9] * p.y)) + (m[10] * p.z)))
+}
+
+pub fn Mat.det(this: Mat) -> f64 {
+let m: [f64; 12] = this.m
+(((m[0] * ((m[5] * m[10]) - (m[6] * m[9]))) - (m[1] * ((m[4] * m[10]) - (m[6] * m[8])))) + (m[2] * ((m[4] * m[9]) - (m[5] * m[8]))))
 }
 
 @overflow(wrap)
-pub fn V3.max_comp(this: sculptis.math.V3) -> f64 {
-sculptis.math.fmax(this.x, sculptis.math.fmax(this.y, this.z))
+pub fn Rng.new(seed: u64, stream: u64) -> Rng {
+let r = Rng { state: 0u64, inc: ((stream << 1) | 1), key: (((seed ^ (seed >> 32)) & 4294967295)).to_u32(), idx: 0u32, dim: LD, seeds: [[std.simd.u32x8.splat(0u32); 3]; 2], now: [[0u32; 8]; 2] }
+let d = std.simd.u32x8.from_array([0u32, 2u32, 4u32, 6u32, 8u32, 10u32, 12u32, 14u32])
+for i_1 in 0..r.seeds.len() {
+let ps = hashes((std.simd.u32x8.splat(r.key) ^ hashes(d)))
+r.seeds[i_1] = [ps, hashes(ps), hashes((ps ^ std.simd.u32x8.splat(1540483477u32)))]
+d += std.simd.u32x8.splat(16u32)
 }
-
-@overflow(wrap)
-pub fn V3.lum(this: sculptis.math.V3) -> f64 {
-(((0.2126f64 * this.x) + (0.7152f64 * this.y)) + (0.0722f64 * this.z))
-}
-
-@overflow(wrap)
-pub fn Mat.ident() -> sculptis.math.Mat {
-sculptis.math.Mat { m: [sculptis.math.I, sculptis.math.O, sculptis.math.O, sculptis.math.O, sculptis.math.O, sculptis.math.I, sculptis.math.O, sculptis.math.O, sculptis.math.O, sculptis.math.O, sculptis.math.I, sculptis.math.O] }
-}
-
-@overflow(wrap)
-pub fn Mat.translate(t: sculptis.math.V3) -> sculptis.math.Mat {
-sculptis.math.Mat { m: [sculptis.math.I, sculptis.math.O, sculptis.math.O, t.x, sculptis.math.O, sculptis.math.I, sculptis.math.O, t.y, sculptis.math.O, sculptis.math.O, sculptis.math.I, t.z] }
-}
-
-@overflow(wrap)
-pub fn Mat.scale(s: sculptis.math.V3) -> sculptis.math.Mat {
-sculptis.math.Mat { m: [s.x, sculptis.math.O, sculptis.math.O, sculptis.math.O, sculptis.math.O, s.y, sculptis.math.O, sculptis.math.O, sculptis.math.O, sculptis.math.O, s.z, sculptis.math.O] }
-}
-
-@overflow(wrap)
-pub fn Mat.rot_x(a: f64) -> sculptis.math.Mat {
-let t_1 = sculptis.math.sin_cos(a);
-let s: f64 = t_1.0;
-let c: f64 = t_1.1;
-sculptis.math.Mat { m: [sculptis.math.I, sculptis.math.O, sculptis.math.O, sculptis.math.O, sculptis.math.O, c, (-s), sculptis.math.O, sculptis.math.O, s, c, sculptis.math.O] }
-}
-
-@overflow(wrap)
-pub fn Mat.rot_y(a: f64) -> sculptis.math.Mat {
-let t_1 = sculptis.math.sin_cos(a);
-let s: f64 = t_1.0;
-let c: f64 = t_1.1;
-sculptis.math.Mat { m: [c, sculptis.math.O, s, sculptis.math.O, sculptis.math.O, sculptis.math.I, sculptis.math.O, sculptis.math.O, (-s), sculptis.math.O, c, sculptis.math.O] }
-}
-
-@overflow(wrap)
-pub fn Mat.rot_z(a: f64) -> sculptis.math.Mat {
-let t_1 = sculptis.math.sin_cos(a);
-let s: f64 = t_1.0;
-let c: f64 = t_1.1;
-sculptis.math.Mat { m: [c, (-s), sculptis.math.O, sculptis.math.O, s, c, sculptis.math.O, sculptis.math.O, sculptis.math.O, sculptis.math.O, sculptis.math.I, sculptis.math.O] }
-}
-
-@overflow(wrap)
-pub fn Mat.euler_deg(r: sculptis.math.V3) -> sculptis.math.Mat {
-sculptis.math.Mat.mul(sculptis.math.Mat.rot_z(sculptis.math.deg(r.z)), sculptis.math.Mat.mul(sculptis.math.Mat.rot_y(sculptis.math.deg(r.y)), sculptis.math.Mat.rot_x(sculptis.math.deg(r.x))))
-}
-
-@overflow(wrap)
-pub fn Mat.mul(this: sculptis.math.Mat, o: sculptis.math.Mat) -> sculptis.math.Mat {
-let a: [f64; 12] = this.m;
-let b: [f64; 12] = o.m;
-let out: [f64; 12] = [sculptis.math.O; 12];
-let i: u64 = 0u64;
-while (i < 3u64) {
-let j: u64 = 0u64;
-while (j < 4u64) {
-let s: f64 = (((a[(i * 4u64)] * b[j]) + (a[((i * 4u64) + 1u64)] * b[(4u64 + j)])) + (a[((i * 4u64) + 2u64)] * b[(8u64 + j)]));
-if (j == 3u64) {
-s += a[((i * 4u64) + 3u64)];
-};
-out[((i * 4u64) + j)] = s;
-j = (j + 1u64);
-};
-i = (i + 1u64);
-};
-sculptis.math.Mat { m: out }
-}
-
-@overflow(wrap)
-pub fn Mat.point(this: sculptis.math.Mat, p: sculptis.math.V3) -> sculptis.math.V3 {
-let m: [f64; 12] = this.m;
-sculptis.math.v3(((((m[0u64] * p.x) + (m[1u64] * p.y)) + (m[2u64] * p.z)) + m[3u64]), ((((m[4u64] * p.x) + (m[5u64] * p.y)) + (m[6u64] * p.z)) + m[7u64]), ((((m[8u64] * p.x) + (m[9u64] * p.y)) + (m[10u64] * p.z)) + m[11u64]))
-}
-
-@overflow(wrap)
-pub fn Mat.vector(this: sculptis.math.Mat, p: sculptis.math.V3) -> sculptis.math.V3 {
-let m: [f64; 12] = this.m;
-sculptis.math.v3((((m[0u64] * p.x) + (m[1u64] * p.y)) + (m[2u64] * p.z)), (((m[4u64] * p.x) + (m[5u64] * p.y)) + (m[6u64] * p.z)), (((m[8u64] * p.x) + (m[9u64] * p.y)) + (m[10u64] * p.z)))
-}
-
-@overflow(wrap)
-pub fn Mat.det(this: sculptis.math.Mat) -> f64 {
-let m: [f64; 12] = this.m;
-(((m[0u64] * ((m[5u64] * m[10u64]) - (m[6u64] * m[9u64]))) - (m[1u64] * ((m[4u64] * m[10u64]) - (m[6u64] * m[8u64])))) + (m[2u64] * ((m[4u64] * m[9u64]) - (m[5u64] * m[8u64]))))
-}
-
-@overflow(wrap)
-pub fn Rng.new(seed: u64, stream: u64) -> sculptis.math.Rng {
-let r: sculptis.math.Rng = sculptis.math.Rng { state: 0u64, inc: ((stream << 1u64) | 1u64), key: (((seed ^ (seed >> 32u64)) & 4294967295u64)).to_u32(), idx: 0u32, dim: sculptis.math.LD, seeds: [[std.simd.u32x8.splat(0u32); 3]; 2], now: [[0u32; 8]; 2] };
-let d: simd<u32, 8> = std.simd.u32x8.from_array([0u32, 2u32, 4u32, 6u32, 8u32, 10u32, 12u32, 14u32]);
-for i_1 in 0u64..r.seeds.len() {
-let ps: simd<u32, 8> = sculptis.math.hashes((std.simd.u32x8.splat(r.key) ^ sculptis.math.hashes(d)));
-r.seeds[i_1] = [ps, sculptis.math.hashes(ps), sculptis.math.hashes((ps ^ std.simd.u32x8.splat(1540483477u32)))];
-d += std.simd.u32x8.splat(16u32);
-};
-let _ = sculptis.math.Rng.next_u32(mut r);
-r.state = r.state.wrapping_add(seed);
-let _ = sculptis.math.Rng.next_u32(mut r);
+let _ = Rng.next_u32(mut r)
+r.state = r.state.wrapping_add(seed)
+let _ = Rng.next_u32(mut r)
 r
 }
 
 @overflow(wrap)
-pub fn Rng.next_u32(mut this: sculptis.math.Rng) -> u32 {
-let old: u64 = this.state;
-this.state = old.wrapping_mul(6364136223846793005u64).wrapping_add(this.inc);
-let xorshifted: u32 = (((((old >> 18u64) ^ old) >> 27u64) & 4294967295u64)).to_u32();
-let rot: u32 = ((old >> 59u64)).to_u32();
-if (rot == 0u32) {
-xorshifted
-} else {
-((xorshifted >> rot) | (xorshifted << (32u32 - rot)))
+pub fn Rng.next_u32(mut this: Rng) -> u32 {
+let old = this.state
+this.state = old.wrapping_mul(6364136223846793005u64).wrapping_add(this.inc)
+let xorshifted = (((((old >> 18) ^ old) >> 27) & 4294967295)).to_u32()
+let rot = (old >> 59).to_u32()
+if rot == 0 { xorshifted } else { ((xorshifted >> rot) | (xorshifted << (32u32 - rot))) }
 }
+
+pub fn Rng.start(mut this: Rng, i: u32) {
+this.idx = rev32(i)
+this.dim = 0u32
 }
 
 @overflow(wrap)
-pub fn Rng.start(mut this: sculptis.math.Rng, i: u32) {
-this.idx = sculptis.math.rev32(i);
-this.dim = 0u32;
-}
-
-@overflow(wrap)
-pub fn Rng.round(mut this: sculptis.math.Rng, k: u64) {
-let t_1 = this.seeds[(k % 2u64)];
-let ps: simd<u32, 8> = t_1[0];
-let s1: simd<u32, 8> = t_1[1];
-let s2: simd<u32, 8> = t_1[2];
-let z: simd<u32, 8> = sculptis.math.lk(std.simd.u32x8.splat(this.idx), ps);
+pub fn Rng.round(mut this: Rng, k: u64) {
+let t_1 = this.seeds[k % 2]
+let ps = t_1[0]
+let s1 = t_1[1]
+let s2 = t_1[2]
+let z = lk(std.simd.u32x8.splat(this.idx), ps)
 let z_2: simd<u32, 8> = std.simd.u32x8.from_array({
-let a_2 = std.simd.u32x8.to_array(z);
+let a_2 = std.simd.u32x8.to_array(z)
 [a_2[0].swap_bytes(), a_2[1].swap_bytes(), a_2[2].swap_bytes(), a_2[3].swap_bytes(), a_2[4].swap_bytes(), a_2[5].swap_bytes(), a_2[6].swap_bytes(), a_2[7].swap_bytes()]
-});
+})
 let y_2: simd<u32, 8> = {
 let y: simd<u32, 8> = {
 let y: simd<u32, 8> = {
 let y: simd<u32, 8> = {
 let y: simd<u32, 8> = {
-let y: simd<u32, 8> = z_2;
-let n: u32 = 1u32;
-let m: u32 = 1431655765u32;
+let y = z_2
+let n = 1u32
+let m = 1431655765u32
 (y ^ ((y >> std.simd.u32x8.splat(n)) & std.simd.u32x8.splat(m)))
-};
-let n: u32 = 2u32;
-let m: u32 = 858993459u32;
+}
+let n = 2u32
+let m = 858993459u32
 (y ^ ((y >> std.simd.u32x8.splat(n)) & std.simd.u32x8.splat(m)))
-};
-let n: u32 = 4u32;
-let m: u32 = 252645135u32;
+}
+let n = 4u32
+let m = 252645135u32
 (y ^ ((y >> std.simd.u32x8.splat(n)) & std.simd.u32x8.splat(m)))
-};
-let n: u32 = 8u32;
-let m: u32 = 16711935u32;
+}
+let n = 8u32
+let m = 16711935u32
 (y ^ ((y >> std.simd.u32x8.splat(n)) & std.simd.u32x8.splat(m)))
-};
-let n: u32 = 16u32;
-let m: u32 = (~0u32);
+}
+let n = 16u32
+let m = ~0u32
 (y ^ ((y >> std.simd.u32x8.splat(n)) & std.simd.u32x8.splat(m)))
-};
-this.now = [std.simd.u32x8.to_array(sculptis.math.lk(z_2, s1)), std.simd.u32x8.to_array(sculptis.math.lk(y_2, s2))];
+}
+this.now = [std.simd.u32x8.to_array(lk(z_2, s1)), std.simd.u32x8.to_array(lk(y_2, s2))]
 }
 
-@overflow(wrap)
-pub fn Rng.f(mut this: sculptis.math.Rng) -> f64 {
-let d: u64 = (this.dim).to_u64();
-let u: u32 = if (d < (sculptis.math.LD).to_u64()) {
-if ((d % 16u64) == 0u64) {
-sculptis.math.Rng.round(mut this, (d / 16u64));
-};
-this.dim = this.dim.wrapping_add(1u32);
-this.now[(d % 2u64)][((d / 2u64) % 8u64)].swap_bytes()
-} else {
-sculptis.math.Rng.next_u32(mut this)
-};
-((u).to_f64() * 2.3283064365386963e-10f64)
+pub fn Rng.f(mut this: Rng) -> f64 {
+let d = (this.dim).to_u64()
+let u: u32 = if (d < LD.to_u64()) {
+if (d % 16) == 0 { Rng.round(mut this, (d / 16)) }
+this.dim = this.dim.wrapping_add(1u32)
+this.now[d % 2][((d / 2) % 8)].swap_bytes()
+} else { Rng.next_u32(mut this) }
+(u.to_f64() * 2.3283064365386963e-10)
 }
 

@@ -117,17 +117,17 @@ pub fn MinHeap.push_raw(mut this: MinHeap, key: u64, val: u64) {
 /// Builds heap invariant in O(N) time (Floyd's bottom-up heapify).
 pub fn MinHeap.heapify(mut this: MinHeap) {
     let len = this.keys.len()
-    if len <= 1u64 { return }
-    let start = len >> 1u64
-    while start > 0u64 {
-        start -= 1u64
+    if len <= 1 { return }
+    let start = len >> 1
+    while start > 0 {
+        start -= 1
         let i = start
         let k0 = this.keys[i]
         let v0 = this.vals[i]
         loop {
-            let l = (i << 1u64) + 1u64
+            let l = (i << 1) + 1
             if l >= len { break }
-            let r = l + 1u64
+            let r = l + 1
             let c = if r < len && this.keys[r] < this.keys[l] { r } else { l }
             if k0 <= this.keys[c] { break }
             this.keys[i] = this.keys[c]
@@ -454,9 +454,7 @@ pub fn TriBvh.point_inside(this: TriBvh, p: sculptis.math.V3) -> bool {
     while sp > 0 {
         sp -= 1
         let node = this.nodes[stack[sp].to_u64()]
-        if node.hi.x < p.x || oy < node.lo.y || oy > node.hi.y || oz < node.lo.z || oz > node.hi.z {
-            continue
-        }
+        if node.hi.x < p.x || oy < node.lo.y || oy > node.hi.y || oz < node.lo.z || oz > node.hi.z { continue }
         if node.count > 0 {
             let start = node.first.to_u64()
             let end = start + node.count.to_u64()
@@ -668,10 +666,10 @@ pub fn tri_tri_dist2(
     if d2 <= 0.0 { return 0.0 }
     let as_: [sculptis.math.V3; 3] = [a0, a1, a2]
     let bs_: [sculptis.math.V3; 3] = [b0, b1, b2]
-    for i in 0u64..3u64 {
+    for i in 0..3u64 {
         let p0 = as_[i]
         let p1 = as_[(i + 1) % 3]
-        for j in 0u64..3u64 {
+        for j in 0..3u64 {
             let e2 = between2(p0, p1, bs_[j], bs_[(j + 1) % 3])
             if e2 < d2 { d2 = e2 }
         }
@@ -713,9 +711,7 @@ pub fn TriBvh.overlaps_transformed(a: TriBvh, b: TriBvh, m: sculptis.math.Mat, m
                     let (pb_lo, pb_hi) = sculptis.csg.tri_box(tb.a, tb.b, tb.c)
                     if !sculptis.csg.boxes_overlap(pa_lo, pa_hi, pb_lo, pb_hi, 0.0) { continue }
                     if sculptis.csg.enters((p0, p1, p2), (tb.a, tb.b, tb.c), eps)
-                        || sculptis.csg.enters((tb.a, tb.b, tb.c), (p0, p1, p2), eps) {
-                        return true
-                    }
+                        || sculptis.csg.enters((tb.a, tb.b, tb.c), (p0, p1, p2), eps) { return true }
                 }
             }
         } else if na.count == 0 && (nb.count > 0 || na.hi.sub(na.lo).len2() >= nb.hi.sub(nb.lo).len2()) {
@@ -748,8 +744,8 @@ pub fn TriBvh.overlaps_transformed(a: TriBvh, b: TriBvh, m: sculptis.math.Mat, m
 /// Clones a `TriBvh` structure for fast in-place refitting across rigid poses.
 pub fn TriBvh.clone_bvh(this: TriBvh) -> TriBvh {
     TriBvh {
-        nodes: sculptis.rt.copy_of(this.nodes),
-        tris: sculptis.rt.copy_of(this.tris),
+        nodes: this.nodes.clone(),
+        tris: this.tris.clone(),
         lo: this.lo,
         hi: this.hi,
         diag: this.diag,
@@ -842,9 +838,7 @@ pub fn TriBvh.overlaps_refitted(a: TriBvh, b: TriBvh) -> bool {
                     let (pb_lo, pb_hi) = sculptis.csg.tri_box(tb.a, tb.b, tb.c)
                     if !sculptis.csg.boxes_overlap(pa_lo, pa_hi, pb_lo, pb_hi, 0.0) { continue }
                     if sculptis.csg.enters((ta.a, ta.b, ta.c), (tb.a, tb.b, tb.c), eps)
-                        || sculptis.csg.enters((tb.a, tb.b, tb.c), (ta.a, ta.b, ta.c), eps) {
-                        return true
-                    }
+                        || sculptis.csg.enters((tb.a, tb.b, tb.c), (ta.a, ta.b, ta.c), eps) { return true }
                 }
             }
         } else if na.count == 0 && (nb.count > 0 || na.hi.sub(na.lo).len2() >= nb.hi.sub(nb.lo).len2()) {
@@ -899,7 +893,7 @@ pub fn TriBvh.min_dist_refitted(a: TriBvh, b: TriBvh, cap: f64, mut pq: MinHeap)
         if item.0 >= best2_key { break }
         let pair_u64 = item.1
         let ia = (pair_u64 >> 32).to_u32()
-        let ib = (pair_u64 & 4294967295u64).to_u32()
+        let ib = (pair_u64 & 4294967295).to_u32()
         let na = a.nodes[ia.to_u64()]
         let nb = b.nodes[ib.to_u64()]
 

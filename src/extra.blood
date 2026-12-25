@@ -22,12 +22,12 @@ pub fn call(mut it: sculptis.lang.Interp, name: str, mut a: sculptis.lang.Args) 
         "features" | "extrude" | "grid_on" | "vcolor" | "bake_color" | "tangents" | "imprint" | "intent" | "decal_anchor" => {}
         _ => return .Ok(.None)
     }
-    let m = sculptis.lang.Args.base(mut a, "part")?
+    let m = a.base("part")?
     if m.verts.is_empty() { return .Err("$name: needs a part") }
     let v: sculptis.lang.Value = match name {
         "features" => { it.scene.log.push(facts(m))
             sculptis.lang.Value.None }
-        "extrude" => sculptis.lang.mesh_val(extrude(move m, sculptis.lang.Args.word(a, 1, "faces", ""), sculptis.lang.Args.req(a, 2, "d"))?)
+        "extrude" => sculptis.lang.mesh_val(extrude(move m, a.word(1, "faces", ""), a.req(2, "d"))?)
         "grid_on" => sculptis.lang.mesh_val(grid(move m, a)?)
         "vcolor" | "bake_color" => sculptis.lang.mesh_val(sculptis.paint.colour(move m, a)?)
         "tangents" => sculptis.lang.mesh_val(spun(move m, a)?)
@@ -58,7 +58,7 @@ pub fn joined(m: sculptis.mesh.Mesh, tol: f64) -> bool {
         for i in t { parts[at].0.push(vs[i.to_u64()]) }
         parts[at].1.push([b, b + 1, b + 2])
     }
-    let reached: Vec<bool> = sculptis.math.filled(parts.len(), false)
+    let reached = sculptis.math.filled(parts.len(), false)
     let next: Vec<u64> = [0]
     reached[0] = true
     let n: u64 = 1
@@ -94,7 +94,7 @@ pub fn bores(m: sculptis.mesh.Mesh) -> Vec<Bore> {
     let ns: Vec<sculptis.math.V3> = []
     for f in m.faces { ns.push(m.face_normal(f)) }
     for ax in 0..3 {
-        let on: Vec<Vec<u32>> = sculptis.math.lists(m.verts.len())
+        let on = sculptis.math.lists(m.verts.len())
         let parent = sculptis.math.iota(m.faces.len())
         for i in 0..m.faces.len() { if ns[i].axis(ax).abs() < 1e-6 && ns[i].len2() > 0.5 { for v in m.faces[i] {
             for j in on[v.to_u64()] { if ns[i].dot(ns[j.to_u64()]) > 0.64 {
@@ -102,7 +102,7 @@ pub fn bores(m: sculptis.mesh.Mesh) -> Vec<Bore> {
                 let b = sculptis.mesh.find(mut parent, j.to_u64())
                 parent[a] = b } }
             on[v.to_u64()].push(i.to_u32()) } } }
-        let group: Vec<Vec<u32>> = sculptis.math.lists(m.faces.len())
+        let group = sculptis.math.lists(m.faces.len())
         for i in 0..m.faces.len() { if ns[i].axis(ax).abs() < 1e-6 && ns[i].len2() > 0.5 { group[sculptis.mesh.find(mut parent, i)].push(i.to_u32()) } }
         for g in group { if g.len() >= 6 && round_wall(m, ns, g, ax) is .Some(b) { out.push(b) } }
     }
@@ -237,10 +237,10 @@ fn lint_one_part(sc: sculptis.lang.Scene, idx: u64, k: u64) -> LintPart {
     if !joined(m, diag * 1e-4) { ws.push("FLOATING_SHELL ${p.0}: ${sculptis.mesh.shells(m)} separate pieces") }
     if thin * 200 > ts.len() { ws.push("DEGENERATE_FACES ${p.0}: $thin of ${ts.len()} triangles are slivers") }
     let wall_t = v * 2.0 / area
-    if wall_t < diag * [0.005f64, 0.005, 0.01][k] { ws.push("THIN_WALL ${p.0}: walls about ${fx(wall_t)} on a part of ${fx(diag)}${meant(sculptis.shapes.aim(m), "")}") }
+    if wall_t < diag * [0.005f64, 0.005f64, 0.01f64][k] { ws.push("THIN_WALL ${p.0}: walls about ${fx(wall_t)} on a part of ${fx(diag)}${meant(sculptis.shapes.aim(m), "")}") }
     let (small, large) = (d.x.min(d.y).min(d.z), d.max_comp())
     let mid = d.x + d.y + d.z - small - large
-    if large > small * (if mid >= small * 3.0 { [200.0f64, 100.0, 80.0][k] } else { [45.0f64, 25.0, 20.0][k] }) { ws.push("EXTREME_ASPECT ${p.0}: ${fx(large / small)} times as long as thin") }
+    if large > small * (if mid >= small * 3.0f64 { [200.0f64, 100.0f64, 80.0f64][k] } else { [45.0f64, 25.0f64, 20.0f64][k] }) { ws.push("EXTREME_ASPECT ${p.0}: ${fx(large / small)} times as long as thin") }
     LintPart { active: true, lo: lo, hi: hi, vol: v.abs(), bvh: move bvh, warns: move ws }
 }
 
@@ -252,7 +252,7 @@ pub fn lint(sc: sculptis.lang.Scene, how: u64) -> Vec<str> needs { std.tasks.Tas
 
     // Evaluate per-part validity, metrics, and BVH construction in parallel across CPU cores.
     let pids = sculptis.math.iota(np)
-    let pinfo: Vec<LintPart> = if np >= 4u64 {
+    let pinfo: Vec<LintPart> = if np >= 4 {
         std.tasks.par_map_dynamic(pids, 1u64, |idx| { lint_one_part(sc, idx, k) })
     } else {
         let v = Vec.with_capacity<LintPart>(np)
@@ -260,13 +260,11 @@ pub fn lint(sc: sculptis.lang.Scene, how: u64) -> Vec<str> needs { std.tasks.Tas
         v
     }
     for idx in 0..np {
-        for wi in 0..pinfo[idx].warns.len() {
-            out.push(sculptis.text.st(pinfo[idx].warns[wi]))
-        }
+        for wi in 0..pinfo[idx].warns.len() { out.push(pinfo[idx].warns[wi].clone()) }
     }
 
     // Collect close pairs by AABB overlap, then run exact BVH/CSG pair checks in parallel!
-    let gap_scale = [0.0003f64, 0.0005, 0.0005][k]
+    let gap_scale = [0.0003f64, 0.0005f64, 0.0005f64][k]
     let close_pairs: Vec<(u64, u64, f64)> = []
     let overflowed = false
     for i in 0..np {
@@ -279,15 +277,11 @@ pub fn lint(sc: sculptis.lang.Scene, how: u64) -> Vec<str> needs { std.tasks.Tas
             let bh = pinfo[j].hi
             let gap_t = al.min(bl).to(ah.max(bh)) * gap_scale
             if !sculptis.csg.boxes_overlap(al, ah, bl, bh, gap_t) { continue }
-            if close_pairs.len() < 4096u64 {
-                close_pairs.push((i, j, gap_t))
-            } else {
-                overflowed = true
-            }
+            if close_pairs.len() < 4096 { close_pairs.push((i, j, gap_t)) } else { overflowed = true }
         }
     }
     let id = sculptis.math.Mat.ident()
-    let pair_msgs: Vec<str> = if close_pairs.len() >= 4u64 {
+    let pair_msgs: Vec<str> = if close_pairs.len() >= 4 {
         std.tasks.par_map_dynamic(close_pairs, 1u64, |pair| {
             let (i, j, gap_t) = pair
             let (a, b): (view (str, sculptis.mesh.Mesh), view (str, sculptis.mesh.Mesh)) = (sc.parts[i], sc.parts[j])
@@ -308,7 +302,7 @@ pub fn lint(sc: sculptis.lang.Scene, how: u64) -> Vec<str> needs { std.tasks.Tas
         for pi in 0..close_pairs.len() {
             let (i, j, gap_t) = close_pairs[pi]
             let (a, b): (view (str, sculptis.mesh.Mesh), view (str, sculptis.mesh.Mesh)) = (sc.parts[i], sc.parts[j])
-            let msg: str = ""
+            let msg = ""
             if sculptis.spatial.TriBvh.overlaps_transformed(pinfo[i].bvh, pinfo[j].bvh, id, id) {
                 let both = sculptis.csg.boolean_in(a.1.dup(), b.1, sculptis.csg.Op.Intersect).volume().abs()
                 if both > pinfo[i].vol.min(pinfo[j].vol) * 1e-7 {
@@ -326,11 +320,9 @@ pub fn lint(sc: sculptis.lang.Scene, how: u64) -> Vec<str> needs { std.tasks.Tas
         msgs
     }
     for pi in 0..pair_msgs.len() {
-        if !pair_msgs[pi].is_empty() { out.push(sculptis.text.st(pair_msgs[pi])) }
+        if !pair_msgs[pi].is_empty() { out.push(pair_msgs[pi].clone()) }
     }
-    if overflowed {
-        out.push("CONTACT_CHECK_INCOMPLETE: only the first 4096 close pairs were checked")
-    }
+    if overflowed { out.push("CONTACT_CHECK_INCOMPLETE: only the first 4096 close pairs were checked") }
     out
 }
 
@@ -358,22 +350,22 @@ pub fn same_as(name: str) -> view str { match name { "sub" | "diff" => "cut"
 /// slope, heightfield and facets; load_csv and load_json, whose file is already in the script by now.
 pub fn made(name: str, a: sculptis.lang.Args) -> Result<sculptis.lang.Value, str> {
     if name == "slope" { return .Ok(.Str("slope:${sculptis.lang.Args.num(a, 0, "min", 0.0)}:${sculptis.lang.Args.num(a, 1, "max", 180.0)}")) }
-    if name == "load_json" || name == "load_csv" { let v = sculptis.lang.Args.get(a, 0, "path")
-        for w in ["header", "sep", "key"] { let _ = sculptis.lang.Args.kw(a, w) }
+    if name == "load_json" || name == "load_csv" { let v = a.get(0, "path")
+        for w in ["header", "sep", "key"] { let _ = a.kw(w) }
         return match v { .Some(.Str(_)) | .None => .Err("the path must be a plain string in quotes")
             .Some(x) => .Ok(x.clone_clone()) } }
     if name == "facets" { return faceted(a) }
     let rows: Vec<Vec<f64>> = []
-    if sculptis.lang.Args.get(a, 0, "grid") is .Some(.List(xs)) { for i in 0..xs.len() { rows.push(sculptis.lang.nums(.Some(xs[i]), 0.0) ?? []) } }
+    if a.get(0, "grid") is .Some(.List(xs)) { for i in 0..xs.len() { rows.push(sculptis.lang.nums(.Some(xs[i]), 0.0) ?? []) } }
     let (h, w): (u64, u64) = (rows.len(), if rows.is_empty() { 0 } else { rows[0].len() })
     for r in rows { if r.len() != w { w = 0 } }
     if h < 2 || w < 2 { return .Err("heightfield: needs 2 or more rows of 2 or more heights, all as long") }
-    let cell = sculptis.lang.Args.num(a, 1, "cell", 1.0)
-    let zs = sculptis.lang.Args.num(a, 99, "z_scale", 1.0)
+    let cell = a.num(1, "cell", 1.0)
+    let zs = a.num(99, "z_scale", 1.0)
     let (low, high): (f64, f64) = (1e300, -1e300)
     for r in rows { for z in r { low = low.min(z * zs)
             high = high.max(z * zs) } }
-    let base = sculptis.lang.Args.num(a, 99, "base", low - ((high - low) * 1e-3).max(1e-6))
+    let base = a.num(99, "base", low - ((high - low) * 1e-3).max(1e-6))
     if !(cell > 0.0) || !(base < low) || !high.is_finite() { return .Err("heightfield: needs finite heights, cell over 0 and a base below the lowest height") }
     let m = sculptis.mesh.Mesh.new()
     for top in [true, false] { for y in 0..h { for x in 0..w {
@@ -397,8 +389,8 @@ pub fn made(name: str, a: sculptis.lang.Args) -> Result<sculptis.lang.Value, str
 /// facets(points, faces, thickness=): a part from its corners; an open one needs a thickness.
 pub fn faceted(a: sculptis.lang.Args) -> Result<sculptis.lang.Value, str> {
     let m = sculptis.mesh.Mesh.new()
-    if sculptis.lang.Args.get(a, 0, "points") is .Some(v) { m.verts = sculptis.lang.to_pts3(v) ?? [] }
-    if sculptis.lang.Args.get(a, 1, "faces") is .Some(.List(xs)) { for i in 0..xs.len() {
+    if a.get(0, "points") is .Some(v) { m.verts = sculptis.lang.to_pts3(v) ?? [] }
+    if a.get(1, "faces") is .Some(.List(xs)) { for i in 0..xs.len() {
             let f: Vec<u32> = []
             for x in sculptis.lang.nums(.Some(xs[i]), 0.0) ?? [] {
                 if !(x >= 0.0 && x < m.verts.len().to_f64() && x == x.floor()) { return .Err("facets: face $i names a point that is not there") }
@@ -406,7 +398,7 @@ pub fn faceted(a: sculptis.lang.Args) -> Result<sculptis.lang.Value, str> {
             if f.len() < 3 { return .Err("facets: face $i needs 3 or more points") }
             m.faces.push(move f) } }
     if m.faces.is_empty() { return .Err("facets: needs points [(x, y, z), ..] and faces [[0, 1, 2], ..]") }
-    let t = sculptis.lang.Args.num(a, 2, "thickness", 0.0)
+    let t = a.num(2, "thickness", 0.0)
     if t > 0.0 { return .Ok(sculptis.lang.mesh_val(thicken(m, t))) }
     if !sculptis.mesh.is_watertight(m) { return .Err("facets: an open surface needs a thickness") }
     m.orient()
@@ -417,8 +409,8 @@ pub fn faceted(a: sculptis.lang.Args) -> Result<sculptis.lang.Value, str> {
 // shortcut: each corner moves along the mean direction of its faces, so a very sharp fold comes out thinner.
 pub fn thicken(m: sculptis.mesh.Mesh, t: f64) -> sculptis.mesh.Mesh {
     let r = runs(m)
-    let sum: Vec<sculptis.math.V3> = sculptis.math.filled(m.verts.len(), sculptis.math.V3.zero())
-    let count: Vec<f64> = sculptis.math.filled(m.verts.len(), 0.0)
+    let sum = sculptis.math.filled(m.verts.len(), sculptis.math.V3.zero())
+    let count = sculptis.math.filled(m.verts.len(), 0.0f64)
     for i in 0..m.faces.len() { let n = m.face_normal(m.faces[i])
         for v in m.faces[i] { sum[v.to_u64()] = sum[v.to_u64()].add(n)
             count[v.to_u64()] += 1.0 } }
@@ -431,18 +423,18 @@ pub fn thicken(m: sculptis.mesh.Mesh, t: f64) -> sculptis.mesh.Mesh {
         for j in 0..e { let (p, q): (u32, u32) = (m.faces[i][j], m.faces[i][(j + 1) % e])
             low.push((m.faces[i][e - 1 - j].to_u64() + k).to_u32())
             if r.over(p, q).is_none() { b.faces.push([q, p, (p.to_u64() + k).to_u32(), (q.to_u64() + k).to_u32()]) } }
-        b.faces.push(sculptis.rt.copy_of(m.faces[i]))
+        b.faces.push(m.faces[i].clone())
         b.faces.push(move low) }
     b
 }
 
 /// Bars w wide and d high over the chosen faces, every du and dv.
 pub fn grid(move m: sculptis.mesh.Mesh, a: sculptis.lang.Args) -> Result<sculptis.mesh.Mesh, str> {
-    let sel = sculptis.lang.Args.word(a, 1, "faces", "")
-    let step = [sculptis.lang.Args.num(a, 99, "du", 0.0), sculptis.lang.Args.num(a, 99, "dv", 0.0)]
-    let (w, d) = (sculptis.lang.Args.num(a, 99, "w", 0.05), sculptis.lang.Args.num(a, 99, "d", 0.1))
-    let o = sculptis.lang.Args.vec3(a, 99, "origin", sculptis.math.V3.zero())
-    let lo = (sculptis.lang.Args.num(a, 99, "offset", 1.0) - 1.0) * d / 2.0
+    let sel = a.word(1, "faces", "")
+    let step = [a.num(99, "du", 0.0), a.num(99, "dv", 0.0)]
+    let (w, d) = (a.num(99, "w", 0.05), a.num(99, "d", 0.1))
+    let o = a.vec3(99, "origin", sculptis.math.V3.zero())
+    let lo = (a.num(99, "offset", 1.0) - 1.0) * d / 2.0
     if !(step[0] >= 0.0 && step[1] >= 0.0 && step[0] + step[1] > 0.0 && w > 0.0 && d > 0.0) { return .Err("grid_on: needs du= or dv=, and w and d over 0") }
     let r = runs(m)
     let (of, dir) = charts(m, r, sel, 0.9999)
@@ -476,7 +468,7 @@ pub fn grid(move m: sculptis.mesh.Mesh, a: sculptis.lang.Args) -> Result<sculpti
                     bars.faces.push(move g) }
                 i += 1.0 }
             if bars.faces.is_empty() { continue }
-            let cutout = sculptis.csg.boolean_in(sculptis.mesh.Mesh.dup(b), bars, .Intersect)
+            let cutout = sculptis.csg.boolean_in(b.dup(), bars, .Intersect)
             if out.faces.is_empty() { out = cutout } else { out = sculptis.csg.boolean_in(move out, cutout, .Union) } }
     }
     if out.faces.is_empty() { return .Err("grid_on: no bar meets the chosen faces") }
@@ -505,7 +497,7 @@ pub fn next_file(s: str, from_: u64) -> Option<(u64, u64, u64, u64)> {
 
 /// The text of a file as a list in the script language. opts holds key="..", sep="..", header=.
 pub fn table(raw: str, json: bool, opts: str, path: str) -> Result<str, str> {
-    let out: str = ""
+    let out = ""
     if json { let j = match move sculptis.forms.json(raw) { .Some(x) => x
             .None => return .Err("$path is not valid JSON") }
         let key = opt(opts, "key")
@@ -516,9 +508,9 @@ pub fn table(raw: str, json: bool, opts: str, path: str) -> Result<str, str> {
     let by: u32 = if sep.is_empty() { 44 } else { sep.byte(0).to_u32() }
     out.push("[")
     let first = true
-    for l in sculptis.rt.str_split(raw, 10) { let line = sculptis.text.st(sculptis.rt.str_trim(l))
+    for l in sculptis.rt.str_split(raw, 10) { let line = sculptis.rt.str_trim(l).to_owned()
         if line.is_empty() { continue }
-        let row: str = "["
+        let row = "["
         let numbers = true
         for c in sculptis.rt.str_split(line, by) { let w = sculptis.rt.str_trim(c)
             match sculptis.num.parse_f64(w) { .Some(x) if x.is_finite() => { row.push(w) }
@@ -526,7 +518,7 @@ pub fn table(raw: str, json: bool, opts: str, path: str) -> Result<str, str> {
                     row.push(quoted(w)) } }
             row.push(",") }
         // A first line with words in it names the columns.
-        if !(first && (!numbers || sculptis.text.has(opts, "header=true"))) || sculptis.text.has(opts, "header=false") { out.push(row)
+        if !(first && (!numbers || opts.contains("header=true"))) || opts.contains("header=false") { out.push(row)
             out.push("],") }
         first = false }
     out.push("]")
@@ -540,11 +532,11 @@ pub fn opt(opts: str, name: str) -> str {
     let i = sculptis.text.find(opts, name, 0) ?? return ""
     let a = sculptis.text.find(opts, "\"", i) ?? return ""
     let b = sculptis.text.find(opts, "\"", a + 1) ?? return ""
-    sculptis.text.st(opts[a + 1..b])
+    opts[a + 1..b].clone()
 }
 
 pub fn literal(j: view sculptis.forms.J, path: str, mut out: str) -> Result<(), str> {
-    match j { .Num(x) => { sculptis.text.piece_put_to_f64(x, mut out) }
+    match j { .Num(x) => { sculptis.num.put_f64(x, mut out) }
         .Str(s) => { out.push(quoted(s)) }
         .Bool(b) => { out.push(if b { "true" } else { "false" }) }
         .List(xs) => { out.push("[")
@@ -557,20 +549,20 @@ pub fn literal(j: view sculptis.forms.J, path: str, mut out: str) -> Result<(), 
 
 /// between(a, b) for bevel; chord_tol, checkpoint and rollback.
 pub fn state(mut it: sculptis.lang.Interp, name: str, a: sculptis.lang.Args) -> Result<sculptis.lang.Value, str> {
-    if name == "between" { let (x, y) = (sculptis.lang.Args.word(a, 0, "a", ""), sculptis.lang.Args.word(a, 1, "b", ""))
+    if name == "between" { let (x, y) = (a.word(0, "a", ""), a.word(1, "b", ""))
         return .Ok(.Str("between:$x:$y")) }
-    if name == "chord_tol" { let d = sculptis.lang.Args.req(a, 0, "d")
+    if name == "chord_tol" { let d = a.req(0, "d")
         if !(d >= 0.0 && d.is_finite()) { return .Err("chord_tol: needs a distance, or 0 for none") }
         it.chord = d
         return .Ok(.None) }
-    let tag = sculptis.lang.Args.word(a, 0, "tag", "")
-    if name == "checkpoint" { it.marks.push((tag, it.scene.parts.clone(), sculptis.rt.copy_of(it.vars), sculptis.text.st(it.scene.last)))
+    let tag = a.word(0, "tag", "")
+    if name == "checkpoint" { it.marks.push((tag, it.scene.parts.clone(), it.vars.clone(), it.scene.last.clone()))
         return .Ok(.None) }
     let i = it.marks.len()
     while i > 0 { i -= 1
         if it.marks[i].0 == tag { it.scene.parts = it.marks[i].1.clone()
-            it.vars = sculptis.rt.copy_of(it.marks[i].2)
-            it.scene.last = sculptis.text.st(it.marks[i].3)
+            it.vars = it.marks[i].2.clone()
+            it.scene.last = it.marks[i].3.clone()
             return .Ok(.None) } }
     .Err("rollback: no checkpoint \"$tag\"")
 }
@@ -600,7 +592,7 @@ pub fn Runs.over(r: Runs, a: u32, b: u32) -> Option<u64> {
 
 /// Gives each chosen face a number that it shares with the chosen neighbours turned less than limit (a cosine) from the first.
 pub fn charts(m: sculptis.mesh.Mesh, r: Runs, sel: str, limit: f64) -> (Vec<u64>, Vec<sculptis.math.V3>) {
-    let of: Vec<u64> = sculptis.math.filled(m.faces.len(), std.u64.MAX)
+    let of = sculptis.math.filled(m.faces.len(), std.u64.MAX)
     let first: Vec<sculptis.math.V3> = []
     let on = sculptis.paint.chosen(m, sel)
     for i in 0..m.faces.len() {
@@ -648,7 +640,7 @@ pub fn extrude(move m: sculptis.mesh.Mesh, sel: str, d: f64) -> Result<sculptis.
     for i in 0..m.faces.len() {
         let f: view Vec<u32> = m.faces[i]
         let c = of[i]
-        if c == std.u64.MAX { out.faces.push(sculptis.rt.copy_of(m.faces[i]))
+        if c == std.u64.MAX { out.faces.push(m.faces[i].clone())
             continue }
         let top: Vec<u32> = []
         for v in m.faces[i] { top.push((base + slot_of(keys, (c << 32) | v.to_u64())).to_u32()) }
@@ -706,8 +698,8 @@ pub fn unwrap(move m: sculptis.mesh.Mesh, angle: f64, margin: f64) -> Result<scu
     let (of, dir) = charts(m, r, "", sculptis.elementary.trig_of_cos(sculptis.math.deg(angle)))
     let vt: Vec<sculptis.math.V3> = []
     let gs: Vec<Vec<u32>> = []
-    let lo: Vec<sculptis.math.V3> = sculptis.math.filled(dir.len(), sculptis.math.v3(1e300, 1e300, 0.0))
-    let hi: Vec<sculptis.math.V3> = sculptis.math.filled(dir.len(), sculptis.math.v3(-1e300, -1e300, 0.0))
+    let lo = sculptis.math.filled(dir.len(), sculptis.math.v3(1e300, 1e300, 0.0))
+    let hi = sculptis.math.filled(dir.len(), sculptis.math.v3(-1e300, -1e300, 0.0))
     for i in 0..m.faces.len() { let c = of[i]
         let n = dir[c]
         let side = if n.z.abs() > 0.9 { sculptis.math.v3(1.0, 0.0, 0.0) } else { sculptis.math.v3(0.0, 0.0, 1.0) }
@@ -730,7 +722,7 @@ pub fn unwrap(move m: sculptis.mesh.Mesh, angle: f64, margin: f64) -> Result<scu
         tall.push((0.0 - s.y).to_bits() ^ if s.y > 0.0 { std.u64.MAX } else { 0 }) }
     let gap = area.sqrt() * margin
     let row = widest.max(area.sqrt() * 1.1) + gap
-    let at: Vec<sculptis.math.V3> = sculptis.math.filled(dir.len(), sculptis.math.V3.zero())
+    let at = sculptis.math.filled(dir.len(), sculptis.math.V3.zero())
     let (x, y, h, wide): (f64, f64, f64, f64) = (0.0, 0.0, 0.0, 0.0)
     for c in sculptis.math.sort_order(tall) { let s = hi[c].sub(lo[c])
         if x > 0.0 && x + s.x > row { x = 0.0
@@ -746,19 +738,19 @@ pub fn unwrap(move m: sculptis.mesh.Mesh, angle: f64, margin: f64) -> Result<scu
         for g in gs[i] { let q = vt[g.to_u64()].sub(lo[c]).add(at[c]).mul(k)
             vt[g.to_u64()] = sculptis.math.v3(q.x, q.y, 1.0) }
         sculptis.uv.face(m.faces[i], gs[i], m.verts, vt, mut on) }
-    sculptis.mesh.Material.set(mut m.mat[0], .None, move on)
+    m.mat[0].set(.None, move on)
     m.mat[0].tan = 1
     .Ok(move m)
 }
 
 /// tangents(mode="mikk" or "radial", axis=z): which way brushed metal shines, for viewers that show it.
 pub fn spun(move m: sculptis.mesh.Mesh, a: sculptis.lang.Args) -> Result<sculptis.mesh.Mesh, str> {
-    let mode = sculptis.lang.Args.word(a, 1, "mode", "mikk")
-    if sculptis.lang.Args.kw(a, "origin") is .Some(_) { return .Err("tangents: origin= is not supported, the lines run round the middle of the part") }
-    let ax: u64 = match sculptis.lang.Args.kw(a, "axis") { .Some(_) => sculptis.lang.Args.axis(a, 99, 2)
+    let mode = a.word(1, "mode", "mikk")
+    if a.kw("origin") is .Some(_) { return .Err("tangents: origin= is not supported, the lines run round the middle of the part") }
+    let ax: u64 = match a.kw("axis") { .Some(_) => a.axis(99, 2)
         .None => 2 }
     let none: Vec<sculptis.math.V3> = []
-    if sculptis.mesh.Material.uv(m.mat[0], none).is_empty() { m = unwrap(move m, 45.0, 0.01)? }
+    if m.mat[0].uv(none).is_empty() { m = unwrap(move m, 45.0, 0.01)? }
     m.mat[0].tan = match mode { "mikk" => 1
         "radial" => ax.to_u8() + 2
         _ => { return .Err("tangents: mode is mikk or radial") } }
@@ -778,8 +770,8 @@ def oring_groove(r_id, width, depth, z0=0) = revolve([(r_id, z0), (r_id + depth,
 /// The script with the hardware macros in front of its first line, if it uses one that it does not define.
 pub fn with_stdlib(s: str) -> str {
     for w in ["cbore_hole", "heatset_boss", "snap_hook", "gusset", "pip_hinge_leaf", "living_hinge_cuts", "d_shaft", "oring_groove"] {
-        if sculptis.text.has(s, "$w(") && !sculptis.text.has(s, "def $w(") { return "${STDLIB.replace("\n", "; ")}; $s" } }
-    sculptis.text.st(s)
+        if s.contains("$w(") && !s.contains("def $w(") { return "${STDLIB.replace("\n", "; ")}; $s" } }
+    s.clone()
 }
 
 pub const TOPICS: str = "
