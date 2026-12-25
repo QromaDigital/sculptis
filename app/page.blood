@@ -1,4 +1,4 @@
-namespace sculptis.page
+namespace app.page
 
 /// The web build's way in: answers the request that the page has put in place, as the HTTP server would.
 @export("sculptis_answer")

@@ -1,6 +1,5 @@
 Package {
     name: "sculptis"
     version: "0.1.4"
-    entry: "sculptis.main"
-    ffi: Ffi { symbols: ["sc_*", "sculptis_answer"] }
+    ffi: Ffi { symbols: ["sc_*"] }
 }

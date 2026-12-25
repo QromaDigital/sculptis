@@ -325,6 +325,8 @@ def run_benchmark_once(exe: str, workdir: pathlib.Path):
     norm_mcp = []
     for m in mcp_lines:
         mc = json.loads(json.dumps(m))
+        if "serverInfo" in (mc.get("result") or {}):
+            mc["result"]["serverInfo"]["version"] = "0.1.3"  # the version of the saved results; a new release is no mismatch
         if "result" in mc and isinstance(mc["result"], dict) and "content" in mc["result"]:
             for item in mc["result"]["content"]:
                 if item.get("type") == "text":

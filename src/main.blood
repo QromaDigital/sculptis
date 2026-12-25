@@ -1,5 +1,0 @@
-namespace sculptis
-
-pub fn main() {
-    provide { host.Sys, std.tasks.PoolTasks } { cli.run() }
-}

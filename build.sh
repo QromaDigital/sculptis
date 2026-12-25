@@ -3,7 +3,7 @@
 # Needs blood 0.0.21, clang and lld 17 or later, python, and the Windows SDK and Visual C++ libraries on LIB.
 set -e; cd "$(dirname "$0")"; root="$(pwd -W 2>/dev/null || pwd)"; out="$root/${1:-build/sculptis.exe}"; ir="$root/build/ir"; plain="$ir/plain.exe"; mkdir -p "$ir"
 rm -rf "$ir"/*.ll "$ir/obj"; mkdir "$ir/obj"
-(cd src && blood build sculptis.main --emit ir -o "$ir") || exit 1
+(cd app && blood build app.main --emit ir -o "$ir") || exit 1
 export MSYS2_ARG_CONV_EXCL='/'; from="$ir"; lto=-flto; opt=3; cc="clang --target=x86_64-pc-windows-msvc -march=x86-64-v3"
 if [ -n "$QUICK" ]; then lto=; opt=1; else rm -rf "$ir/slim"; python tools/slim.py "$ir" "$ir/slim"; from="$ir/slim"; fi
 ls "$from"/*.ll | xargs -P "$(nproc)" -I{} sh -c "$cc -O$opt $lto"' -Wno-override-module -c "$1" -o "$2/$(basename "$1").obj"' _ {} "$ir/obj"

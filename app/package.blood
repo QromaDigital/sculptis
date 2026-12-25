@@ -1,0 +1,7 @@
+// The program and the web build. The modelling code in src/ is a package of its own, which other Blood projects can use.
+Package {
+    name: "app"
+    entry: "app.main"
+    deps: [Dep { name: "sculptis" }]
+    ffi: Ffi { symbols: ["sc_*", "sculptis_answer"] }
+}

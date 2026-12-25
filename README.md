@@ -60,6 +60,16 @@ const { ok, bytes } = sculptis.eval({ code: 'a = box(1,1,1)', format: 'glb' });
 
 Serve the folder over HTTP to open the page, for example `python -m http.server -d web`.
 
+## In a Blood project
+
+The modelling code in `src/` is a Blood package. Blood 0.0.21 can add it straight from this repository:
+
+```
+blood pkg add github:GamerDubz/sculptis --branch main --path src --name sculptis --caps=Scheduler --allow-ffi
+```
+
+Then call it, for example `sculptis.mesh.make_box(2.0, 3.0, 4.0).volume()`. Reading and writing files is part of the program and is not set up for other projects.
+
 ## Speed
 
 Time to run each job from start to finish, in milliseconds. This compares release 0.1.3 with 0.1.4.
