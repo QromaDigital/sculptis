@@ -1,7 +1,7 @@
 """pack.py IN OUT MAP: the program with its code compressed. tools/unpack.c, which is inside the program, unpacks it.
 MAP is the linker's map; order.txt beside it lists the functions that ordinary runs use, and those are unpacked first."""
 import lzma, os, re, struct, subprocess, sys
-CORE = 384 << 10  # bytes at the front, where the linker puts what most runs use: packed for speed, the rest for size
+CORE = 64 << 20  # bytes at the front that are packed for speed, the rest for size: all of it, as unpacking the rest took 20 ms of nearly every run
 FAST, WARM, REST = 4, 4, 2  # parts, together at most the 64 of unpack.c
 p = bytearray(open(sys.argv[1], 'rb').read())
 get = lambda f, o: struct.unpack_from('<' + f, p, o)
