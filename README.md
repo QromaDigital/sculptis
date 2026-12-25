@@ -27,6 +27,48 @@ Being worked on now, and not in this version yet:
 
 Found a problem? [Open an issue](https://github.com/QromaDigital/sculptis/issues) with the script that shows it.
 
+## Size and performance
+
+Sculptis 0.1.3 against [Bob](https://github.com/Bndrwe/bob) 1.3 and [Sculta](https://github.com/wrong-nebula/sculta) 0.5.1, each the latest release for Windows on 25 December 2026. All three were given the same scripts.
+
+| | Sculptis | Bob | Sculta |
+|---|---|---|---|
+| Program size | **1.15 MB** | 1.21 MB | 8.52 MB |
+| 32 small parts, average | 16.9 ms | **15.2 ms** | 20.1 ms |
+| 6 larger models, average | **75 ms** | 88 ms | 96 ms |
+| Peak memory, small parts | 7.4 MB | **5.1 MB** | 6.3 MB |
+| Closed solids | 38 of 38 | 38 of 38 | 38 of 38 |
+
+A time is the whole run: start the program, build the model, save a GLB. On small parts most of that is Windows starting the program. Bob is faster there on all 32 parts because Sculptis has more to unpack at start; Sculptis is faster than Sculta on all 32.
+
+The larger models, in milliseconds:
+
+| | Sculptis | Bob | Sculta |
+|---|---|---|---|
+| Plate with 441 holes | **239** | 256 | 437 |
+| Ball with 120 dimples | **188** | 235 | 291 |
+| Gear with 60 teeth | **54** | 63 | 71 |
+| One dense sphere cut from another | 144 | 314 | **78** |
+| Panel with 135 vents | 26 | **24** | 59 |
+| Box smoothed six times | 20 | **16** | 19 |
+
+### Pictures
+
+![The same three parts in Sculptis, Bob and Sculta. The first two are path traced and look the same; the third is a shaded preview](docs/compare.png)
+
+Sculptis builds on Bob, and its pictures match Bob's. Of ten scenes, nine of them Bob's own examples, seven came out identical to the pixel and the other three differ too little to see. Sculptis took about 4% less time over the ten. Sculta draws shaded previews and does not path trace.
+
+### How it was measured
+
+On a Ryzen 5 2600 with 16 GB of memory and Windows 11. Times are the median of 12 runs (small parts) and 9 runs (larger models), with the programs taking turns in random order; averages are geometric means. The small parts are Bob's own benchmark set. The larger models were written for this test, so treat them as six examples and not as a verdict. Each GLB was read back to check that it is closed and that its volume agrees; the largest difference was 6%, on a smoothed part where Sculta divides the faces differently.
+
+Every number is in [`bench/`](bench). To run it yourself on Windows:
+
+```
+python bench/compare.py sculptis=build/sculptis.exe bob=bob.exe sculta=sculta.exe
+python bench/compare.py --set large --reps 9 sculptis=build/sculptis.exe bob=bob.exe sculta=sculta.exe
+```
+
 ## Use
 
 ```

@@ -1,0 +1,668 @@
+{
+ "reps": 12,
+ "total": {
+  "sculptis": {
+   "ms": 16.93,
+   "peak_mb": 7.43,
+   "program_bytes": 1146880,
+   "closed": 32,
+   "first_is_faster_on": 0
+  },
+  "bob": {
+   "ms": 15.16,
+   "peak_mb": 5.06,
+   "program_bytes": 1210368,
+   "closed": 32,
+   "first_is_faster_on": 0
+  },
+  "sculta": {
+   "ms": 20.1,
+   "peak_mb": 6.34,
+   "program_bytes": 8516608,
+   "closed": 32,
+   "first_is_faster_on": 32
+  }
+ },
+ "parts": {
+  "arched_bridge": {
+   "sculptis": {
+    "ms": 15.214,
+    "volume": 5.37302440483591,
+    "closed": true,
+    "glb": 6256
+   },
+   "bob": {
+    "ms": 13.336,
+    "volume": 5.37302440483591,
+    "closed": true,
+    "glb": 6252
+   },
+   "sculta": {
+    "ms": 16.629,
+    "volume": 5.373024404835913,
+    "closed": true,
+    "glb": 8284
+   }
+  },
+  "beveled_enclosure": {
+   "sculptis": {
+    "ms": 15.362,
+    "volume": 1.4972509761906243,
+    "closed": true,
+    "glb": 4564
+   },
+   "bob": {
+    "ms": 13.413,
+    "volume": 1.4972509761906243,
+    "closed": true,
+    "glb": 4560
+   },
+   "sculta": {
+    "ms": 16.332,
+    "volume": 1.497280608583093,
+    "closed": true,
+    "glb": 7152
+   }
+  },
+  "bolt": {
+   "sculptis": {
+    "ms": 14.661,
+    "volume": 0.48269115815816077,
+    "closed": true,
+    "glb": 6476
+   },
+   "bob": {
+    "ms": 13.163,
+    "volume": 0.48269115815816077,
+    "closed": true,
+    "glb": 6472
+   },
+   "sculta": {
+    "ms": 16.381,
+    "volume": 0.4826911581581608,
+    "closed": true,
+    "glb": 8452
+   }
+  },
+  "chess_pawn": {
+   "sculptis": {
+    "ms": 20.46,
+    "volume": 0.9750818394221403,
+    "closed": true,
+    "glb": 65508
+   },
+   "bob": {
+    "ms": 19.831,
+    "volume": 0.975081839521194,
+    "closed": true,
+    "glb": 65504
+   },
+   "sculta": {
+    "ms": 27.315,
+    "volume": 0.9750818396350486,
+    "closed": true,
+    "glb": 68204
+   }
+  },
+  "cone_funnel": {
+   "sculptis": {
+    "ms": 20.082,
+    "volume": 0.7161227234446722,
+    "closed": true,
+    "glb": 26876
+   },
+   "bob": {
+    "ms": 17.971,
+    "volume": 0.7161227234446722,
+    "closed": true,
+    "glb": 26872
+   },
+   "sculta": {
+    "ms": 25.589,
+    "volume": 0.7161227234923959,
+    "closed": true,
+    "glb": 27068
+   }
+  },
+  "crossed_cyls": {
+   "sculptis": {
+    "ms": 14.857,
+    "volume": 0.6638149326864523,
+    "closed": true,
+    "glb": 5904
+   },
+   "bob": {
+    "ms": 13.59,
+    "volume": 0.6638149326864523,
+    "closed": true,
+    "glb": 5900
+   },
+   "sculta": {
+    "ms": 18.19,
+    "volume": 0.6638149326864526,
+    "closed": true,
+    "glb": 6880
+   }
+  },
+  "cup_holder": {
+   "sculptis": {
+    "ms": 17.736,
+    "volume": 0.20547903901851758,
+    "closed": true,
+    "glb": 17608
+   },
+   "bob": {
+    "ms": 15.771,
+    "volume": 0.20547903901851758,
+    "closed": true,
+    "glb": 17604
+   },
+   "sculta": {
+    "ms": 20.099,
+    "volume": 0.20547903901851708,
+    "closed": true,
+    "glb": 19924
+   }
+  },
+  "dice": {
+   "sculptis": {
+    "ms": 20.778,
+    "volume": 0.9598233123263252,
+    "closed": true,
+    "glb": 33536
+   },
+   "bob": {
+    "ms": 19.429,
+    "volume": 0.9598233123263252,
+    "closed": true,
+    "glb": 33532
+   },
+   "sculta": {
+    "ms": 24.016,
+    "volume": 0.9598233122953599,
+    "closed": true,
+    "glb": 37740
+   }
+  },
+  "flange_plate": {
+   "sculptis": {
+    "ms": 17.232,
+    "volume": 2.574592655044966,
+    "closed": true,
+    "glb": 22820
+   },
+   "bob": {
+    "ms": 15.605,
+    "volume": 2.574592655044966,
+    "closed": true,
+    "glb": 22816
+   },
+   "sculta": {
+    "ms": 22.385,
+    "volume": 2.5745926550449676,
+    "closed": true,
+    "glb": 26768
+   }
+  },
+  "gear_blank": {
+   "sculptis": {
+    "ms": 20.034,
+    "volume": 1.4357299017063947,
+    "closed": true,
+    "glb": 22528
+   },
+   "bob": {
+    "ms": 17.738,
+    "volume": 1.4357299017063947,
+    "closed": true,
+    "glb": 22520
+   },
+   "sculta": {
+    "ms": 24.033,
+    "volume": 1.435729901706394,
+    "closed": true,
+    "glb": 35472
+   }
+  },
+  "hex_nut": {
+   "sculptis": {
+    "ms": 16.091,
+    "volume": 1.393460680558774,
+    "closed": true,
+    "glb": 10940
+   },
+   "bob": {
+    "ms": 14.011,
+    "volume": 1.393460680558774,
+    "closed": true,
+    "glb": 10936
+   },
+   "sculta": {
+    "ms": 18.022,
+    "volume": 1.3934606805587713,
+    "closed": true,
+    "glb": 15328
+   }
+  },
+  "hollow_cube": {
+   "sculptis": {
+    "ms": 14.478,
+    "volume": 0.8319999084472656,
+    "closed": true,
+    "glb": 4348
+   },
+   "bob": {
+    "ms": 13.103,
+    "volume": 0.8319999084472656,
+    "closed": true,
+    "glb": 4344
+   },
+   "sculta": {
+    "ms": 17.442,
+    "volume": 0.8319999084472671,
+    "closed": true,
+    "glb": 6148
+   }
+  },
+  "keycap": {
+   "sculptis": {
+    "ms": 16.581,
+    "volume": 0.4577643086387052,
+    "closed": true,
+    "glb": 7008
+   },
+   "bob": {
+    "ms": 14.272,
+    "volume": 0.4577643086387052,
+    "closed": true,
+    "glb": 7000
+   },
+   "sculta": {
+    "ms": 17.854,
+    "volume": 0.45777498694537627,
+    "closed": true,
+    "glb": 11048
+   }
+  },
+  "knob": {
+   "sculptis": {
+    "ms": 18.075,
+    "volume": 0.999170571918238,
+    "closed": true,
+    "glb": 25788
+   },
+   "bob": {
+    "ms": 17.492,
+    "volume": 0.9991705719182375,
+    "closed": true,
+    "glb": 25784
+   },
+   "sculta": {
+    "ms": 23.795,
+    "volume": 0.9991705718535141,
+    "closed": true,
+    "glb": 26536
+   }
+  },
+  "l_bracket": {
+   "sculptis": {
+    "ms": 16.509,
+    "volume": 1.2833685049936463,
+    "closed": true,
+    "glb": 13648
+   },
+   "bob": {
+    "ms": 14.578,
+    "volume": 1.2833685049936463,
+    "closed": true,
+    "glb": 13644
+   },
+   "sculta": {
+    "ms": 19.148,
+    "volume": 1.2833685049936474,
+    "closed": true,
+    "glb": 15784
+   }
+  },
+  "lens_cap": {
+   "sculptis": {
+    "ms": 18.885,
+    "volume": 0.5585230335968234,
+    "closed": true,
+    "glb": 20908
+   },
+   "bob": {
+    "ms": 16.005,
+    "volume": 0.5585230335968234,
+    "closed": true,
+    "glb": 20904
+   },
+   "sculta": {
+    "ms": 21.368,
+    "volume": 0.5585230336913987,
+    "closed": true,
+    "glb": 22280
+   }
+  },
+  "mirrored_bracket": {
+   "sculptis": {
+    "ms": 16.134,
+    "volume": 0.21404908666830455,
+    "closed": true,
+    "glb": 9412
+   },
+   "bob": {
+    "ms": 14.54,
+    "volume": 0.21404908666830455,
+    "closed": true,
+    "glb": 9408
+   },
+   "sculta": {
+    "ms": 18.054,
+    "volume": 0.21404908666830458,
+    "closed": true,
+    "glb": 12476
+   }
+  },
+  "pedestal_bowl": {
+   "sculptis": {
+    "ms": 15.368,
+    "volume": 0.5820126366811005,
+    "closed": true,
+    "glb": 31648
+   },
+   "bob": {
+    "ms": 13.404,
+    "volume": 0.5820126366811005,
+    "closed": true,
+    "glb": 31644
+   },
+   "sculta": {
+    "ms": 17.229,
+    "volume": 0.5820126348009849,
+    "closed": true,
+    "glb": 32464
+   }
+  },
+  "pegboard": {
+   "sculptis": {
+    "ms": 18.4,
+    "volume": 1.145138530238086,
+    "closed": true,
+    "glb": 28840
+   },
+   "bob": {
+    "ms": 16.883,
+    "volume": 1.145138530238086,
+    "closed": true,
+    "glb": 28836
+   },
+   "sculta": {
+    "ms": 24.403,
+    "volume": 1.14513853023808,
+    "closed": true,
+    "glb": 34208
+   }
+  },
+  "pipe_elbow": {
+   "sculptis": {
+    "ms": 20.072,
+    "volume": 3.0966426756052696,
+    "closed": true,
+    "glb": 18712
+   },
+   "bob": {
+    "ms": 17.657,
+    "volume": 3.0966426756052696,
+    "closed": true,
+    "glb": 18708
+   },
+   "sculta": {
+    "ms": 28.374,
+    "volume": 3.0966426756278502,
+    "closed": true,
+    "glb": 20352
+   }
+  },
+  "pipe_tee": {
+   "sculptis": {
+    "ms": 23.002,
+    "volume": 3.1302452035408947,
+    "closed": true,
+    "glb": 53784
+   },
+   "bob": {
+    "ms": 22.76,
+    "volume": 3.1302452035409125,
+    "closed": true,
+    "glb": 53780
+   },
+   "sculta": {
+    "ms": 32.221,
+    "volume": 3.130245204730784,
+    "closed": true,
+    "glb": 59316
+   }
+  },
+  "shelled_box": {
+   "sculptis": {
+    "ms": 14.247,
+    "volume": 0.39628805916214016,
+    "closed": true,
+    "glb": 2240
+   },
+   "bob": {
+    "ms": 12.745,
+    "volume": 0.39628805916214016,
+    "closed": true,
+    "glb": 2236
+   },
+   "sculta": {
+    "ms": 16.249,
+    "volume": 0.39628805916214044,
+    "closed": true,
+    "glb": 3252
+   }
+  },
+  "slotted_block": {
+   "sculptis": {
+    "ms": 16.032,
+    "volume": 5.307931658887412,
+    "closed": true,
+    "glb": 9956
+   },
+   "bob": {
+    "ms": 14.048,
+    "volume": 5.307931658887412,
+    "closed": true,
+    "glb": 9952
+   },
+   "sculta": {
+    "ms": 17.994,
+    "volume": 5.307931658887413,
+    "closed": true,
+    "glb": 11712
+   }
+  },
+  "spool": {
+   "sculptis": {
+    "ms": 17.408,
+    "volume": 1.0003686001007714,
+    "closed": true,
+    "glb": 22048
+   },
+   "bob": {
+    "ms": 15.591,
+    "volume": 1.0003686001007714,
+    "closed": true,
+    "glb": 22044
+   },
+   "sculta": {
+    "ms": 21.421,
+    "volume": 1.000368600100771,
+    "closed": true,
+    "glb": 25660
+   }
+  },
+  "step_block": {
+   "sculptis": {
+    "ms": 14.183,
+    "volume": 1.800000011920929,
+    "closed": true,
+    "glb": 2616
+   },
+   "bob": {
+    "ms": 13.015,
+    "volume": 1.800000011920929,
+    "closed": true,
+    "glb": 2612
+   },
+   "sculta": {
+    "ms": 16.289,
+    "volume": 1.8000000119209285,
+    "closed": true,
+    "glb": 3772
+   }
+  },
+  "stepped_shaft": {
+   "sculptis": {
+    "ms": 15.854,
+    "volume": 3.5960528992843397,
+    "closed": true,
+    "glb": 39396
+   },
+   "bob": {
+    "ms": 13.711,
+    "volume": 3.5960528992843397,
+    "closed": true,
+    "glb": 39392
+   },
+   "sculta": {
+    "ms": 18.439,
+    "volume": 3.596052899284342,
+    "closed": true,
+    "glb": 40264
+   }
+  },
+  "subdiv_blob": {
+   "sculptis": {
+    "ms": 15.126,
+    "volume": 0.5683540760201379,
+    "closed": true,
+    "glb": 9084
+   },
+   "bob": {
+    "ms": 12.948,
+    "volume": 0.5683540760201379,
+    "closed": true,
+    "glb": 9076
+   },
+   "sculta": {
+    "ms": 16.087,
+    "volume": 0.6074779307066119,
+    "closed": true,
+    "glb": 14480
+   }
+  },
+  "subdiv_mug": {
+   "sculptis": {
+    "ms": 18.937,
+    "volume": 0.6894545515442859,
+    "closed": true,
+    "glb": 28364
+   },
+   "bob": {
+    "ms": 16.296,
+    "volume": 0.6894545515442859,
+    "closed": true,
+    "glb": 28356
+   },
+   "sculta": {
+    "ms": 23.45,
+    "volume": 0.6894337130623374,
+    "closed": true,
+    "glb": 31704
+   }
+  },
+  "table_frame": {
+   "sculptis": {
+    "ms": 14.222,
+    "volume": 0.4538880415191657,
+    "closed": true,
+    "glb": 4364
+   },
+   "bob": {
+    "ms": 12.839,
+    "volume": 0.4538880415191657,
+    "closed": true,
+    "glb": 4360
+   },
+   "sculta": {
+    "ms": 15.618,
+    "volume": 0.4538880415191667,
+    "closed": true,
+    "glb": 6564
+   }
+  },
+  "torus_link": {
+   "sculptis": {
+    "ms": 19.143,
+    "volume": 1.528992474735896,
+    "closed": true,
+    "glb": 37868
+   },
+   "bob": {
+    "ms": 17.295,
+    "volume": 1.528992474735892,
+    "closed": true,
+    "glb": 37864
+   },
+   "sculta": {
+    "ms": 23.279,
+    "volume": 1.5289924712405938,
+    "closed": true,
+    "glb": 38176
+   }
+  },
+  "vent_panel": {
+   "sculptis": {
+    "ms": 15.074,
+    "volume": 0.3600000149011617,
+    "closed": true,
+    "glb": 9004
+   },
+   "bob": {
+    "ms": 13.187,
+    "volume": 0.3600000149011617,
+    "closed": true,
+    "glb": 9000
+   },
+   "sculta": {
+    "ms": 17.606,
+    "volume": 0.36000001490116074,
+    "closed": true,
+    "glb": 12956
+   }
+  },
+  "washer": {
+   "sculptis": {
+    "ms": 16.224,
+    "volume": 0.18066519080766336,
+    "closed": true,
+    "glb": 16360
+   },
+   "bob": {
+    "ms": 14.394,
+    "volume": 0.18066519080766336,
+    "closed": true,
+    "glb": 16352
+   },
+   "sculta": {
+    "ms": 19.797,
+    "volume": 0.18066519080766325,
+    "closed": true,
+    "glb": 18484
+   }
+  }
+ }
+}

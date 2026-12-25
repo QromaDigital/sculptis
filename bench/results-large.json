@@ -1,0 +1,148 @@
+{
+ "reps": 9,
+ "total": {
+  "sculptis": {
+   "ms": 74.85,
+   "peak_mb": 21.68,
+   "program_bytes": 1146880,
+   "closed": 6,
+   "first_is_faster_on": 0
+  },
+  "bob": {
+   "ms": 87.62,
+   "peak_mb": 17.31,
+   "program_bytes": 1210368,
+   "closed": 6,
+   "first_is_faster_on": 4
+  },
+  "sculta": {
+   "ms": 95.77,
+   "peak_mb": 22.36,
+   "program_bytes": 8516608,
+   "closed": 6,
+   "first_is_faster_on": 4
+  }
+ },
+ "parts": {
+  "dense_spheres": {
+   "sculptis": {
+    "ms": 143.695,
+    "volume": 2.2240636125593327,
+    "closed": true,
+    "glb": 411008
+   },
+   "bob": {
+    "ms": 314.476,
+    "volume": 2.2240636125593327,
+    "closed": true,
+    "glb": 411004
+   },
+   "sculta": {
+    "ms": 77.75,
+    "volume": 2.224065834717657,
+    "closed": true,
+    "glb": 418000
+   }
+  },
+  "gear_60_teeth": {
+   "sculptis": {
+    "ms": 53.799,
+    "volume": 5.311166864953589,
+    "closed": true,
+    "glb": 152064
+   },
+   "bob": {
+    "ms": 62.613,
+    "volume": 5.311166864953612,
+    "closed": true,
+    "glb": 152060
+   },
+   "sculta": {
+    "ms": 71.114,
+    "volume": 5.310359066674627,
+    "closed": true,
+    "glb": 173560
+   }
+  },
+  "golf_ball": {
+   "sculptis": {
+    "ms": 187.923,
+    "volume": 3.887175887454635,
+    "closed": true,
+    "glb": 1067444
+   },
+   "bob": {
+    "ms": 235.142,
+    "volume": 3.887175887479787,
+    "closed": true,
+    "glb": 1067440
+   },
+   "sculta": {
+    "ms": 290.85,
+    "volume": 3.8852268606275895,
+    "closed": true,
+    "glb": 1033640
+   }
+  },
+  "plate_441_holes": {
+   "sculptis": {
+    "ms": 239.054,
+    "volume": 177.69977254448548,
+    "closed": true,
+    "glb": 1707108
+   },
+   "bob": {
+    "ms": 256.048,
+    "volume": 177.69977254448548,
+    "closed": true,
+    "glb": 1707104
+   },
+   "sculta": {
+    "ms": 436.697,
+    "volume": 177.6997725444841,
+    "closed": true,
+    "glb": 2039516
+   }
+  },
+  "subdivided": {
+   "sculptis": {
+    "ms": 19.614,
+    "volume": 0.32892450067256285,
+    "closed": true,
+    "glb": 56336
+   },
+   "bob": {
+    "ms": 15.721,
+    "volume": 0.32892450067256285,
+    "closed": true,
+    "glb": 56328
+   },
+   "sculta": {
+    "ms": 18.638,
+    "volume": 0.32892450067256285,
+    "closed": true,
+    "glb": 56252
+   }
+  },
+  "vents_135": {
+   "sculptis": {
+    "ms": 25.823,
+    "volume": 19.01409852914555,
+    "closed": true,
+    "glb": 101464
+   },
+   "bob": {
+    "ms": 24.283,
+    "volume": 19.01409852914555,
+    "closed": true,
+    "glb": 101460
+   },
+   "sculta": {
+    "ms": 58.947,
+    "volume": 19.014107814690597,
+    "closed": true,
+    "glb": 156484
+   }
+  }
+ }
+}
