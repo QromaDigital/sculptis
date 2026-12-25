@@ -2,13 +2,30 @@
 
 A 3D modelling and rendering engine for AI agents and for scripts, written in [Blood](https://github.com/anomalyco/blood). A short text script goes in; a mesh, a picture or a drawing comes out. It is one Windows program with no other files needed, and it also runs in the browser.
 
+![A walnut table with a blue vase, a copper bowl and a brass lamp, rendered by Sculptis](docs/table.png)
+
+The whole scene is [13 lines of text](examples/table.pipe). A smaller example, a plate with rounded corners and four holes, checked as it is built:
+
 ```
 units("mm")
 plate = box(60, 40, 5, z0=0) | bevel(vertical, 4, segs=6) | cut(cyl(2.5, 20), at=[(x, y, 0) for x in (-24, 24) for y in (-14, 14)])
 assert section_loops(plate, 2.5) == 5, "four holes"
 ```
 
-Download `sculptis.exe` from the [latest release](https://github.com/GamerDubz/sculptis/releases/latest), or build it as shown below. The Windows program is about 1.1 MB. It unpacks frequently used code at startup and the rest on demand.
+Download `sculptis.exe` from the [latest release](https://github.com/QromaDigital/sculptis/releases/latest), or build it as shown below. The Windows program is about 1.1 MB. It unpacks frequently used code at startup and the rest on demand.
+
+## Status
+
+Sculptis is young and still being worked on. Version 0.1.3 is the latest complete version, and it is what you find here. The script language may still change between versions.
+
+Being worked on now, and not in this version yet:
+
+- Faster cuts, mesh reduction, 2D shapes and clearance checks on large models.
+- Faster STEP export.
+- An MCP server that remembers earlier steps, so an agent does not rebuild the whole model on every turn.
+- A benchmark suite that also checks that the output stays the same.
+
+Found a problem? [Open an issue](https://github.com/QromaDigital/sculptis/issues) with the script that shows it.
 
 ## Use
 
@@ -26,6 +43,10 @@ sculptis doctor                                          checks that everything 
 sculptis ledger session.jsonl                            sums up a recorded session
 sculptis spec                                            the language; also: spec more, stdlib, gbnf, compact
 ```
+
+![An aluminium flange with a bore and six bolt holes](docs/flange.png)
+
+That is [`examples/flange.pipe`](examples/flange.pipe): `sculptis eval examples/flange.pipe --render flange.png --out flange.step`
 
 By default, `--out` saves the last part. Add `--scene` to save all visible parts. GLB preserves vertex colours, materials on individual faces, tangents and decal anchors. See `sculptis spec more` for the script commands.
 
