@@ -1455,7 +1455,7 @@ let bores: Vec<sculptis.extra.Bore> = []
 if !notes.is_empty() {
     for i in 0..this.parts.len() { for bore in sculptis.extra.bores(this.parts[i].1) { bores.push(bore) } }
 }
-let views: Vec<(str, str, u64)> = if this.sh.pos.len() >= 100000 {
+let views: Vec<(str, str, u64)> = if this.sh.pos.len() >= 2000 {
     let sides_v: Vec<u64> = [0u64, 1u64, 2u64]
     std.tasks.par_map_dynamic(sides_v, 1u64, |side| { draw_one_view(this, lo, k, side) })
 } else {

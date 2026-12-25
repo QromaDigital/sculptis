@@ -249,10 +249,10 @@ pub fn lint(sc: sculptis.lang.Scene, how: u64) -> Vec<str> needs { std.tasks.Tas
     let np = sc.parts.len()
     if np == 0 { out.push("EMPTY_SCENE: no part to check") }
 
-    // Evaluate per-part validity and metrics without spawning heavy thread pools on small scenes.
+    // Evaluate per-part validity and metrics on one thread when the scene is small.
     let total_faces: u64 = 0
     for idx in 0..np { total_faces += sc.parts[idx].1.faces.len() }
-    let pinfo: Vec<LintPart> = if np >= 4 && total_faces >= 100000 {
+    let pinfo: Vec<LintPart> = if np >= 4 && total_faces >= 2000 {
         let pids = sculptis.math.iota(np)
         std.tasks.par_map_dynamic(pids, 1u64, |idx| { lint_one_part(sc, idx, k) })
     } else {
@@ -293,7 +293,7 @@ pub fn lint(sc: sculptis.lang.Scene, how: u64) -> Vec<str> needs { std.tasks.Tas
         }
     }
     let id = sculptis.math.Mat.ident()
-    let pair_msgs: Vec<str> = if close_pairs.len() >= 128 && total_faces >= 100000 {
+    let pair_msgs: Vec<str> = if close_pairs.len() >= 4 && total_faces >= 2000 {
         std.tasks.par_map_dynamic(close_pairs, 1u64, |pair| {
             let (i, j, gap_t) = pair
             let (a, b): (view (str, sculptis.mesh.Mesh), view (str, sculptis.mesh.Mesh)) = (sc.parts[i], sc.parts[j])

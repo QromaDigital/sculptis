@@ -1,7 +1,7 @@
 // Low-footprint, page-returning allocator replacing malloc/_aligned_malloc on Windows.
 // - Small blocks (<= 16 KiB): lock-free per-thread micro-cache backed by shared 64 KiB VirtualAlloc
 //   spans with 4 KiB on-demand page commit and immediate VirtualFree when empty.
-// - Medium blocks (16 KiB .. 4 MiB): bounded 6 MiB reuse cache eliminating zero-page fault thrash
+// - Medium blocks (16 KiB .. 4 MiB): bounded 12 MiB reuse cache eliminating zero-page fault thrash
 //   on transient Vecs while preventing unbounded slab growth.
 // - Large blocks (> 4 MiB): direct VirtualAlloc / immediate VirtualFree.
 // - sc_trim() flushes all caches between HTTP server requests so idle workers drop near zero heap.
@@ -49,11 +49,11 @@ static Bin bins[NUM_CLS];
 static __declspec(thread) void *tls_head[NUM_CLS];
 static __declspec(thread) uint16_t tls_cnt[NUM_CLS];
 
-// Bounded medium-block reuse cache (16 KiB .. 4 MiB, total <= 6 MiB) + 32-span (<= 2 MiB) small-span pool.
-#define MED_SLOTS   32
+// Bounded medium-block reuse cache (16 KiB .. 4 MiB, total <= 12 MiB) + 256-span (<= 16 MiB) small-span pool.
+#define MED_SLOTS   64
 #define MED_MAX     (4u << 20)
-#define MED_BUDGET  (6u << 20)
-#define POOL_SLOTS  32
+#define MED_BUDGET  (12u << 20)
+#define POOL_SLOTS  256
 static SRWLOCK med_lock;
 static size_t med_bytes;
 static struct { void *base; size_t size; } med_cache[MED_SLOTS];
