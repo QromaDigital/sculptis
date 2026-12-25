@@ -49,6 +49,8 @@ pub struct Material {
 pub struct More {
     pub bind: Option<Vec<sculptis.rig.Bind>>
     pub uv: Vec<sculptis.math.V3>
+    /// Compact triangle-aligned UVs `(u, v)` (3 per triangle, implicit `z = 1.0`) — 3x smaller than `uv` soup.
+    pub uv_tri: Vec<[f64; 2]>
     pub axes: [sculptis.math.V3; 3]
     pub fur: Option<Vec<Fur>>
     pub paint: Vec<sculptis.math.V3>
@@ -1898,6 +1900,13 @@ let bind_2: Option<Vec<sculptis.rig.Bind>> = (match move bind {
 .None => Option<Vec<sculptis.rig.Bind>>.None
 })
 })
+let uv_tri_2: Vec<[f64; 2]> = match uv {
+    .Some(_) => Vec.new<[f64; 2]>()
+    .None => match this.more {
+        .Some(o_m) => o_m[0].uv_tri.clone()
+        .None => Vec.new<[f64; 2]>()
+    }
+}
 let uv_2: Vec<sculptis.math.V3> = (match move uv {
 .Some(o_3) => o_3
 .None => {
@@ -1927,7 +1936,7 @@ let looks_2: Vec<Material> = (match this.looks() {
 })
 let (tags_2, notes_2): (Vec<str>, Vec<(str, str, [sculptis.math.V3; 4])>) = match this.more { .Some(o_7) => (o_7[0].tags.clone(), o_7[0].notes.clone())
 .None => ([], []) }
-this.more = Option<Vec<More>>.Some(sculptis.rt.boxed(More { bind: bind_2, uv: uv_2, axes: axes, fur: fur_2, paint: paint_2, looks: looks_2, tags: tags_2, notes: notes_2 }))
+this.more = Option<Vec<More>>.Some(sculptis.rt.boxed(More { bind: bind_2, uv: uv_2, uv_tri: uv_tri_2, axes: axes, fur: fur_2, paint: paint_2, looks: looks_2, tags: tags_2, notes: notes_2 }))
 }
 
 pub fn Material.set_fur(mut this: Material, f: Fur) {
@@ -2507,6 +2516,27 @@ this.mat[0].keep(move b, Option<Vec<sculptis.math.V3>>.None, this.mat[0].axes(),
 /// The corners of the triangles with their texture coordinates (which = 0) or colours (which = 1).
 @overflow(wrap)
 pub fn Mesh.soup(this: Mesh, which: u64, mut out: Vec<sculptis.math.V3>) {
+if which == 0 && this.mat[0].has_uv_tri() {
+    let (vs, ts) = this.tri_mesh()
+    if this.mat[0].more is .Some(x) {
+        let ut: view Vec<[f64; 2]> = x[0].uv_tri
+        if ut.len() == ts.len() * 3 {
+            out.reserve(ts.len() * 6)
+            for i_2 in 0..ts.len() {
+                let c = ts[i_2]
+                out.push(vs[c[0].to_u64()])
+                out.push(vs[c[1].to_u64()])
+                out.push(vs[c[2].to_u64()])
+                let base = i_2 * 3
+                let u0 = ut[base]; let u1 = ut[base + 1]; let u2 = ut[base + 2]
+                out.push(sculptis.math.v3(u0[0], u0[1], 1.0))
+                out.push(sculptis.math.v3(u1[0], u1[1], 1.0))
+                out.push(sculptis.math.v3(u2[0], u2[1], 1.0))
+            }
+            return
+        }
+    }
+}
 let nil_ps: Vec<sculptis.math.V3> = []
 let s: [sculptis.math.V3] = this.mat[0].sheet(which, nil_ps)
 let (vs, ts) = this.tri_mesh()
@@ -2523,11 +2553,34 @@ j += 6
 }
 }
 
-pub fn Mesh.uvs(this: Mesh) -> Vec<sculptis.math.V3> { this.values(0u64) }
+pub fn Mesh.uvs(this: Mesh) -> Vec<sculptis.math.V3> {
+    if this.mat[0].more is .Some(x) {
+        if !x[0].uv_tri.is_empty() {
+            let ut: view Vec<[f64; 2]> = x[0].uv_tri
+            let out = Vec.with_capacity<sculptis.math.V3>(ut.len())
+            for i in 0..ut.len() {
+                let p = ut[i]
+                out.push(sculptis.math.v3(p[0], p[1], 1.0))
+            }
+            return out
+        }
+    }
+    this.values(0u64)
+}
+
+/// Converts compact triangle-aligned UVs (`uv_tri`) into position-keyed UV soup before topology-changing ops.
+pub fn Mesh.materialize_uv(mut this: Mesh) {
+    if this.mat[0].has_uv_tri() {
+        let out: Vec<sculptis.math.V3> = []
+        this.soup(0u64, mut out)
+        this.mat[0].set(Option<Vec<sculptis.rig.Bind>>.None, move out)
+    }
+}
 
 /// Texture coordinates (which = 0) or colours (which = 1), three a triangle, or none.
 @overflow(wrap)
 pub fn Mesh.values(this: Mesh, which: u64) -> Vec<sculptis.math.V3> {
+if which == 0 && this.mat[0].has_uv_tri() { return this.uvs() }
 let nil_ps: Vec<sculptis.math.V3> = []
 let all_: Vec<sculptis.math.V3> = []
 let out: Vec<sculptis.math.V3> = []
@@ -2541,14 +2594,38 @@ out
 }
 
 pub fn Mesh.uv_with(mut this: Mesh, b: Mesh) {
-let nil_ps: Vec<sculptis.math.V3> = []
 sculptis.paint.join(mut this, b)
-if (!this.mat[0].uv(nil_ps).is_empty()) || (!b.mat[0].uv(nil_ps).is_empty()) {
+if this.mat[0].has_uv() || b.mat[0].has_uv() {
 let out: Vec<sculptis.math.V3> = []
 this.soup(0u64, mut out)
 b.soup(0u64, mut out)
 this.mat[0].set(Option<Vec<sculptis.rig.Bind>>.None, move out)
 }
+}
+
+/// Whether this material carries texture coordinates (in either position-soup or compact `uv_tri` form).
+pub fn Material.has_uv(this: Material) -> bool {
+    match this.more {
+        .Some(x) => (!x[0].uv.is_empty()) || (!x[0].uv_tri.is_empty())
+        .None => false
+    }
+}
+
+pub fn Material.has_uv_tri(this: Material) -> bool {
+    match this.more {
+        .Some(x) => !x[0].uv_tri.is_empty()
+        .None => false
+    }
+}
+
+pub fn Material.set_uv_tri(mut this: Material, move uv_tri: Vec<[f64; 2]>) {
+    if this.more is .None { this.set(.None, []) }
+    let old: Option<Vec<More>> = std.mem.replace(mut this.more, Option<Vec<More>>.None)
+    if move old is .Some(x) {
+        x[0].uv.clear()
+        x[0].uv_tri = uv_tri
+        this.more = .Some(move x)
+    }
 }
 
 /// The coordinates on the textures, three for each triangle, or none.
@@ -2583,7 +2660,7 @@ pub fn Material.looks(m: Material) -> Option<view Vec<Material>> { match m.more 
 pub fn Material.set_sheet(mut this: Material, which: u64, move s: Vec<sculptis.math.V3>) {
     if this.more is .None { this.set(.None, []) }
     let old: Option<Vec<More>> = std.mem.replace(mut this.more, Option<Vec<More>>.None)
-    if move old is .Some(x) { if which == 0 { x[0].uv = s } else { x[0].paint = s }
+    if move old is .Some(x) { if which == 0 { x[0].uv = s; x[0].uv_tri.clear() } else { x[0].paint = s }
         this.more = .Some(move x) } }
 
 /// The colours and the materials they name; all white with no other material is the same as none.

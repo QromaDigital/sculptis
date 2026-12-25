@@ -262,6 +262,7 @@ pub enum Value {
     Mesh(sculptis.mesh.Mesh)
     Sym(str)
     Rig(sculptis.rig.Rig)
+    PartRef
     None
 }
 
@@ -1037,7 +1038,7 @@ match v {
 .Num(n) => (n != 0.0)
 .Str(s) => (!s.is_empty())
 .List(l) => (!l.is_empty())
-.Mesh(_) | .Rig(_) => true
+.Mesh(_) | .PartRef | .Rig(_) => true
 .Sym(s_2) => (!is_false(s_2))
 .None => false
 }
@@ -1388,6 +1389,7 @@ sculptis.rig.Rig.name(r, b.up)
 s_3
 }
 .Mesh(m) => "<mesh V=${m.verts.len()} F=${m.faces.len()}>"
+.PartRef => "<mesh>"
 .List(xs) => {
 let s_4 = "["
 let first = true
@@ -1559,7 +1561,7 @@ m.ti[4] = tex_arg(a, "normal_tex", mut tex, m.ti[4])
 m.tscale = sculptis.math.fmax(a.num(99u64, "tscale", m.tscale), 1e-3)
 let uv = a.boolean(99u64, "uv", (a.kw("tscale")).is_none())
 if !uv { m.set(Option<Vec<sculptis.rig.Bind>>.None, Vec.new<sculptis.math.V3>()) }
-if m.uv(nil_ps).is_empty() && ((m.ti[4] > 0) || (uv && (a.kw("uv")).is_some())) {
+if (!m.has_uv()) && ((m.ti[4] > 0) || (uv && (a.kw("uv")).is_some())) {
 return .Err("mat: normal_tex= and uv=true need a part with UVs: load an OBJ that has vt lines")
 }
 Result<bool, str>.Ok((known || (!a.kw.is_empty())))
@@ -2285,7 +2287,7 @@ let v: Value = Value.clone_clone((match sculptis.rt.slice_first(a.pos[..]) {
 .None => nil_v
 }))
 let i: u64 = (if match v {
-.Mesh(_) | .Rig(_) => true
+.Mesh(_) | .PartRef | .Rig(_) => true
 _ => false
 } { 1u64 } else { 0u64 })
 let p = path_arg(a, i)?
@@ -3953,6 +3955,7 @@ match this {
 .Str(s) => text_val(s.clone())
 .List(xs) => list_val(xs.clone())
 .Mesh(m) => Value.Mesh(m.dup())
+.PartRef => Value.PartRef
 .Sym(s_2) => sym_val(s_2)
 .Rig(r) => Value.Rig(r.clone())
 .None => Value.None
@@ -3965,6 +3968,7 @@ match this {
 .Str(_) => "string"
 .List(_) => "list"
 .Mesh(_) => "mesh"
+.PartRef => "mesh"
 .Sym(_) => "name"
 .Rig(_) => "skeleton"
 .None => "none"
@@ -4011,7 +4015,7 @@ let r_1 = false
 for i_2 in 0..this.parts.len() {
 if {
 let p: view (str, sculptis.mesh.Mesh) = this.parts[i_2]
-((!p.1.mat[0].uv(nil_ps).is_empty()) && (p.1.mat[0].ti != [0u8; 5]))
+(p.1.mat[0].has_uv() && (p.1.mat[0].ti != [0u8; 5]))
 } { r_1 = true
 break }
 }
@@ -4388,7 +4392,10 @@ Result<Vec<Stmt>, str>.Ok(move p)
 }
 
 pub fn Interp.put_back(mut this: Interp, s: str, move p: Vec<Stmt>) {
-if this.keep && (this.texts.len() < 64) { this.texts.push((s.clone(), p)) }
+if this.keep {
+    if this.texts.len() >= 4 { let _ = sculptis.rt.vec_remove(mut this.texts, 0u64) }
+    this.texts.push((s.clone(), p))
+}
 }
 
 @overflow(wrap)
@@ -4419,7 +4426,13 @@ pub fn Interp.lookup(this: Interp, name: str) -> Option<Value> {
 let i = this.vars.len()
 while i > 0 {
 i -= 1
-if (this.vars[i].0 == name) { return .Some(Value.clone_clone(this.vars[i].1)) }
+if (this.vars[i].0 == name) {
+    if this.vars[i].1 is .PartRef {
+        if Scene.part(this.scene, name) is .Some(m) { return .Some(mesh_val(m.dup())) }
+        return .None
+    }
+    return .Some(Value.clone_clone(this.vars[i].1))
+}
 }
 Option<Value>.None
 }
@@ -4625,17 +4638,18 @@ if !this.owed.is_empty() {
 late.0 = name.clone()
 std.mem.swap(mut this.owed, mut late.1)
 }
-if !name.starts_with("_") {
-if (late.0.is_empty() || (!(name == late.0))) || (Scene.part(this.scene, name)).is_none() {
-Scene.set_part(mut this.scene, name, mm.dup(), Option<Vec<GlbPlacement>>.None)
-if std.mem.take(mut this.into) is .Some((path_g, at_g)) {
-if at_g is .Some(p_g) { this.scene.tags.push(("", path_g.clone(), p_g)) }
-this.scene.tags.push((name.clone(), path_g, sculptis.math.V3.zero()))
-}
-}
-}
+let store_in_scene = (!name.starts_with("_")) && ((late.0.is_empty() || (!(name == late.0))) || (Scene.part(this.scene, name)).is_none())
 Interp.pieces(mut this, name, mm)
-Interp.set_var(mut this, name, mesh_val(move mm))
+if store_in_scene {
+    Scene.set_part(mut this.scene, name, move mm, Option<Vec<GlbPlacement>>.None)
+    if std.mem.take(mut this.into) is .Some((path_g, at_g)) {
+        if at_g is .Some(p_g) { this.scene.tags.push(("", path_g.clone(), p_g)) }
+        this.scene.tags.push((name.clone(), path_g, sculptis.math.V3.zero()))
+    }
+    Interp.set_var(mut this, name, Value.PartRef)
+} else {
+    Interp.set_var(mut this, name, mesh_val(move mm))
+}
 }
 other => Interp.set_var(mut this, name, move other)
 }
@@ -4650,8 +4664,8 @@ let v_3 = Interp.stmt_value(mut this, prog, e_2, line_4, false)?
 if is_meshes(v_3) && this.scene.parts.is_empty() {
 let mm_2: sculptis.mesh.Mesh = (move to_mesh(v_3) ?? sculptis.rt.none<sculptis.mesh.Mesh>())
 if mm_2.smooth == 0.0 { mm_2.smooth = this.scene.default_smooth }
-Scene.set_part(mut this.scene, "result", mm_2.dup(), Option<Vec<GlbPlacement>>.None)
-Interp.set_var(mut this, "result", mesh_val(move mm_2))
+Scene.set_part(mut this.scene, "result", move mm_2, Option<Vec<GlbPlacement>>.None)
+Interp.set_var(mut this, "result", Value.PartRef)
 Interp.note_moved(mut this, "result")
 }
 }
@@ -6917,7 +6931,7 @@ let margin = a.num(2u64, "margin", 0.01)
 if (angle >= 0.0) && (angle <= 180.0) && (margin >= 0.0) && (!m.faces.is_empty()) {
 let uv = sculptis.unwrap.unwrap(m, angle, margin)
 if uv.is_empty() { Args.fail_(a, "unwrap: the margin leaves the pieces no room", ()) }
-m.mat[0].set(Option<Vec<sculptis.rig.Bind>>.None, move uv)
+m.mat[0].set_uv_tri(move uv)
 } else { Args.fail_(a, "unwrap: needs a part, an angle from 0 to 180 and a margin from 0 on", ()) }
 m
 }

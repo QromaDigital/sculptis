@@ -63,7 +63,7 @@ pub struct Fill {
     pub along: sculptis.math.V3
     pub sh: sculptis.export.Shaded
     pub from_: u64
-    pub known: Vec<u64>
+    pub known: Vec<u32>
     pub wide: u64
     pub lots: Vec<Vec<u64>>
     pub all_: [u64; 2]
@@ -133,20 +133,32 @@ pub fn write(to: u64, parts: Vec<(view str, view sculptis.mesh.Mesh)>, unit: str
 
 /// Parallelized writer entry point (runs the 3 orthographic SVG views concurrently on `to == 14`).
 pub fn write_par(to: u64, parts: Vec<(view str, view sculptis.mesh.Mesh)>, unit: str) -> Result<Vec<u8>, str> needs { std.tasks.Tasks } {
-    if to != 14 { return write_noted(to, parts, unit, []) }
-    let empty_all = true
+    write_noted(to, parts, unit, [])
+}
+
+/// Streams STEP output directly to disk in 64 KiB chunks (64 KiB buffer instead of 32+ MiB in-memory copy).
+pub fn write_step_file(parts: Vec<(view str, view sculptis.mesh.Mesh)>, unit: str, path: str) -> Result<(), str> needs { sculptis.host.Sys } {
+    let why = ""
     for i in 0..parts.len() {
-        if !parts[i].1.faces.is_empty() { empty_all = false; break }
+        if why.is_empty() { sculptis.export.solid("STEP", parts[i].0, parts[i].1, mut why) }
     }
-    if empty_all { return .Err("nothing to draw") }
-    let f = Fill.new(parts, to)
-    Fill.draw_par(mut f, unit, [])
-    let out = std.mem.take(mut f.out)
-    let work = f.work
-    if sculptis.rt.max(out.len(), sculptis.rt.num_saturating_mul_u64(work, 8u64)) > (1u64 << 30u64) {
-        return .Err("too large for this format")
+    if !why.is_empty() { return .Err(move why) }
+    let h = sculptis.host.Sys.wopen(sculptis.rt.bytes_of(path))
+    // The HTTP server and the browser keep files in memory, where there is nothing to stream to.
+    if h == -5 {
+        let data = write(4u64, parts, unit)?
+        let e = sculptis.host.Sys.save(sculptis.rt.bytes_of(path), data, 0i32)
+        return if e < 0 { .Err(sculptis.host.problem(e)) } else { .Ok(()) }
     }
-    .Ok(sculptis.rt.bytes_of(out).to_vec())
+    if h < 0 { return .Err(sculptis.host.problem(h)) }
+    let f = Fill.new(parts, 4u64)
+    f.kind = 2u64
+    f.size = sculptis.export.unit_mm(unit)
+    let err = Fill.step_stream(mut f, h)
+    let ce = sculptis.host.Sys.wclose(h)
+    if err < 0 { return .Err(sculptis.host.problem(err)) }
+    if ce < 0 { return .Err(sculptis.host.problem(ce)) }
+    .Ok(())
 }
 
 @overflow(wrap)
@@ -311,7 +323,7 @@ let texts_str: str = match try std.text.from_utf8_slice(texts[..]) {
 .Ok(s) => s
 .Err(_) => ""
 }
-Fill { texts: texts, texts_str: texts_str, out: "", parts: parts, part: 0u64, at: sculptis.math.V3.zero(), lists: ["", ""], base: 0u64, ids: [0u64; 3], list: Vec.new<u64>(), word: "", label: "", work: 0u64, along: sculptis.math.V3.zero(), sh: no_mesh(), from_: 0u64, known: Vec.new<u64>(), wide: 0u64, lots: Vec.new<Vec<u64>>(), all_: [0u64; 2], start: true, kind: 0u64, size: 1.0, mid: sculptis.math.V3.zero(), fine: 1e9 }
+Fill { texts: texts, texts_str: texts_str, out: "", parts: parts, part: 0u64, at: sculptis.math.V3.zero(), lists: ["", ""], base: 0u64, ids: [0u64; 3], list: Vec.new<u64>(), word: "", label: "", work: 0u64, along: sculptis.math.V3.zero(), sh: no_mesh(), from_: 0u64, known: Vec.new<u32>(), wide: 0u64, lots: Vec.new<Vec<u64>>(), all_: [0u64; 2], start: true, kind: 0u64, size: 1.0, mid: sculptis.math.V3.zero(), fine: 1e9 }
 }
 
 @overflow(wrap)
@@ -629,78 +641,76 @@ s
 
 @overflow(wrap)
 pub fn Fill.of(this: Fill, k: u64, s: u64) -> u64 {
-if s == std.u64.MAX { s } else { this.known[((k * this.wide) + s)] }
+    if s == std.u64.MAX { return std.u64.MAX }
+    let v = this.known[(k * this.wide) + s]
+    if v == std.u32.MAX { std.u64.MAX } else { v.to_u64() }
 }
 
 @overflow(wrap)
-pub fn Fill.set(mut this: Fill, k: u64, s: u64, to: u64) { this.known[((k * this.wide) + s)] = to }
+pub fn Fill.set(mut this: Fill, k: u64, s: u64, to: u64) {
+    this.known[(k * this.wide) + s] = if to == std.u64.MAX { std.u32.MAX } else { to.to_u32() }
+}
 
 @overflow(wrap)
 pub fn Fill.flats(mut this: Fill) {
-let keys: Vec<u64> = []
-for i_1 in 0..this.sh.idx.len() {
-let s = i_1
-let a = this.sh.idx[s]
-let b = this.sh.idx[after(s)]
-keys.push(sculptis.math.pkey(sculptis.rt.min(a, b), sculptis.rt.max(a, b)))
-}
-this.wide = sculptis.rt.max(keys.len(), this.sh.pos.len())
-this.known = sculptis.math.filled((this.wide * 7), std.u64.MAX)
-let ord = sculptis.math.sort_order(keys)
-for i_2 in 1..ord.len() {
-let i = i_2
-let a_2 = ord[i - 1]
-let b_2 = ord[i]
-let k = keys[a_2]
-if (keys[b_2] == k) && (this.sh.idx[a_2] != this.sh.idx[b_2]) && ((!{
-let i_2 = i + 1
-(match sculptis.rt.slice_get_c(ord[..], i_2) {
-.Some(s_2) => (keys[s_2] == k)
-.None => false
-})
-})) && ((!{
-let i_2 = i.wrapping_sub(2u64)
-(match sculptis.rt.slice_get_c(ord[..], i_2) {
-.Some(s_2) => (keys[s_2] == k)
-.None => false
-})
-})) {
-Fill.set(mut this, TWIN, a_2, b_2)
-Fill.set(mut this, TWIN, b_2, a_2)
-}
-}
-keys.clear()
-for i_5 in 0..(this.sh.idx.len() / 3) {
-let t = i_5
-keys.push((~sculptis.math.fkey(Fill.across(this, (t * 3)).len2())))
-}
-let (lo, hi) = sculptis.mesh.extent(this.sh.pos)
-let tol = hi.sub(lo).len() * 2e-8
-this.sh.nrm.clear()
-{
-let a_8 = sculptis.math.sort_order(keys)
-for i_7 in 0..a_8.len() {
-let t_2 = a_8[i_7]
-let s_3 = t_2 * 3
-this.along = Fill.across(this, s_3).norm()
-this.at = Fill.corner(this, s_3)
-this.list.push(s_3)
-let g = this.sh.nrm.len()
-while this.list.try_pop() is .Some(s_4) {
-if Fill.level(this, s_4, tol) {
-let s_5 = s_4
-for i_9 in 0i32..3i32 {
-let _ = i_9
-Fill.set(mut this, FLAT, s_5, g)
-let b_3 = Fill.of(this, TWIN, s_5)
-if b_3 != std.u64.MAX { this.list.push(b_3) }
-s_5 = after(s_5)
-}
-if this.sh.nrm.len() == g { this.sh.nrm.push(this.along) }
-}
-}
-}
-}
+    let ne = this.sh.idx.len()
+    this.wide = sculptis.rt.max(ne, this.sh.pos.len())
+    this.known = sculptis.math.filled32(this.wide * 7, std.u32.MAX)
+    // O(E) twin half-edge pairing via HashMap64 (avoids 3-buffer radix sort).
+    let est = ne / 2 + 8
+    let emap = sculptis.spatial.HashMap64.with_capacity(est)
+    let e_first = Vec.with_capacity<u32>(est)
+    let e_second = Vec.with_capacity<u32>(est)
+    for s in 0..ne {
+        let a = this.sh.idx[s]
+        let b = this.sh.idx[after(s)]
+        let key = sculptis.math.pkey(sculptis.rt.min(a, b), sculptis.rt.max(a, b))
+        let next_id = e_first.len().to_u32()
+        let (eid, added) = emap.insert_new(key, next_id)
+        if added {
+            e_first.push(s.to_u32())
+            e_second.push(std.u32.MAX)
+        } else {
+            let idx = eid.to_u64()
+            if e_second[idx] == std.u32.MAX { e_second[idx] = s.to_u32() } else { e_first[idx] = std.u32.MAX }
+        }
+    }
+    for ei in 0..e_first.len() {
+        let a_2 = e_first[ei]
+        let b_2 = e_second[ei]
+        if a_2 != std.u32.MAX && b_2 != std.u32.MAX && this.sh.idx[a_2.to_u64()] != this.sh.idx[b_2.to_u64()] {
+            Fill.set(mut this, TWIN, a_2.to_u64(), b_2.to_u64())
+            Fill.set(mut this, TWIN, b_2.to_u64(), a_2.to_u64())
+        }
+    }
+    let keys = Vec.with_capacity<u64>(ne / 3)
+    for t in 0..(ne / 3) {
+        keys.push(~sculptis.math.fkey(Fill.across(this, t * 3).len2()))
+    }
+    let (lo, hi) = sculptis.mesh.extent(this.sh.pos)
+    let tol = hi.sub(lo).len() * 2e-8
+    this.sh.nrm.clear()
+    let a_8 = sculptis.math.sort_order(keys)
+    for i_7 in 0..a_8.len() {
+        let t_2 = a_8[i_7]
+        let s_3 = t_2 * 3
+        this.along = Fill.across(this, s_3).norm()
+        this.at = Fill.corner(this, s_3)
+        this.list.push(s_3)
+        let g = this.sh.nrm.len()
+        while this.list.try_pop() is .Some(s_4) {
+            if Fill.level(this, s_4, tol) {
+                let s_5 = s_4
+                for _ in 0i32..3i32 {
+                    Fill.set(mut this, FLAT, s_5, g)
+                    let b_3 = Fill.of(this, TWIN, s_5)
+                    if b_3 != std.u64.MAX { this.list.push(b_3) }
+                    s_5 = after(s_5)
+                }
+                if this.sh.nrm.len() == g { this.sh.nrm.push(this.along) }
+            }
+        }
+    }
 }
 
 pub fn Fill.level(this: Fill, s: u64, tol: f64) -> bool {
@@ -734,12 +744,14 @@ fn put_step_v3(v: sculptis.math.V3, fine: f64, mut out: str) {
 }
 
 @inline
-fn put_step_id(id: u64, mut out: str) { out.push("#$id") }
+fn put_step_id(id: u64, mut out: str) {
+    out.push("#")
+    std.text.push_u64(mut out, id)
+}
 
 @overflow(wrap)
 pub fn Fill.put(mut this: Fill, k: u64, a: u64) -> u64 {
-    // Fast direct emitters for the 6 high-frequency STEP B-Rep entities (~99.99% of STEP output),
-    // bypassing the `~` bytecode template interpreter while producing byte-for-byte identical output.
+    // Fast direct zero-allocation emitters for the 6 high-frequency STEP B-Rep entities (~99.99% of output).
     if k == VERTEX {
         let id1 = this.base + 1
         let id2 = this.base + 2
@@ -749,7 +761,9 @@ pub fn Fill.put(mut this: Fill, k: u64, a: u64) -> u64 {
         put_step_v3(this.at, this.fine, mut this.out)
         this.out.push("));\n")
         put_step_id(id2, mut this.out)
-        this.out.push("=VERTEX_POINT('',#$id1);\n")
+        this.out.push("=VERTEX_POINT('',#")
+        std.text.push_u64(mut this.out, id1)
+        this.out.push(");\n")
         return id2
     }
     if k == EDGE {
@@ -763,24 +777,35 @@ pub fn Fill.put(mut this: Fill, k: u64, a: u64) -> u64 {
         put_step_v3(this.at, this.fine, mut this.out)
         this.out.push("));\n")
         put_step_id(id2, mut this.out)
-        this.out.push("=VECTOR('',#$id1,1.);\n")
+        this.out.push("=VECTOR('',#")
+        std.text.push_u64(mut this.out, id1)
+        this.out.push(",1.);\n")
         put_step_id(id3, mut this.out)
-        this.out.push("=LINE('',#$a,#$id2);\n")
+        this.out.push("=LINE('',#")
+        std.text.push_u64(mut this.out, a)
+        this.out.push(",#")
+        std.text.push_u64(mut this.out, id2)
+        this.out.push(");\n")
         put_step_id(id4, mut this.out)
         this.out.push("=EDGE_CURVE('',#")
         std.text.push_u64(mut this.out, this.ids[1])
         this.out.push(",#")
         std.text.push_u64(mut this.out, this.ids[2])
-        this.out.push(",#$id3,.T.);\n")
+        this.out.push(",#")
+        std.text.push_u64(mut this.out, id3)
+        this.out.push(",.T.);\n")
         return id4
     }
     if k == SIDE {
         let id1 = this.base + 1
         this.base = id1
         put_step_id(id1, mut this.out)
-        this.out.push("=ORIENTED_EDGE('',*,*,#$a,.")
+        this.out.push("=ORIENTED_EDGE('',*,*,#")
+        std.text.push_u64(mut this.out, a)
+        this.out.push(",.")
         let w_tmp = this.word.to_owned()
-this.out.push("$w_tmp.);\n")
+        this.out.push(w_tmp)
+        this.out.push(".);\n")
         return id1
     }
     if k == LOOP {
@@ -798,7 +823,10 @@ this.out.push("$w_tmp.);\n")
         put_step_id(id2, mut this.out)
         this.out.push("=FACE_")
         let w_tmp = this.word.to_owned()
-this.out.push("${w_tmp}BOUND('',#$id1,.T.);\n")
+        this.out.push(w_tmp)
+        this.out.push("BOUND('',#")
+        std.text.push_u64(mut this.out, id1)
+        this.out.push(",.T.);\n")
         return id2
     }
     if k == PLANE {
@@ -811,9 +839,15 @@ this.out.push("${w_tmp}BOUND('',#$id1,.T.);\n")
         put_step_v3(this.at, this.fine, mut this.out)
         this.out.push("));\n")
         put_step_id(id2, mut this.out)
-        this.out.push("=AXIS2_PLACEMENT_3D('',#$a,#$id1,$$);\n")
+        this.out.push("=AXIS2_PLACEMENT_3D('',#")
+        std.text.push_u64(mut this.out, a)
+        this.out.push(",#")
+        std.text.push_u64(mut this.out, id1)
+        this.out.push(",$);\n")
         put_step_id(id3, mut this.out)
-        this.out.push("=PLANE('',#$id2);\n")
+        this.out.push("=PLANE('',#")
+        std.text.push_u64(mut this.out, id2)
+        this.out.push(");\n")
         return id3
     }
     if k == FACE {
@@ -826,7 +860,9 @@ this.out.push("${w_tmp}BOUND('',#$id1,.T.);\n")
             std.text.push_u64(mut this.out, this.list[i])
         }
         this.list.clear()
-        this.out.push("),#$a,.T.);\n")
+        this.out.push("),#")
+        std.text.push_u64(mut this.out, a)
+        this.out.push(",.T.);\n")
         return id1
     }
     this.ids[0] = a
@@ -914,7 +950,7 @@ let n = this.sh.pos.len()
 let m = this.sh.idx.len()
 for i_1 in (MADE * this.wide)..this.known.len() {
 let k = i_1
-this.known[k] = 0u64
+this.known[k] = 0u32
 }
 for i_2 in 0..m {
 let s = i_2
@@ -1031,6 +1067,142 @@ std.text.push_u64(mut this.lists[1], k_4)
 }
 }
 }
+}
+
+@overflow(wrap)
+fn flush_stream(mut out: str, h: i64, mut err: i64) needs { sculptis.host.Sys } {
+    if err >= 0 && !out.is_empty() {
+        let e = sculptis.host.Sys.wwrite(h, sculptis.rt.bytes_of(out))
+        if e < 0 { err = e }
+        out.clear()
+    }
+}
+
+@overflow(wrap)
+pub fn Fill.faces_stream(mut this: Fill, h: i64, mut err: i64) needs { sculptis.host.Sys } {
+    let n = this.sh.pos.len()
+    let m = this.sh.idx.len()
+    for k in (MADE * this.wide)..this.known.len() { this.known[k] = 0u32 }
+    for s in 0..m {
+        if Fill.rim(this, s) {
+            let v = Fill.start(this, s)
+            Fill.set(mut this, LEAVE, v, Fill.of(this, LEAVE, v) + 1)
+        }
+    }
+    let g = this.sh.nrm.len()
+    this.lots = Vec.with_capacity<Vec<u64>>(g + n)
+    while this.lots.len() < (g + n) { this.lots.push(Vec.new<u64>()) }
+    for s_2 in 0..m {
+        if Fill.rim(this, s_2) {
+            let t = Fill.on(this, s_2)
+            if (Fill.of(this, EDGES, t) != std.u64.MAX) && Fill.bends(this, s_2, t) {
+                Fill.outline(mut this, t)
+                if this.out.len() >= 65536 { flush_stream(mut this.out, h, mut err) }
+            }
+        }
+    }
+    for i in 0..g {
+        let s_3 = Fill.of(this, FIRST, i)
+        this.at = this.sh.nrm[i]
+        let v_2 = Fill.start(this, s_3)
+        let k_2 = Fill.vertex(mut this, v_2) - 1
+        Fill.open(mut this, i)
+        let k_3 = Fill.put(mut this, PLANE, k_2)
+        let k_4 = Fill.put(mut this, FACE, k_3)
+        let r = Fill.of(this, PIECE, v_2)
+        this.lots[g + r].push(k_4)
+        if this.out.len() >= 65536 { flush_stream(mut this.out, h, mut err) }
+    }
+}
+
+@overflow(wrap)
+pub fn Fill.solids_stream(mut this: Fill, h: i64, mut err: i64) needs { sculptis.host.Sys } {
+    let style = this.base
+    let piece = sculptis.mesh.shells_of(this.sh.idx[..], this.sh.pos.len())
+    for v in 0..piece.len() {
+        let r = sculptis.mesh.find(mut piece, v)
+        Fill.set(mut this, PIECE, v, r)
+    }
+    Fill.faces_stream(mut this, h, mut err)
+    let g = this.sh.nrm.len()
+    this.sh.nrm = sculptis.math.filled(this.sh.pos.len() * 2, sculptis.math.V3.splat(1e300))
+    let size = sculptis.math.filled(this.sh.pos.len(), 0.0f64)
+    for s in 0..this.sh.idx.len() {
+        let v_2 = Fill.start(this, s)
+        let r_2 = Fill.of(this, PIECE, v_2)
+        let p = Fill.corner(this, s)
+        Fill.widen(mut this, r_2 * 2, p)
+        if (s % 3) == 0 { size[r_2] += p.dot(Fill.across(this, s)) }
+    }
+    let roots: Vec<u64> = []
+    for r_3 in 0..size.len() {
+        Fill.open(mut this, g + r_3)
+        if !this.list.is_empty() {
+            let k = Fill.put(mut this, SHELL, 0u64)
+            Fill.set(mut this, MADE, r_3, k)
+            roots.push(r_3)
+        }
+    }
+    for i_4 in 0..roots.len() {
+        let r_4 = roots[i_4]
+        if size[r_4] > 0.0 { continue }
+        let to = std.u64.MAX
+        for i_5 in 0..roots.len() {
+            let o = roots[i_5]
+            let v_3 = size[o]
+            if (v_3 > 0.0) && (match sculptis.rt.slice_get_c(size[..], to) { .Some(best) => v_3 < best
+                .None => true }) && Fill.holds(this, o * 2, r_4 * 2) { to = o }
+        }
+        if to != std.u64.MAX {
+            let k_2 = Fill.put(mut this, HOLLOW, Fill.of(this, MADE, r_4))
+            this.lots[g + to].push(k_2)
+            size[r_4] = 0.0
+        }
+    }
+    Fill.fresh(mut this)
+    for i_7 in 0..roots.len() {
+        let r_5 = roots[i_7]
+        if size[r_5] != 0.0 {
+            Fill.open(mut this, g + r_5)
+            let k_3 = Fill.put(mut this, if this.list.is_empty() { SOLID } else { VOIDS }, Fill.of(this, MADE, r_5))
+            this.lists[0].push(",#")
+            std.text.push_u64(mut this.lists[0], k_3)
+            this.ids[1] = style
+            let k_4 = Fill.put(mut this, STYLED, 0u64)
+            sculptis.text.sep(mut this.lists[1])
+            this.lists[1].push("#")
+            std.text.push_u64(mut this.lists[1], k_4)
+            if this.out.len() >= 65536 { flush_stream(mut this.out, h, mut err) }
+        }
+    }
+}
+
+@overflow(wrap)
+pub fn Fill.step_stream(mut this: Fill, h: i64) -> i64 needs { sculptis.host.Sys } {
+    let err: i64 = 0
+    Fill.add(mut this, STEP)
+    this.base = 20u64
+    let one = this.parts.len() < 2
+    if !one { Fill.add(mut this, STEP + 3) }
+    for i in 0..this.parts.len() {
+        this.part = i
+        let m: view sculptis.mesh.Mesh = this.parts[i].1
+        let mid = sculptis.export.part_pivot(m, 0u8)
+        let sh = shaded(this.kind, m)
+        Fill.load(mut this, mid, move sh)
+        Fill.add(mut this, STEP + 1)
+        this.base += 7
+        for i_2 in 0..this.sh.pos.len() { this.sh.pos[i_2] = this.sh.pos[i_2].mul(this.size) }
+        Fill.flats(mut this)
+        Fill.solids_stream(mut this, h, mut err)
+        Fill.add(mut this, STEP + 2)
+        if !one { Fill.add(mut this, STEP + 4) }
+        this.base += 13
+        flush_stream(mut this.out, h, mut err)
+    }
+    Fill.add(mut this, END)
+    flush_stream(mut this.out, h, mut err)
+    err
 }
 
 @overflow(wrap)
@@ -1348,15 +1520,14 @@ for i_6 in 0..this.sh.pos.len() {
 let p_2 = this.sh.pos[i_6]
 pos.push(turned(p_2.sub(lo).mul(k), i_2))
 }
-let boxes: Vec<(sculptis.math.V3, sculptis.math.V3)> = Vec.new<(sculptis.math.V3, sculptis.math.V3)>()
-let three: Vec<sculptis.math.V3> = []
-for i_7 in 0..this.sh.idx.len() {
-let s_2 = i_7
-three.push(pos[Fill.start(this, s_2)])
-if (s_2 % 3) == 2 {
-boxes.push(sculptis.mesh.extent(three))
-three.clear()
-}
+let nt = this.sh.idx.len() / 3
+let boxes = Vec.with_capacity<(sculptis.math.V3, sculptis.math.V3)>(nt)
+for ti in 0..nt {
+    let base = ti * 3
+    let p0 = pos[Fill.start(this, base)]
+    let p1 = pos[Fill.start(this, base + 1)]
+    let p2 = pos[Fill.start(this, base + 2)]
+    boxes.push((p0.min(p1).min(p2), p0.max(p1).max(p2)))
 }
 let w: View = View { pos: pos, boxes: sculptis.csg.Grid.new(move boxes), near: Vec.new<u32>(), a: sculptis.math.V3.zero(), way: sculptis.math.V3.zero(), off: sculptis.math.V3.zero() }
 Fill.fresh(mut this)

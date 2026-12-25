@@ -1205,66 +1205,8 @@ chosen.push(i_2)
 } else if !o.only.is_empty() {
 return .Err("no part named ${o.only}")
 }
-// Fast parallel multi-format export when multiple static output files are requested (`--out a.step --out b.3mf ...`).
-let par_outs = o.outs.len() > 1 && n < 2 && it.scene.clips.is_empty() && !sculptis.lang.Scene.uv_maps(it.scene)
-if par_outs {
-    for oi in 0..o.outs.len() {
-        let ko = sculptis.forms.ext(o.outs[oi])
-        if ko == "blend" || ko == "fbx" { par_outs = false; break }
-    }
-    if par_outs {
-        for ci in 0..chosen.len() {
-            if it.scene.parts[chosen[ci]].1.mat[0].bind().is_some() {
-                par_outs = false
-                break
-            }
-        }
-    }
-}
-if par_outs {
-    let sc_ro: view sculptis.lang.Scene = it.scene
-    let out_idxs = sculptis.math.iota(o.outs.len())
-    let results: Vec<Result<Vec<u8>, str>> = std.tasks.par_map_dynamic(out_idxs, 1u64, |i_14| {
-        let path: view str = o.outs[i_14]
-        let name: str = if o.format.is_empty() { path.to_owned() } else { ".${o.format}" }
-        let kind_o = sculptis.forms.ext(name)
-        let to: u64 = if sculptis.text.which(kind_o, "gltf blend fbx") < 3 { 2u64 } else if (kind_o == "svg") && (o.at.is_some() || (!o.notes.is_empty())) { 100u64 } else { kind(name, WRITES) }
-        let res_data: Result<Vec<u8>, str> = if to == 0 {
-            let ms: Vec<view sculptis.mesh.Mesh> = []
-            let pk = picked(sc_ro, chosen)
-            for pi in 0..pk.len() {
-                let m_v: view sculptis.mesh.Mesh = pk[pi].1
-                ms.push(m_v)
-            }
-            .Ok(sculptis.export.stl(ms))
-        } else if to == 1 {
-            .Ok(sculptis.export.obj(picked(sc_ro, chosen)))
-        } else if to == 2 {
-            let takes: Vec<sculptis.export.Take> = []
-            for ti in 0..(chosen.len() + 1) {
-                let nm = if ti < chosen.len() { sc_ro.parts[chosen[ti]].0.clone() } else { "" }
-                takes.push(sculptis.export.Take { name: move nm, rest: sculptis.mesh.Mesh.new(), poses: [], key: 0u64, path: [] })
-            }
-            let spans: Vec<sculptis.lang.Clip> = [sculptis.lang.Clip.new("", 0.0, false)]
-            spans[0].n = 1u64
-            let raw = sculptis.export.glb(picked(sc_ro, chosen), Option<view sculptis.lang.Scene>.Some(sc_ro), takes, mut spans, fps)
-            let k_ext = sculptis.forms.ext(path)
-            .Ok(if k_ext == "gltf" { sculptis.formats.gltf(raw) } else { move raw })
-        } else if to < 99 {
-            sculptis.cli.written(to, sculptis.cli.picked(sc_ro, chosen), sc_ro.units)
-        } else if sculptis.forms.known(kind_o) {
-            sculptis.forms.write(kind_o, picked(sc_ro, chosen), sc_ro.units, o.at, o.notes, o.res)
-        } else {
-            .Err("unsupported output format: ${path}")
-        }
-        res_data
-    })
-    for i_14 in 0..o.outs.len() {
-        let data = (std.mem.replace(mut results[i_14], .Ok([])))?
-        write_file(o.outs[i_14], data)?
-        written.push(o.outs[i_14].clone())
-    }
-} else {
+// Export each requested output sequentially (streaming STEP directly to disk in 64 KiB chunks)
+// to avoid multiplying peak RAM across formats and spawning thread-pool workers.
 for i_14 in 0..o.outs.len() {
 let path: view str = o.outs[i_14]
 let name: str = if o.format.is_empty() {
@@ -1275,6 +1217,11 @@ path.to_owned()
 let kind_o = sculptis.forms.ext(name)
 // gltf, blend and fbx start as a GLB; dxf, vox and a drawing with a cut height or notes are written by forms.
 let to: u64 = if sculptis.text.which(kind_o, "gltf blend fbx") < 3 { 2u64 } else if (kind_o == "svg") && (o.at.is_some() || (!o.notes.is_empty())) { 100u64 } else { kind(name, WRITES) }
+if (to == 4 || to == 5) && o.format.is_empty() {
+    sculptis.files.write_step_file(picked(it.scene, chosen), it.scene.units, path.to_owned())?
+    written.push(path.to_owned())
+    continue
+}
 let data: Vec<u8> = if (to == 0) {
 sculptis.export.stl({
 let r_15: Vec<view sculptis.mesh.Mesh> = []
@@ -1308,7 +1255,6 @@ sculptis.host.remove(mid)
 (move r_b)?
 } else { write_file(path, data)? }
 written.push(path.to_owned())
-}
 }
 if (!o.scene) && (!o.outs.is_empty()) { left_out(mut it.scene, chosen) }
 let spent = sculptis.host.now() - t0
@@ -1781,39 +1727,7 @@ for wi in 0..wanted.len() {
         batch.push((wpath.to_owned(), wline))
     }
 }
-if batch.len() > 1 && !has_glb_hash {
-    // Read raw file bytes on the main thread (requires `Sys`), then parse all meshes in parallel!
-    let jobs = Vec.with_capacity<(str, u64, u64, Vec<u8>)>(batch.len())
-    for bi in 0..batch.len() {
-        let (path, line) = std.mem.replace(mut batch[bi], ("", 0u64))
-        let k = kind(path, READS)
-        let raw = if k <= 99 {
-            match move read_bytes("reading ", path) {
-                .Ok(b) => b
-                .Err(e) => return .Err("line ${line}: ${e}")
-            }
-        } else { [] }
-        jobs.push((move path, line, k, move raw))
-    }
-    let parsed: Vec<(str, u64, Option<Result<sculptis.read.Loaded, str>>)> = std.tasks.par_map_dynamic(jobs, 1u64, |job| {
-        let p_copy = job.0.clone()
-        let r = parse_loaded_bytes(job.0.clone(), job.2, job.3)
-        (move p_copy, job.1, move r)
-    })
-    for li in 0..parsed.len() {
-        let (path, line, opt_r) = std.mem.replace(mut parsed[li], ("", 0u64, .None))
-        let one = match move opt_r {
-            .Some(.Ok(x)) => x
-            .Some(.Err(e)) => return .Err("line ${line}: ${e}")
-            .None => match move load_file(move path) {
-                .Ok(x) => x
-                .Err(e) => return .Err("line ${line}: ${e}")
-            }
-        }
-        it.assets.push(move one)
-        added = true
-    }
-} else {
+// Load missing assets sequentially to avoid spawning thread-pool workers and multiplying peak parse RAM.
 for wi in 0..batch.len() {
 let (path, line) = std.mem.replace(mut batch[wi], ("", 0u64))
 // Re-check `it.assets` in case an earlier `.glb#N` entry already populated all parts of this GLB!
@@ -1849,11 +1763,11 @@ it.assets.push(move (match move load_file(move path) {
 }
 added = true
 }
-}
 if !added { break }
 rounds += 1
 res = eval_at(mut it, src, o, f, n, fps)
 }
+if (!it.keep) && (n <= 1) { it.assets.clear() }
 res
 }
 

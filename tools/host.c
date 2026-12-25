@@ -43,6 +43,29 @@ int64_t sc_save(const char *path, size_t n, const char *d, size_t dn, int32_t ad
     free(w); if (h != INVALID_HANDLE_VALUE && !CloseHandle(h) && !e) e = bad();
     return e;
 }
+// Streaming file writer handles (slot 1..16) so large exports flush 64 KiB chunks directly to disk.
+static HANDLE wfiles[16];
+int64_t sc_wopen(const char *path, size_t n) {
+    if (boxed) return -5;
+    int slot = -1;
+    for (int i = 0; i < 16; i++) if (!wfiles[i]) { slot = i; break; }
+    if (slot < 0) return -8;
+    wchar_t *w = wide(path, n); if (!w) return -8;
+    HANDLE h = CreateFileW(w, GENERIC_WRITE, FILE_SHARE_READ, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+    free(w);
+    if (h == INVALID_HANDLE_VALUE) return bad();
+    wfiles[slot] = h;
+    return (int64_t)(slot + 1);
+}
+int64_t sc_wwrite(int64_t h, const char *d, size_t dn) {
+    if (h < 1 || h > 16 || !wfiles[h - 1]) return -6;
+    return put(wfiles[h - 1], d, dn);
+}
+int64_t sc_wclose(int64_t h) {
+    if (h < 1 || h > 16 || !wfiles[h - 1]) return -6;
+    HANDLE f = wfiles[h - 1]; wfiles[h - 1] = 0;
+    return CloseHandle(f) ? 0 : bad();
+}
 void sc_drop(const char *path, size_t n) { wchar_t *w = wide(path, n); if (w && !boxed) DeleteFileW(w); free(w); }
 int64_t sc_say(int32_t err, const char *d, size_t n) { return put(GetStdHandle(err ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE), d, n); }
 /// The next piece of standard input; 0 at its end.

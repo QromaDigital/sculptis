@@ -29,6 +29,9 @@ _Noreturn void sculptis_stop(void) { __builtin_trap(); }
 static char *request; static size_t request_n; static struct { const char *head; size_t head_n; const char *body; size_t body_n; } reply;
 int64_t sc_read(const char *p, size_t n) { File *f = find(p, n); return f ? hold_copy(f->data, f->n) : -2; }
 int64_t sc_save(const char *p, size_t n, const char *d, size_t dn, int32_t add) { return box_save(p, n, d, dn, add); }
+int64_t sc_wopen(const char *p, size_t n) { return -5; }
+int64_t sc_wwrite(int64_t h, const char *d, size_t dn) { return -5; }
+int64_t sc_wclose(int64_t h) { return -5; }
 void sc_drop(const char *p, size_t n) {}
 int64_t sc_say(int32_t err, const char *d, size_t n) { page_log(d, n); return 0; }
 int64_t sc_more(void) { return hold_copy("", 0); }

@@ -580,7 +580,7 @@ boolean_of(move a, b, op, false)
 /// `touching` says that b is made of cutters that touch or overlap each other.
 @overflow(wrap)
 pub fn boolean_of(move a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, op: Op, touching: bool) -> sculptis.mesh.Mesh {
-if op == Op.Union { a.uv_with(b) }
+if op == Op.Union { a.uv_with(b) } else { a.materialize_uv() }
 let r: Result<(), bool> = near_or_moved(mut a, b, op)
 if (r).is_ok() { return a }
 let o = boolean_try(a, b, op, true, touching)
@@ -2602,7 +2602,7 @@ pub fn all_apart(parts: Vec<sculptis.mesh.Mesh>) -> bool {
     let max_diag: f64 = 0.0
     for i in 0..n {
         let p: view sculptis.mesh.Mesh = parts[i]
-        if p.faces.is_empty() || !p.mat[0].uv(nil_ps).is_empty() || sculptis.paint.on(p) { return false }
+        if p.faces.is_empty() || p.mat[0].has_uv() || sculptis.paint.on(p) { return false }
         let (l, h) = p.bbox()
         let d = h.sub(l).len()
         if d > max_diag { max_diag = d; }
@@ -2671,7 +2671,7 @@ let op = steps[i_1].0
 let ts: view Vec<sculptis.mesh.Mesh> = steps[i_1].1
 for i_2 in 0..ts.len() {
 let t: view sculptis.mesh.Mesh = ts[i_2]
-if (op == Op.Union) && (!(m.mat[0].uv(nil_ps).is_empty() && t.mat[0].uv(nil_ps).is_empty())) { return .None }
+if (op == Op.Union) && (m.mat[0].has_uv() || t.mat[0].has_uv()) { return .None }
 let (l, h) = t.bbox()
 let to = ops.len()
 let i = to
@@ -2700,6 +2700,7 @@ tools.push((to, t, l, h))
 }
 if ops.len() >= steps.len() { return .None }
 let r_2 = m.dup()
+r_2.materialize_uv()
 for i_6 in 0..ops.len() {
 let k = i_6
 let op_2 = ops[i_6]

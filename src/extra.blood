@@ -229,10 +229,9 @@ fn lint_one_part(sc: sculptis.lang.Scene, idx: u64, k: u64) -> LintPart {
         if cr_len < long * long * 1e-4 { thin += 1 }
     }
     let wt = !ts.is_empty() && sculptis.mesh.paired(ts, vs.len())
-    let bvh = sculptis.spatial.TriBvh.build(vs, ts)
     if m.faces.is_empty() || !wt || v <= 1e-9 * diag * diag * diag {
         ws.push("INVALID_SOLID ${p.0}: open, inside out or without volume")
-        return LintPart { active: true, lo: lo, hi: hi, vol: v.abs(), bvh: move bvh, warns: move ws }
+        return LintPart { active: true, lo: lo, hi: hi, vol: v.abs(), bvh: sculptis.spatial.TriBvh.empty(), warns: move ws }
     }
     if !joined(m, diag * 1e-4) { ws.push("FLOATING_SHELL ${p.0}: ${sculptis.mesh.shells(m)} separate pieces") }
     if thin * 200 > ts.len() { ws.push("DEGENERATE_FACES ${p.0}: $thin of ${ts.len()} triangles are slivers") }
@@ -241,7 +240,7 @@ fn lint_one_part(sc: sculptis.lang.Scene, idx: u64, k: u64) -> LintPart {
     let (small, large) = (d.x.min(d.y).min(d.z), d.max_comp())
     let mid = d.x + d.y + d.z - small - large
     if large > small * (if mid >= small * 3.0f64 { [200.0f64, 100.0f64, 80.0f64][k] } else { [45.0f64, 25.0f64, 20.0f64][k] }) { ws.push("EXTREME_ASPECT ${p.0}: ${fx(large / small)} times as long as thin") }
-    LintPart { active: true, lo: lo, hi: hi, vol: v.abs(), bvh: move bvh, warns: move ws }
+    LintPart { active: true, lo: lo, hi: hi, vol: v.abs(), bvh: sculptis.spatial.TriBvh.empty(), warns: move ws }
 }
 
 pub fn lint(sc: sculptis.lang.Scene, how: u64) -> Vec<str> needs { std.tasks.Tasks } {
@@ -250,9 +249,11 @@ pub fn lint(sc: sculptis.lang.Scene, how: u64) -> Vec<str> needs { std.tasks.Tas
     let np = sc.parts.len()
     if np == 0 { out.push("EMPTY_SCENE: no part to check") }
 
-    // Evaluate per-part validity, metrics, and BVH construction in parallel across CPU cores.
-    let pids = sculptis.math.iota(np)
-    let pinfo: Vec<LintPart> = if np >= 4 {
+    // Evaluate per-part validity and metrics without spawning heavy thread pools on small scenes.
+    let total_faces: u64 = 0
+    for idx in 0..np { total_faces += sc.parts[idx].1.faces.len() }
+    let pinfo: Vec<LintPart> = if np >= 4 && total_faces >= 100000 {
+        let pids = sculptis.math.iota(np)
         std.tasks.par_map_dynamic(pids, 1u64, |idx| { lint_one_part(sc, idx, k) })
     } else {
         let v = Vec.with_capacity<LintPart>(np)
@@ -263,9 +264,10 @@ pub fn lint(sc: sculptis.lang.Scene, how: u64) -> Vec<str> needs { std.tasks.Tas
         for wi in 0..pinfo[idx].warns.len() { out.push(pinfo[idx].warns[wi].clone()) }
     }
 
-    // Collect close pairs by AABB overlap, then run exact BVH/CSG pair checks in parallel!
+    // Collect close pairs by AABB overlap and build BVHs lazily ONLY for parts that have a close neighbor.
     let gap_scale = [0.0003f64, 0.0005f64, 0.0005f64][k]
     let close_pairs: Vec<(u64, u64, f64)> = []
+    let needs_bvh = sculptis.math.filled(np, false)
     let overflowed = false
     for i in 0..np {
         if !pinfo[i].active { continue }
@@ -277,11 +279,21 @@ pub fn lint(sc: sculptis.lang.Scene, how: u64) -> Vec<str> needs { std.tasks.Tas
             let bh = pinfo[j].hi
             let gap_t = al.min(bl).to(ah.max(bh)) * gap_scale
             if !sculptis.csg.boxes_overlap(al, ah, bl, bh, gap_t) { continue }
-            if close_pairs.len() < 4096 { close_pairs.push((i, j, gap_t)) } else { overflowed = true }
+            if close_pairs.len() < 4096 {
+                close_pairs.push((i, j, gap_t))
+                needs_bvh[i] = true
+                needs_bvh[j] = true
+            } else { overflowed = true }
+        }
+    }
+    for i in 0..np {
+        if needs_bvh[i] {
+            let (vs, ts) = sc.parts[i].1.tri_mesh()
+            pinfo[i].bvh = sculptis.spatial.TriBvh.build(vs, ts)
         }
     }
     let id = sculptis.math.Mat.ident()
-    let pair_msgs: Vec<str> = if close_pairs.len() >= 4 {
+    let pair_msgs: Vec<str> = if close_pairs.len() >= 128 && total_faces >= 100000 {
         std.tasks.par_map_dynamic(close_pairs, 1u64, |pair| {
             let (i, j, gap_t) = pair
             let (a, b): (view (str, sculptis.mesh.Mesh), view (str, sculptis.mesh.Mesh)) = (sc.parts[i], sc.parts[j])
@@ -750,7 +762,7 @@ pub fn spun(move m: sculptis.mesh.Mesh, a: sculptis.lang.Args) -> Result<sculpti
     let ax: u64 = match a.kw("axis") { .Some(_) => a.axis(99, 2)
         .None => 2 }
     let none: Vec<sculptis.math.V3> = []
-    if m.mat[0].uv(none).is_empty() { m = unwrap(move m, 45.0, 0.01)? }
+    if !m.mat[0].has_uv() { m = unwrap(move m, 45.0, 0.01)? }
     m.mat[0].tan = match mode { "mikk" => 1
         "radial" => ax.to_u8() + 2
         _ => { return .Err("tangents: mode is mikk or radial") } }

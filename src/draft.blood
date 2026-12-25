@@ -128,7 +128,8 @@ pub fn draft(c: Ctx, cam: Cam, flat: Vec<[f64; 9]>, w: u64, h: u64, aspect: f64,
     let light: Vec<f32> = []
     for i in 0..4096 { let v = i.to_f64() / 4095.0
         light.push((srgb(v * v) * 255.0 + 0.5).to_f32()) }
-    let rows = par_rows(h, STRIP, threads, { y => draft_rows(c, cam, flat, bins[y / STRIP], light, w, h, y, aspect, exp) })
+    let use_threads = if w * h <= 300000 && flat.len() <= 50000 { 1u64 } else { threads }
+    let rows = par_rows(h, STRIP, use_threads, { y => draft_rows(c, cam, flat, bins[y / STRIP], light, w, h, y, aspect, exp) })
     let out = Vec.with_capacity(w * h * 3)
     for r in rows { for v in r { out.push(v.to_u8()) } }
     out

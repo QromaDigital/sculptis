@@ -989,7 +989,7 @@ nodes.push(",\"mesh\":$index}")
 continue
 }
 // Only plain geometry can reuse another mesh's normals and triangle indices.
-let still = take.is_none() && m.mat[0].uv(nil_ps).is_empty() && !sculptis.paint.on(m) && m.mat[0].tan == 0
+let still = take.is_none() && (!m.mat[0].has_uv()) && !sculptis.paint.on(m) && m.mat[0].tan == 0
 let as_one: Option<u64> = if still {
 (match sculptis.mesh.twin(known, m) {
 .Some(o_17) => if {
@@ -1129,7 +1129,7 @@ push_uvs(mut bin, sh_2.uv)
 table(mut views, mut accessors, (n_view + more), at, (sh_2.uv.len() * 8), sh_2.uv.len(), "5126,\"type\":\"VEC2\"", ",\"target\":34962", "")
 }
 let mt: view Vec<sculptis.mesh.Material> = m.mat
-let sheet = !mt[0].uv(nil_ps).is_empty()
+let sheet = mt[0].has_uv()
 let runs: Vec<(u64, u64, u64)> = [(0u64, 0u64, sh_2.idx.len())]
 let used = more + (if sh_2.uv.is_empty() { 0u64 } else { 1u64 })
 let tinted = !sculptis.paint.plain(sh_2.paint)
@@ -2007,6 +2007,7 @@ png_of(w, h, channels, raw, deflate(raw[..]))
 /// A picture packed on all threads, in pieces; a small one comes out as png() makes it.
 pub fn png_fast(w: u64, h: u64, channels: u64, px: Vec<u8>) -> Vec<u8> needs { std.tasks.Tasks } {
     let raw = png_rows(w, h, channels, px)
+    if raw.len() <= 524288 { return png_of(w, h, channels, raw, deflate(raw[..])) }
     let at: Vec<u64> = []
     let i: u64 = 0
     while i < raw.len() { at.push(i)
