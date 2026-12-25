@@ -71,6 +71,11 @@ def main():
                 code, t, m = run(engines[e], p, pathlib.Path(tmp, f"{e}-{p.stem}.glb"))
                 ms[e, p.stem].append(t); mem[e].append(m)
                 if code: failed.add((e, p.stem))
+        starts = collections.defaultdict(list)
+        for _ in range(3 * o.reps):
+            for e in random.sample(list(engines), len(engines)):
+                start = time.perf_counter(); subprocess.run([engines[e], "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                starts[e].append((time.perf_counter() - start) * 1000)
         differ = []; first = next(iter(engines))
         print(f"{'part':20}" + "".join(f"{e:>30}" for e in engines) + "     (ms, volume, triangles, closed)")
         for p in parts:
@@ -88,7 +93,7 @@ def main():
     for e in engines:
         g = statistics.geometric_mean([r[e]["ms"] for r in same])
         wins = sum(r[first]["ms"] < r[e]["ms"] for r in same)
-        total[e] = {"ms": round(g, 2), "peak_mb": round(statistics.median(mem[e]), 2), "program_bytes": os.path.getsize(engines[e]),
+        total[e] = {"ms": round(g, 2), "start_ms": round(statistics.median(starts[e]), 2), "peak_mb": round(statistics.median(mem[e]), 2), "program_bytes": os.path.getsize(engines[e]),
                     "closed": sum(r[e]["closed"] for r in rows.values()), "first_is_faster_on": wins}
         print(e, total[e])
     if o.json:

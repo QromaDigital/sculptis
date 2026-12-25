@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 506" width="960" height="506" role="img" aria-label="Larger models in ms: Sculptis 79.2, Bob 114, Sculta 114; Small parts in ms: Sculptis 19.9, Bob 17.4, Sculta 23.2; Start-up in ms: Sculptis 16.5, Bob 13.2, Sculta 14.7; Program size in MB: Sculptis 1.37, Bob 1.21, Sculta 8.52; Memory, larger models in MB: Sculptis 26.8, Bob 17.3, Sculta 21.6; Memory, small parts in MB: Sculptis 7.95, Bob 5.05, Sculta 6.34">
+<style>
+text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; fill: #191919 }
+.big { font-size: 38px; font-weight: 650 } .title { font-size: 15px; font-weight: 600 }
+.soft { font-size: 14px; font-weight: 400; fill: #666 } .foot { font-size: 12.5px; fill: #666 }
+.name, .value { font-size: 13.5px; fill: #666 } .name.mine, .value.mine { fill: #191919; font-weight: 650 }
+.card { fill: #fff; stroke: #e7e7e7 } .rule { stroke: #e7e7e7 } .bar { fill: #c2c2c2 } .bar.mine { fill: #257de0 }
+@media (prefers-color-scheme: dark) {
+text, .name.mine, .value.mine { fill: #efefef } .soft, .foot, .name, .value { fill: #9c9c9c }
+.card { fill: #191919; stroke: #303030 } .rule { stroke: #303030 } .bar { fill: #575757 } .bar.mine { fill: #338ced }
+}
+</style>
+<rect x=".5" y=".5" width="959" height="505" rx="10" class="card"/>
+<text x="40.0" y="76.0" class="big">1.37 MB</text>
+<text x="40.0" y="102.0" class="soft">one file,</text>
+<text x="40.0" y="121.0" class="soft">nothing to install</text>
+<text x="264.0" y="76.0" class="big">1.4x</text>
+<text x="264.0" y="102.0" class="soft">as fast as Bob</text>
+<text x="264.0" y="121.0" class="soft">on larger models</text>
+<text x="488.0" y="76.0" class="big">1.4x</text>
+<text x="488.0" y="102.0" class="soft">as fast as Sculta</text>
+<text x="488.0" y="121.0" class="soft">on larger models</text>
+<text x="712.0" y="76.0" class="big">38 / 38</text>
+<text x="712.0" y="102.0" class="soft">models come out</text>
+<text x="712.0" y="121.0" class="soft">as closed solids</text>
+<path d="M40 148H920" class="rule"/>
+<text x="40.0" y="184.0" class="title">Larger models <tspan class="soft">ms</tspan></text>
+<text x="40.0" y="214.0" class="name mine">Sculptis</text>
+<path d="M102 200h101.1a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-101.1z" class="bar mine"/>
+<text x="214.1" y="214.0" class="value mine">79.2</text>
+<text x="40.0" y="244.0" class="name">Bob</text>
+<path d="M102 230h148.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-148.0z" class="bar"/>
+<text x="261.0" y="244.0" class="value">114</text>
+<text x="40.0" y="274.0" class="name">Sculta</text>
+<path d="M102 260h147.3a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-147.3z" class="bar"/>
+<text x="260.3" y="274.0" class="value">114</text>
+<text x="348.0" y="184.0" class="title">Small parts <tspan class="soft">ms</tspan></text>
+<text x="348.0" y="214.0" class="name mine">Sculptis</text>
+<path d="M410 200h126.4a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-126.4z" class="bar mine"/>
+<text x="547.4" y="214.0" class="value mine">19.9</text>
+<text x="348.0" y="244.0" class="name">Bob</text>
+<path d="M410 230h109.9a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-109.9z" class="bar"/>
+<text x="530.9" y="244.0" class="value">17.4</text>
+<text x="348.0" y="274.0" class="name">Sculta</text>
+<path d="M410 260h148.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-148.0z" class="bar"/>
+<text x="569.0" y="274.0" class="value">23.2</text>
+<text x="656.0" y="184.0" class="title">Start-up <tspan class="soft">ms</tspan></text>
+<text x="656.0" y="214.0" class="name mine">Sculptis</text>
+<path d="M718 200h148.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-148.0z" class="bar mine"/>
+<text x="877.0" y="214.0" class="value mine">16.5</text>
+<text x="656.0" y="244.0" class="name">Bob</text>
+<path d="M718 230h117.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-117.0z" class="bar"/>
+<text x="846.0" y="244.0" class="value">13.2</text>
+<text x="656.0" y="274.0" class="name">Sculta</text>
+<path d="M718 260h131.4a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-131.4z" class="bar"/>
+<text x="860.4" y="274.0" class="value">14.7</text>
+<text x="40.0" y="326.0" class="title">Program size <tspan class="soft">MB</tspan></text>
+<text x="40.0" y="356.0" class="name mine">Sculptis</text>
+<path d="M102 342h20.4a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-20.4z" class="bar mine"/>
+<text x="133.4" y="356.0" class="value mine">1.37</text>
+<text x="40.0" y="386.0" class="name">Bob</text>
+<path d="M102 372h17.6a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-17.6z" class="bar"/>
+<text x="130.6" y="386.0" class="value">1.21</text>
+<text x="40.0" y="416.0" class="name">Sculta</text>
+<path d="M102 402h148.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-148.0z" class="bar"/>
+<text x="261.0" y="416.0" class="value">8.52</text>
+<text x="348.0" y="326.0" class="title">Memory, larger models <tspan class="soft">MB</tspan></text>
+<text x="348.0" y="356.0" class="name mine">Sculptis</text>
+<path d="M410 342h148.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-148.0z" class="bar mine"/>
+<text x="569.0" y="356.0" class="value mine">26.8</text>
+<text x="348.0" y="386.0" class="name">Bob</text>
+<path d="M410 372h94.3a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-94.3z" class="bar"/>
+<text x="515.3" y="386.0" class="value">17.3</text>
+<text x="348.0" y="416.0" class="name">Sculta</text>
+<path d="M410 402h118.9a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-118.9z" class="bar"/>
+<text x="539.9" y="416.0" class="value">21.6</text>
+<text x="656.0" y="326.0" class="title">Memory, small parts <tspan class="soft">MB</tspan></text>
+<text x="656.0" y="356.0" class="name mine">Sculptis</text>
+<path d="M718 342h148.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-148.0z" class="bar mine"/>
+<text x="877.0" y="356.0" class="value mine">7.95</text>
+<text x="656.0" y="386.0" class="name">Bob</text>
+<path d="M718 372h92.6a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-92.6z" class="bar"/>
+<text x="821.6" y="386.0" class="value">5.05</text>
+<text x="656.0" y="416.0" class="name">Sculta</text>
+<path d="M718 402h117.2a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-117.2z" class="bar"/>
+<text x="846.2" y="416.0" class="value">6.34</text>
+<text x="40.0" y="466.0" class="foot">Shorter bars are better. Each run starts the program, builds a model and saves a GLB: 30 small parts and 6 larger models.</text>
+<text x="40.0" y="485.0" class="foot">Averages are geometric means of median times. Sculptis 0.1.5, Bob 1.3 and Sculta 0.5.1 on Windows 11, Ryzen 5 2600.</text>
+</svg>

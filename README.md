@@ -12,11 +12,13 @@ plate = box(60, 40, 5, z0=0) | bevel(vertical, 4, segs=6) | cut(cyl(2.5, 20), at
 assert section_loops(plate, 2.5) == 5, "four holes"
 ```
 
-Download `sculptis.exe` from the [latest release](https://github.com/QromaDigital/sculptis/releases/latest), or build it as shown below. The Windows program is about 1.1 MB. It unpacks frequently used code at startup and the rest on demand.
+Download `sculptis.exe` from the [latest release](https://github.com/QromaDigital/sculptis/releases/latest), or build it as shown below. The Windows program is about 1.4 MB and unpacks its code when it starts.
 
 ## Status
 
-Sculptis is young and still being worked on. Version 0.1.4 is the latest version, and it is what you find here. The script language may still change between versions.
+Sculptis is young and still being worked on. Version 0.1.5 is the latest version, and it is what you find here. The script language may still change between versions.
+
+New in 0.1.5: every run starts about 15 ms sooner than in 0.1.4.
 
 New in 0.1.4:
 
@@ -28,27 +30,9 @@ Found a problem? [Open an issue](https://github.com/QromaDigital/sculptis/issues
 
 ## Size and performance
 
-Sculptis 0.1.3, [Bob](https://github.com/Bndrwe/bob) 1.3 and [Sculta](https://github.com/wrong-nebula/sculta) 0.5.1, each the latest release for Windows when this was measured on 25 December 2026, making the same models from the same scripts.
+![Larger models in ms: Sculptis 79.2, Bob 114, Sculta 114; Small parts in ms: Sculptis 19.9, Bob 17.4, Sculta 23.2; Start-up in ms: Sculptis 16.5, Bob 13.2, Sculta 14.7; Program size in MB: Sculptis 1.37, Bob 1.21, Sculta 8.52; Memory, larger models in MB: Sculptis 26.8, Bob 17.3, Sculta 21.6; Memory, small parts in MB: Sculptis 7.95, Bob 5.05, Sculta 6.34](docs/compare.svg)
 
-| | Sculptis | Bob | Sculta |
-|---|---|---|---|
-| Program size | **1.15 MB** | 1.21 MB | 8.52 MB |
-| 30 small parts, average | 19.7 ms | **18.0 ms** | 24.0 ms |
-| 6 larger models, average | **92 ms** | 110 ms | 114 ms |
-| Peak memory, small parts | 7.4 MB | **5.1 MB** | 6.3 MB |
-
-A time is the whole run: start the program, build the model, save a GLB. On small parts most of that is Windows starting the program.
-
-The larger models, in milliseconds:
-
-| | Sculptis | Bob | Sculta |
-|---|---|---|---|
-| Plate with 441 holes | **270** | 324 | 559 |
-| Gear with 60 teeth | **47** | 49 | 80 |
-| Ball with 120 dimples | 372 | 570 | **311** |
-| One dense sphere cut from another | 166 | 333 | **108** |
-| Panel with 135 vents | 34 | **29** | 70 |
-| Box smoothed six times | 23 | **20** | 22 |
+Sculptis 0.1.5 against [Bob](https://github.com/Bndrwe/bob) 1.3 and [Sculta](https://github.com/wrong-nebula/sculta) 0.5.1, making the same models from the same scripts on 25 December 2026. Bob is a little quicker on small parts and uses the least memory.
 
 ### Same models
 
@@ -56,13 +40,13 @@ A model counts only if all three programs made the same shape: closed, with the 
 
 ### How it was measured
 
-On a Ryzen 5 2600 with 16 GB of memory and Windows 11, in normal use. Times are the median of 12 runs (small parts) and 9 runs (larger models), with the programs taking turns in random order; averages are geometric means. The small parts are Bob's own benchmark set. The larger models were written for this test, so treat them as six examples and not as a verdict.
+On a Ryzen 5 2600 with 16 GB of memory and Windows 11, in normal use. Times are the median of 12 runs, with the programs taking turns in random order; averages are geometric means. The small parts are Bob's own benchmark set. The larger models were written for this test, so treat them as six examples and not as a verdict.
 
-Every number is in [`bench/`](bench). To run it yourself on Windows:
+Every number is in [`bench/`](bench), and `python bench/chart.py` draws the picture from them. To run it yourself on Windows:
 
 ```
 python bench/compare.py sculptis=build/sculptis.exe bob=bob.exe sculta=sculta.exe
-python bench/compare.py --set large --reps 9 sculptis=build/sculptis.exe bob=bob.exe sculta=sculta.exe
+python bench/compare.py --set large --reps 12 sculptis=build/sculptis.exe bob=bob.exe sculta=sculta.exe
 ```
 
 ## Use
@@ -171,7 +155,7 @@ python benchmarks/bench.py --verify benchmarks/baseline.json    the timings, aga
 - `--draft` shows glass as solid and leaves out the floor.
 - The web build runs on one thread, so path-traced pictures are slow there; use `draft`.
 - The engine is Blood; `tools/` holds a little C for start-up, memory, sockets and the browser.
-- `tools/hot.txt` lists the functions that ordinary runs use, which are unpacked first; `python tools/hot.py SCRIPT...` renews it.
+- `tools/hot.txt` lists the functions that ordinary runs use, which are kept together; `python tools/hot.py SCRIPT...` renews it.
 - `grep -rn "shortcut:" src tools` lists every known limit.
 
 ## Licence

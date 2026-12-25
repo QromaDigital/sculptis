@@ -1,6 +1,6 @@
 namespace sculptis.cli
 
-pub const VERSION: str = "0.1.4"
+pub const VERSION: str = "0.1.5"
 
 pub const PROJECT_URL: str = "https://github.com/QromaDigital/sculptis"
 

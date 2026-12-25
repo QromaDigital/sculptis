@@ -1,6 +1,6 @@
 {
   "name": "sculptis",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Fast, small 3D modelling and rendering engine for AI agents, written in Blood",
   "keywords": ["3d", "cad", "modelling", "rendering", "mcp", "wasm", "gltf", "step", "stl", "3mf"],
   "homepage": "https://github.com/QromaDigital/sculptis#readme",
