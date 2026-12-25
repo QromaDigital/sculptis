@@ -80,7 +80,7 @@ Time to run each job from start to finish, in milliseconds. This compares releas
 | Path-traced picture, 256 px, 16 samples | 377 | 350 | 1.1x |
 | Draft picture, 512 px | 75 | 71 | 1.1x |
 
-Each figure is the median of 7 runs on a Ryzen 5 2600 with Windows 11, with the two versions taking turns. Several of these jobs were picked because they were slow in 0.1.3, so do not expect the same gain on every script. The grille and the decimated ball come out with slightly different triangles than in 0.1.3, with the same volume. The other results match, apart from tiny rounding differences in the smooth joins and the unwrapped tiles.
+Each figure is the median of 7 runs on a Ryzen 5 2600 with Windows 11, with the two versions taking turns. The biggest gains are in jobs that were slow in 0.1.3, so other scripts may gain less. The grille and the decimated ball come out with slightly different triangles than in 0.1.3, with the same volume. The other results match, apart from tiny rounding differences in the smooth joins and the unwrapped tiles.
 
 ## Build and test
 
