@@ -1,0 +1,36 @@
+# Publishes a GitHub release to npm, with the sculptis.exe attached to that release.
+# npm trusts this file by name (npm trust github sculptis --file npm.yml --allow-publish), so there is no token to keep.
+name: npm
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  publish:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "v$version" != "$TAG" ]; then echo "package.json says $version but the release is $TAG"; exit 1; fi
+          # The first version is published by hand: npm can only trust a package that exists.
+          if ! curl -sf https://registry.npmjs.org/sculptis > /dev/null; then echo "::notice::sculptis is not on npm yet, so nothing was published"; exit 0; fi
+          if npm view "sculptis@$version" version 2>/dev/null | grep -q .; then echo "$version is already on npm"; exit 0; fi
+          gh release download "$TAG" --pattern sculptis.exe --dir build
+          build/sculptis.exe --version | grep -q "sculptis $version"
+          npm install -g npm@latest
+          npm publish

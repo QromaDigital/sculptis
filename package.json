@@ -1,0 +1,15 @@
+{
+  "name": "sculptis",
+  "version": "0.1.4",
+  "description": "Fast, small 3D modelling and rendering engine for AI agents, written in Blood",
+  "keywords": ["3d", "cad", "modelling", "rendering", "mcp", "wasm", "gltf", "step", "stl", "3mf"],
+  "homepage": "https://github.com/GamerDubz/sculptis#readme",
+  "bugs": "https://github.com/GamerDubz/sculptis/issues",
+  "repository": { "type": "git", "url": "git+https://github.com/GamerDubz/sculptis.git" },
+  "license": "MIT",
+  "type": "module",
+  "bin": { "sculptis": "bin/sculptis.mjs" },
+  "exports": { ".": "./web/sculptis.mjs", "./worker": "./web/worker.mjs", "./sculptis.wasm": "./web/sculptis.wasm" },
+  "files": ["bin/sculptis.mjs", "build/sculptis.exe", "web/sculptis.mjs", "web/worker.mjs", "web/sculptis.wasm", "CREDITS.md"],
+  "engines": { "node": ">=18" }
+}

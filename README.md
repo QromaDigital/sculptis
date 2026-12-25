@@ -62,9 +62,9 @@ Serve the folder over HTTP to open the page, for example `python -m http.server 
 
 ## Speed
 
-Time to run each job from start to finish, in milliseconds. This compares release 0.1.3 with the code in this repository, which is not in a release yet.
+Time to run each job from start to finish, in milliseconds. This compares release 0.1.3 with 0.1.4.
 
-| Job | 0.1.3 | Now | Faster |
+| Job | 0.1.3 | 0.1.4 | Faster |
 |---|---:|---:|---:|
 | Load a 250-part GLB assembly | 7634 | 128 | 60x |
 | 2D grille with 120 holes, offset and extruded | 4573 | 98 | 47x |
