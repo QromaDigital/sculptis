@@ -12,10 +12,11 @@ HOT = re.compile(
     r'|sculptis\.csg\.(local_polys|face_region|chain_region|triangulate_loops|ear_clip|bridge_pick|bridge_holes_fast|inside_cone_2d|seg_blocks_edge|loop_blocks|convex_merge|enters|may_cross|RayGrid|Grid|from_polys|try_quad_z_strip|inner_rect_z|all_apart|union_of|union_tree|mesh_sphere|spheres_overlap|cleanup|fix_tjunctions|thread_edges|split_nonmanifold|boxes_overlap|tri_box|tris_in|tris_near|cross2|poly_box|centroid|boolean_(?:regions|near|local|once|of|in|try|checked)|at_once|drop_unused|classify|sort_out|split_local|buckets|merge_fragments|open_dir|near_split|select_safe_keep|build_active_sub|stitch_safe|face_boxes_of|face_centroid_of)'
     r'|sculptis\.render\.(?!render[_$]|par_rows|set_pixel|meter|build_scene)'
     r'|sculptis\.files\.(put_rounded|Fill\.(step_|seen|draw)|write_par)'
-    r'|sculptis\.read\.(base64|mf3|glb|gltf|obj|ply|stl)'
+    r'|sculptis\.uv\.(inflate|byte|bit)'
+    r'|sculptis\.read\.|sculptis\.text\.(word|find)|sculptis\.rt\.get_str|\$std\.(bytes\.|text\.find|find_|slice_eq)'
     r'|sculptis\.cli\.(load_mesh|line_point|line_face|parse_loaded_bytes)'
     r'|sculptis\.export\.(shade|weld|atan2_pos|deflate|png_|adler|crc|add\b|lit|BitWriter|push_points)'
-    r'|\$std\.(rt\.(buf_grow|buf_regrow|buf_alloc|buf_free|vec_)|sort|Vec|math|simd|f64)'
+    r'|\$std\.(pow_|rt\.(buf_grow|buf_regrow|buf_alloc|buf_free|vec_)|sort|Vec|math|simd|f64)'
     r'|retain|_alloc'
 )
 COLD_NOINLINE = re.compile(
@@ -24,6 +25,8 @@ COLD_NOINLINE = re.compile(
     r'|sculptis\.export\.(glb|skeletons)'
     r'|__blood_(drop|dispose)_t_'
 )
+WHOLE = re.compile(r'sculptis\.(math|render|read|uv\.(inflate|byte|bit))')  # what the compiler may still build into its callers, however long
+INTO = re.compile(r'sculptis\.math\.(lk|hashes)\b')  # so short that a call costs more than it does
 TRAP = re.compile(r'^define .*@__blood_(trap_\w+|rt_trap)\(')
 for f in glob.glob(src + '/*.ll'):
     raw_lines = open(f, encoding='utf8').readlines()
@@ -61,9 +64,11 @@ for f in glob.glob(src + '/*.ll'):
                     elif l.endswith(' {\n'):
                         l = l[:-3] + attrs + ' {\n'
             else:
-                if body_lines > 220:
+                long = body_lines > 220 and not WHOLE.search(sym)
+                if long:
                     l = l.replace(' alwaysinline', '').replace(' inlinehint', '')
-                extra = ' noinline' if (body_lines > 220 and ' noinline' not in l) else ''
+                extra = ' noinline' if (long and ' noinline' not in l) else ''
+                if INTO.search(sym) and 'alwaysinline' not in l: l = l.replace(' #0', ' alwaysinline #0', 1)
                 l = l.replace(' align 64', ' align 16')
                 if ' #0' in l:
                     l = l.replace(' #0', extra + ' "nooutline" #0', 1)

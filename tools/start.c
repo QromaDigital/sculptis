@@ -1,7 +1,6 @@
 // Low-footprint, page-returning allocator replacing malloc/_aligned_malloc on Windows.
-// - Small blocks (<= 16 KiB): lock-free per-thread micro-cache backed by shared 64 KiB VirtualAlloc
-//   spans with 4 KiB on-demand page commit and immediate VirtualFree when empty.
-// - Medium blocks (16 KiB .. 4 MiB): bounded 12 MiB reuse cache eliminating zero-page fault thrash
+// - Small blocks (<= 16 KiB): lock-free per-thread micro-cache backed by shared 64 KiB spans.
+// - Medium blocks (16 KiB .. 4 MiB): bounded 8 MiB reuse cache eliminating zero-page fault thrash
 //   on transient Vecs while preventing unbounded slab growth.
 // - Large blocks (> 4 MiB): direct VirtualAlloc / immediate VirtualFree.
 // - sc_trim() flushes all caches between HTTP server requests so idle workers drop near zero heap.
@@ -14,7 +13,6 @@ static volatile LONG64 gathered;
 #define SPAN_SHIFT 16u
 #define SPAN_SIZE  (1u << SPAN_SHIFT)          // 64 KiB (Windows VirtualAlloc granularity)
 #define SPAN_MASK  (~(uintptr_t)(SPAN_SIZE - 1))
-#define PAGE_SIZE  4096u
 #define SMALL_MAX  16384u
 #define NUM_CLS    40u                         // 16 B .. 16384 B
 #define SPAN_MAGIC 0x5350414Eu                 // 'SPAN'
@@ -24,7 +22,6 @@ typedef struct Span {
     uint32_t magic;
     uint32_t cls;
     uint32_t slot_size;
-    uint32_t committed;
     uint32_t bump;
     uint32_t live;
     void *free_list;
@@ -60,6 +57,29 @@ static struct { void *base; size_t size; } med_cache[MED_SLOTS];
 static Span *span_pool[POOL_SLOTS];
 static int span_pool_n;
 
+// The first 8 MiB come from Windows in one go: each request to it takes some 4 us, and a small model made a hundred of them.
+// What is given back from here only gives up its memory; its place is not used again.
+#define FIRST_SIZE (8u << 20)
+static SRWLOCK first_lock;
+static char *first_base;
+static size_t first_used;
+static int from_first(const void *p) { return first_base && (uintptr_t)p - (uintptr_t)first_base < FIRST_SIZE; }
+/// `n` bytes, a multiple of 64 KiB.
+static void *pages_new(size_t n) {
+    void *p = 0;
+    AcquireSRWLockExclusive(&first_lock);
+    if (!first_used) { first_base = (char *)VirtualAlloc(0, FIRST_SIZE, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE); if (!first_base) first_used = FIRST_SIZE; }
+    if (n <= FIRST_SIZE - first_used) { p = first_base + first_used; first_used += n; }
+    ReleaseSRWLockExclusive(&first_lock);
+    if (!p) p = VirtualAlloc(0, n, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    if (p) InterlockedAdd64(&gathered, (LONG64)n);
+    return p;
+}
+static void pages_free(void *p, size_t n) {
+    InterlockedAdd64(&gathered, -(LONG64)n);
+    if (from_first(p)) VirtualFree(p, n, MEM_DECOMMIT); else VirtualFree(p, 0, MEM_RELEASE);
+}
+
 static inline uint32_t class_of(size_t n) {
     if (n <= 16) return 0;
     if (n <= 32) return 1;
@@ -91,34 +111,11 @@ static inline uint32_t span_first_off(uint32_t slot_size) {
 
 static __declspec(noinline) Span *span_new(uint32_t cls, uint32_t slot_size) {
     uint32_t first = span_first_off(slot_size);
-    uint32_t need = (first + slot_size + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
-    if (need > SPAN_SIZE) need = SPAN_SIZE;
     Span *s = 0;
     AcquireSRWLockExclusive(&med_lock);
     if (span_pool_n > 0) s = span_pool[--span_pool_n];
     ReleaseSRWLockExclusive(&med_lock);
-    if (s) {
-        if (s->committed < need) {
-            if (!VirtualAlloc((char *)s + s->committed, need - s->committed, MEM_COMMIT, PAGE_READWRITE)) {
-                InterlockedAdd64(&gathered, -(LONG64)s->committed);
-                VirtualFree(s, 0, MEM_RELEASE);
-                return 0;
-            }
-            InterlockedAdd64(&gathered, (LONG64)(need - s->committed));
-            s->committed = need;
-        }
-    } else {
-        char *base = (char *)VirtualAlloc(0, SPAN_SIZE, MEM_RESERVE, PAGE_NOACCESS);
-        if (!base) return 0;
-        if (!VirtualAlloc(base, need, MEM_COMMIT, PAGE_READWRITE)) {
-            VirtualFree(base, 0, MEM_RELEASE);
-            return 0;
-        }
-        InterlockedAdd64(&gathered, (LONG64)need);
-        s = (Span *)base;
-        s->magic = SPAN_MAGIC;
-        s->committed = need;
-    }
+    if (!s) { s = (Span *)pages_new(SPAN_SIZE); if (!s) return 0; s->magic = SPAN_MAGIC; }
     s->cls = cls;
     s->slot_size = slot_size;
     s->bump = first;
@@ -157,8 +154,7 @@ static void span_return_locked(Bin *b, void *p) {
             if (span_pool_n < POOL_SLOTS) { span_pool[span_pool_n++] = s; kept = 1; }
             ReleaseSRWLockExclusive(&med_lock);
             if (!kept) {
-                InterlockedAdd64(&gathered, -(LONG64)s->committed);
-                VirtualFree(s, 0, MEM_RELEASE);
+                pages_free(s, SPAN_SIZE);
             }
         }
         return;
@@ -193,17 +189,6 @@ static __declspec(noinline) void *small_refill(uint32_t c, uint32_t sz) {
             s->free_list = *(void **)p;
         } else {
             uint32_t next_end = s->bump + sz;
-            if (next_end > s->committed) {
-                if (ret) break;  // commit lazily one page at a time only when actually demanded
-                uint32_t new_comm = (next_end + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
-                if (new_comm > SPAN_SIZE) new_comm = SPAN_SIZE;
-                if (!VirtualAlloc((char *)s + s->committed, new_comm - s->committed, MEM_COMMIT, PAGE_READWRITE)) {
-                    ReleaseSRWLockExclusive(&b->lock);
-                    return ret;
-                }
-                InterlockedAdd64(&gathered, (LONG64)(new_comm - s->committed));
-                s->committed = new_comm;
-            }
             p = (char *)s + s->bump;
             s->bump = next_end;
         }
@@ -240,10 +225,10 @@ static __declspec(noinline) void *alloc_big(size_t n, size_t al) {
     size_t hdr = sizeof(BigHead);
     if (al < 16) al = 16;
     size_t off = (hdr + al - 1) & ~(al - 1);
-    size_t total = (off + n + PAGE_SIZE - 1) & ~(size_t)(PAGE_SIZE - 1);
+    size_t total = (off + n + SPAN_SIZE - 1) & SPAN_MASK;
     char *base = 0;
     if (total <= MED_MAX) {
-        size_t max_ok = total + (total >> 2) + PAGE_SIZE;
+        size_t max_ok = total + (total >> 2);
         AcquireSRWLockExclusive(&med_lock);
         int best = -1;
         size_t best_sz = (size_t)-1;
@@ -264,9 +249,8 @@ static __declspec(noinline) void *alloc_big(size_t n, size_t al) {
         ReleaseSRWLockExclusive(&med_lock);
     }
     if (!base) {
-        base = (char *)VirtualAlloc(0, total, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+        base = (char *)pages_new(total);
         if (!base) return 0;
-        InterlockedAdd64(&gathered, (LONG64)total);
     }
     BigHead *h = (BigHead *)base;
     h->magic = BIG_MAGIC;
@@ -343,19 +327,16 @@ void free(void *p) {
                 med_bytes += sz;
                 ReleaseSRWLockExclusive(&med_lock);
                 for (int i = 0; i < ev_n; i++) {
-                    InterlockedAdd64(&gathered, -(LONG64)ev_sz[i]);
-                    VirtualFree(ev_list[i], 0, MEM_RELEASE);
+                    pages_free(ev_list[i], ev_sz[i]);
                 }
                 return;
             }
             ReleaseSRWLockExclusive(&med_lock);
             for (int i = 0; i < ev_n; i++) {
-                InterlockedAdd64(&gathered, -(LONG64)ev_sz[i]);
-                VirtualFree(ev_list[i], 0, MEM_RELEASE);
+                pages_free(ev_list[i], ev_sz[i]);
             }
         }
-        InterlockedAdd64(&gathered, -(LONG64)sz);
-        VirtualFree(base, 0, MEM_RELEASE);
+        pages_free(base, sz);
         return;
     }
     Span *s = (Span *)base;
@@ -380,20 +361,17 @@ static void sc_trim(void) {
         b->empty = 0;
         ReleaseSRWLockExclusive(&b->lock);
         if (s) {
-            InterlockedAdd64(&gathered, -(LONG64)s->committed);
-            VirtualFree(s, 0, MEM_RELEASE);
+            pages_free(s, SPAN_SIZE);
         }
     }
     AcquireSRWLockExclusive(&med_lock);
     while (span_pool_n > 0) {
         Span *s = span_pool[--span_pool_n];
-        InterlockedAdd64(&gathered, -(LONG64)s->committed);
-        VirtualFree(s, 0, MEM_RELEASE);
+        pages_free(s, SPAN_SIZE);
     }
     for (int i = 0; i < MED_SLOTS; i++) {
         if (med_cache[i].base) {
-            InterlockedAdd64(&gathered, -(LONG64)med_cache[i].size);
-            VirtualFree(med_cache[i].base, 0, MEM_RELEASE);
+            pages_free(med_cache[i].base, med_cache[i].size);
             med_cache[i].base = 0;
             med_cache[i].size = 0;
         }

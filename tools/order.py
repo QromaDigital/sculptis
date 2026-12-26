@@ -1,6 +1,4 @@
-"""order.py DIR: writes DIR/order.txt: #BOOT (--version + start.o + memcpy/memcmp),
-then #HOT (parts + large), then #WARM (general CAD/import/export/lint/draw/mcp),
-then #COLD with sculptis.render localized first, followed by remaining modules."""
+"""order.py DIR: writes DIR/order.txt: the functions in the order of tools/hot.txt, then the others by module, drawing first."""
 import glob, re, sys
 short = lambda n: re.sub(r'([0-9a-f]{6})[0-9a-f]{14,}', r'\1', n)
 bare = lambda n: re.sub(r'[_$][0-9a-f]{6,}.*', '', n)
@@ -10,14 +8,6 @@ by_bare = {}
 for n in sorted(names):
     by_short.setdefault(short(n), []).append(n)
     by_bare.setdefault(bare(n), []).append(n)
-
-boot_syms, hot_syms, warm_syms = [], [], []
-cur = hot_syms
-for line in open('tools/hot.txt').read().split():
-    if line == '#BOOT': cur = boot_syms
-    elif line == '#HOT': cur = hot_syms
-    elif line == '#WARM': cur = warm_syms
-    else: cur.append(line)
 
 def expand(syms):
     out = []
@@ -37,7 +27,7 @@ crt_boot = [
     'memcpy_repmovs_Intel', 'memcpy_CopyDown_Intel',
     'memcpy_repmovs_amd', 'memcpy_CopyDown_amd',
 ]
-ordered = crt_boot + expand(boot_syms) + expand(hot_syms) + expand(warm_syms)
+ordered = crt_boot + expand([n for n in open('tools/hot.txt').read().split() if n[0] != '#'])
 seen = set()
 final = []
 for n in ordered:
@@ -48,7 +38,6 @@ for n in ordered:
 def mod_key(n):
     m = re.search(r'(sculptis\.\w+|\$std\.\w+)', n)
     mod = m.group(1) if m else 'zzz'
-    # Keep sculptis.render first in #COLD so draft/path-trace render faults only one localized LZMA chunk.
     prio = 0 if mod == 'sculptis.render' else 1
     return (prio, mod, n)
 for n in sorted((n for n in names if n not in seen), key=mod_key):

@@ -124,24 +124,23 @@ pub fn area(b: [f32; 6]) -> f64 {
 
 @overflow(wrap)
 pub fn meet(qd: Quad, o: sculptis.math.V3, d: sculptis.math.V3, tbest: f64, mut at: [simd<f64, 4>; 3]) -> u64 {
-let p: [simd<f64, 4>; 9] = qd.p
 let dx = std.simd.f64x4.splat(d.x)
 let dy = std.simd.f64x4.splat(d.y)
 let dz = std.simd.f64x4.splat(d.z)
-let pvx = (dy * p[8]) - (dz * p[7])
-let pvy = (dz * p[6]) - (dx * p[8])
-let pvz = (dx * p[7]) - (dy * p[6])
-let det = ((p[3] * pvx) + (p[4] * pvy)) + (p[5] * pvz)
+let pvx = (dy * qd.p[8]) - (dz * qd.p[7])
+let pvy = (dz * qd.p[6]) - (dx * qd.p[8])
+let pvz = (dx * qd.p[7]) - (dy * qd.p[6])
+let det = ((qd.p[3] * pvx) + (qd.p[4] * pvy)) + (qd.p[5] * pvz)
 let id = std.simd.f64x4.splat(1.0) / det
-let tx = std.simd.f64x4.splat(o.x) - p[0]
-let ty = std.simd.f64x4.splat(o.y) - p[1]
-let tz = std.simd.f64x4.splat(o.z) - p[2]
+let tx = std.simd.f64x4.splat(o.x) - qd.p[0]
+let ty = std.simd.f64x4.splat(o.y) - qd.p[1]
+let tz = std.simd.f64x4.splat(o.z) - qd.p[2]
 let u = (((tx * pvx) + (ty * pvy)) + (tz * pvz)) * id
-let qx = (ty * p[5]) - (tz * p[4])
-let qy = (tz * p[3]) - (tx * p[5])
-let qz = (tx * p[4]) - (ty * p[3])
+let qx = (ty * qd.p[5]) - (tz * qd.p[4])
+let qy = (tz * qd.p[3]) - (tx * qd.p[5])
+let qz = (tx * qd.p[4]) - (ty * qd.p[3])
 let v = (((dx * qx) + (dy * qy)) + (dz * qz)) * id
-let tt = (((p[6] * qx) + (p[7] * qy)) + (p[8] * qz)) * id
+let tt = (((qd.p[6] * qx) + (qd.p[7] * qy)) + (qd.p[8] * qz)) * id
 let zero = std.simd.f64x4.splat(0.0)
 let one = std.simd.f64x4.splat(1.0)
 let ok = (((((std.simd.f64x4.abs(det) > std.simd.f64x4.splat(1e-14)) & (u >= zero)) & (v >= zero)) & ((u + v) <= one)) & (tt > std.simd.f64x4.splat(1e-7))) & (tt < std.simd.f64x4.splat(tbest))
@@ -3255,9 +3254,9 @@ while (k + 2) < sh.idx.len() {
 let a = k
 let b = k + 1
 let cc = k + 2
-let p0 = sh.pos[a]
-let p1 = sh.pos[b]
-let p2 = sh.pos[cc]
+let p0 = sh.pos[sh.idx[a].to_u64()]
+let p1 = sh.pos[sh.idx[b].to_u64()]
+let p2 = sh.pos[sh.idx[cc].to_u64()]
 lo = lo.min(p0).min(p1).min(p2)
 hi = hi.max(p0).max(p1).max(p2)
 tris.push(Tri { p0: p0, e1: p1.sub(p0), e2: p2.sub(p0) })
@@ -3487,7 +3486,7 @@ b_2[0].rest[i].p
 })
 } else {
 k = (sh.idx[i - n]).to_u64()
-p = sh.pos[i - n]
+p = sh.pos[k]
 }
 if (k >= n) || (i < n) {
 while x.len() <= k { x.push(sculptis.math.V3.zero()) }
@@ -3840,11 +3839,11 @@ let e2 = ord[j + 1]
 if keys[e1] == keys[e2] {
 let n1: sculptis.math.V3 = {
 let t = e1 / 3
-sh.pos[((t * 3) + 1)].sub(sh.pos[t * 3]).cross(sh.pos[((t * 3) + 2)].sub(sh.pos[t * 3])).norm_in()
+sh.pos[sh.idx[(t * 3) + 1].to_u64()].sub(sh.pos[sh.idx[t * 3].to_u64()]).cross(sh.pos[sh.idx[(t * 3) + 2].to_u64()].sub(sh.pos[sh.idx[t * 3].to_u64()])).norm_in()
 }
 let n2: sculptis.math.V3 = {
 let t = e2 / 3
-sh.pos[((t * 3) + 1)].sub(sh.pos[t * 3]).cross(sh.pos[((t * 3) + 2)].sub(sh.pos[t * 3])).norm_in()
+sh.pos[sh.idx[(t * 3) + 1].to_u64()].sub(sh.pos[sh.idx[t * 3].to_u64()]).cross(sh.pos[sh.idx[(t * 3) + 2].to_u64()].sub(sh.pos[sh.idx[t * 3].to_u64()])).norm_in()
 }
 if n1.dot(n2) < cs {
 edges[base + e1] = n2
@@ -5287,8 +5286,8 @@ if (c & 31) > 0 {
 let g = (c >> 5).to_u64()
 let left = (c & 31).to_u64()
 while left > 0 {
-let qd = this.quads[g]
-let bits: u64 = meet(qd, o, d, tbest, mut at)
+// Read where it is: a copy of its 320 bytes took longer than the test.
+let bits: u64 = meet(this.quads[g], o, d, tbest, mut at)
 if bits != 0 {
 let ua: [f64; 4] = std.simd.f64x4.to_array(at[0])
 let va: [f64; 4] = std.simd.f64x4.to_array(at[1])
@@ -5301,12 +5300,12 @@ let u = ua[j4]
 let v = va[j4]
 let tt = ta[j4]
 if tt < tbest {
-let k = (qd.base).to_u64() + j
+let k = (this.quads[g].base).to_u64() + j
 match shadow {
 .None => {
 let t = this.tris[k]
 let far = tt * (if t.e1.cross(t.e2).dot(d) < 0.0 { 1.0 - 1e-9 } else { 1.0 + 1e-9 })
-let was = qd.was[j4]
+let was = this.quads[g].was[j4]
 let cell = far.to_bits() >> 19
 if (cell < nearest.0) || ((cell == nearest.0) && (match best {
 .Some(b) => Bvh.above(this, k, b.tri, was < nearest.1)
@@ -5339,19 +5338,18 @@ g += 1
 }
 break
 }
-let t_1 = this.wides[(c >> 5).to_u64()]
-let b: [[simd<f32, 8>; 2]; 3] = t_1.b
-let kid: [u32; 8] = t_1.kid
-let ax = (b[0][nx] - ox) * ix
-let ay = (b[1][ny] - oy) * iy
-let az = (b[2][nz] - oz) * iz
+// Read where it is, for the same reason.
+let w = (c >> 5).to_u64()
+let ax = (this.wides[w].b[0][nx] - ox) * ix
+let ay = (this.wides[w].b[1][ny] - oy) * iy
+let az = (this.wides[w].b[2][nz] - oz) * iz
 let tnz = std.simd.f32x8.select(az > zero, az, zero)
 let tnyz = std.simd.f32x8.select(ay > tnz, ay, tnz)
 let tn = std.simd.f32x8.select(ax > tnyz, ax, tnyz)
 
-let bx = (b[0][px] - fx) * ix
-let by = (b[1][py] - fy) * iy
-let bz = (b[2][pz] - fz) * iz
+let bx = (this.wides[w].b[0][px] - fx) * ix
+let by = (this.wides[w].b[1][py] - fy) * iy
+let bz = (this.wides[w].b[2][pz] - fz) * iz
 let tfz = std.simd.f32x8.select(bz < best_v, bz, best_v)
 let tfyz = std.simd.f32x8.select(by < tfz, by, tfz)
 let tf = std.simd.f32x8.select(bx < tfyz, bx, tfyz)
@@ -5360,7 +5358,7 @@ let m = std.simd.boolx8.bitmask(tn <= (tf * pad_v)).to_u64()
 if m == 0 { break; }
 let k = (m.trailing_zeros().to_u32()).to_u64()
 m &= m.wrapping_sub(1u64)
-c = kid[k & 7]
+c = this.wides[w].kid[k & 7]
 if m != 0 {
 let ts: [f32; 8] = std.simd.f32x8.to_array(tn)
 if is_shadow {
@@ -5369,7 +5367,7 @@ while m != 0 {
 let k_2 = (m.trailing_zeros().to_u32()).to_u64()
 m &= m.wrapping_sub(1u64)
 if sp < (STACK - 3) {
-stack[sp] = (kid[k_2 & 7], ts[k_2 & 7])
+stack[sp] = (this.wides[w].kid[k_2 & 7], ts[k_2 & 7])
 sp += 1
 }
 }
@@ -5379,7 +5377,7 @@ let base = sp
 while m != 0 {
 let k_2 = (m.trailing_zeros().to_u32()).to_u64()
 m &= m.wrapping_sub(1u64)
-let fc = kid[k_2 & 7]
+let fc = this.wides[w].kid[k_2 & 7]
 let ft = ts[k_2 & 7]
 if ft < t {
 let tmp_c = c; let tmp_t = t

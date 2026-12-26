@@ -22,22 +22,28 @@ let k = al.wrapping_mul(bh).wrapping_add((m & 4294967295))
 W2 { hi: ah.wrapping_mul(bh).wrapping_add((m >> 32)).wrapping_add((k >> 32)), lo: ((k << 32) | (ll & 4294967295)) }
 }
 
+/// `a / b` and whether anything is left: long division with digits of 32 bits. `b` is not 0.
 @overflow(wrap)
 pub fn div(a: W2, b: u64) -> (W2, bool) {
-let q = W2 { hi: 0u64, lo: 0u64 }
-let r = W2 { hi: 0u64, lo: 0u64 }
-let i = 128u32
-while i > 0 {
-i -= 1
-r = r.shl(1u32)
-r.lo |= (a.shr(i).lo & 1)
-q = q.shl(1u32)
-if !r.less(one(b)) {
-r = r.sub(one(b))
-q.lo |= 1u64
-}
-}
-(q, (!r.zero()))
+    let z = b.leading_zeros().to_u32()
+    let v = b << z.to_u64()
+    let (v1, v0) = (v >> 32, v & 4294967295)
+    // The high half first; what is left of it is less than b, and so is each digit's rest below.
+    let u = W2 { hi: a.hi % b, lo: a.lo }.shl(z)
+    let (r, lo) = (u.hi, 0u64)
+    for k in 0..2u64 {
+        let next = if k == 0 { u.lo >> 32 } else { u.lo & 4294967295 }
+        let d = r / v1
+        let rest = r - d * v1
+        // Two too many at most.
+        while rest < 4294967296 && (d >= 4294967296 || d * v0 > ((rest << 32) | next)) {
+            d -= 1
+            rest += v1
+        }
+        r = (r << 32).wrapping_add(next).wrapping_sub(d.wrapping_mul(v))
+        lo = (lo << 32) | d
+    }
+    (W2 { hi: a.hi / b, lo: lo }, r != 0)
 }
 
 @overflow(wrap)

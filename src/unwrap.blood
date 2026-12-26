@@ -94,16 +94,8 @@ fn level_capped(sky: Vec<(f64, f64)>, i: u64, wide: f64, cap: f64) -> f64 {
     y
 }
 
-@inline
-fn push_sky(mut next: Vec<(f64, f64)>, x: f64, y: f64) {
-    // Merge adjacent skyline steps with identical height so flat rows stay O(1)!
-    if !next.is_empty() && next[next.len() - 1].1 == y { return }
-    next.push((x, y))
-}
-
 pub fn pack(size: Vec<sculptis.math.V3>, order: Vec<u64>, pad: f64, wide: f64, cap: f64, mut at: Vec<sculptis.math.V3>) -> f64 {
     let sky: Vec<(f64, f64)> = [(0.0, 0.0)]
-    let next_sky = Vec.with_capacity<(f64, f64)>(64)
     let reach = 0.0
     for i_1 in 0..order.len() {
         let b = order[i_1]
@@ -142,13 +134,26 @@ pub fn pack(size: Vec<sculptis.math.V3>, order: Vec<u64>, pad: f64, wide: f64, c
         reach = sculptis.math.fmax(reach, sculptis.math.fmax(x + bw, y_2 + bh) - pad)
         if reach >= cap { return cap }
 
-        next_sky.clear()
-        for i_3 in 0..n_sky {
-            if i_3 == from_ { push_sky(mut next_sky, x, y_2 + bh) }
-            if i_3 < from_ || i_3 >= to { push_sky(mut next_sky, sky[i_3].0, sky[i_3].1) }
-            if i_3 + 1 == to && x + bw < wide { push_sky(mut next_sky, x + bw, last) }
+        // Only the steps under the new piece change: up to two new ones take their place. Steps of the same height are one.
+        let top = y_2 + bh
+        let fresh: [(f64, f64); 2] = [(0.0, 0.0); 2]
+        let k: u64 = 0
+        let edge = top
+        if from_ == 0 || sky[from_ - 1].1 != top { fresh[0] = (x, top); k = 1 }
+        if x + bw < wide && last != top { fresh[k] = (x + bw, last); k += 1; edge = last }
+        let end = if to < n_sky && sky[to].1 == edge { to + 1 } else { to }
+        let more = from_ + k
+        if more <= end {
+            if more < end {
+                for j in end..n_sky { sky[more + j - end] = sky[j] }
+                sky.truncate(n_sky - (end - more))
+            }
+        } else {
+            let j = n_sky
+            sky.push((0.0, 0.0))
+            while j > end { sky[j] = sky[j - 1]; j -= 1 }
         }
-        std.mem.swap(mut sky, mut next_sky)
+        for j in 0..k { sky[from_ + j] = fresh[j] }
     }
     reach
 }

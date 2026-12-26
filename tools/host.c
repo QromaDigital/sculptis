@@ -35,23 +35,29 @@ static int64_t put(HANDLE h, const char *d, size_t n) {
     while (n) { DWORD k = 0; if (!WriteFile(h, d, n > (1u << 30) ? 1u << 30 : (DWORD)n, &k, 0)) return bad(); d += k; n -= k; }
     return 0;
 }
+// Opens a file to write it anew. To cut a file that is there to its new length at the end is quicker than to empty it first.
+static HANDLE fresh(const wchar_t *w, int *there) {
+    HANDLE h = CreateFileW(w, GENERIC_WRITE, FILE_SHARE_READ, 0, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+    *there = h != INVALID_HANDLE_VALUE && GetLastError() == ERROR_ALREADY_EXISTS && GetFileType(h) == FILE_TYPE_DISK; return h;
+}
+static int64_t finish(HANDLE h, int there) { int64_t e = there && !SetEndOfFile(h) ? bad() : 0; return !CloseHandle(h) && !e ? bad() : e; }
 int64_t sc_save(const char *path, size_t n, const char *d, size_t dn, int32_t add) {
     if (boxed) return box_save(path, n, d, dn, add);
     wchar_t *w = wide(path, n); if (!w) return -8;
-    HANDLE h = CreateFileW(w, add ? FILE_APPEND_DATA : GENERIC_WRITE, FILE_SHARE_READ, 0, add ? OPEN_ALWAYS : CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
-    int64_t e = h == INVALID_HANDLE_VALUE ? bad() : put(h, d, dn);
-    free(w); if (h != INVALID_HANDLE_VALUE && !CloseHandle(h) && !e) e = bad();
-    return e;
+    int there = 0; HANDLE h = add ? CreateFileW(w, FILE_APPEND_DATA, FILE_SHARE_READ, 0, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0) : fresh(w, &there);
+    int64_t e = h == INVALID_HANDLE_VALUE ? bad() : 0;
+    free(w); if (e) return e;
+    e = put(h, d, dn); int64_t f = finish(h, there); return e ? e : f;
 }
 // Streaming file writer handles (slot 1..16) so large exports flush 64 KiB chunks directly to disk.
-static HANDLE wfiles[16];
+static HANDLE wfiles[16]; static int wthere[16];
 int64_t sc_wopen(const char *path, size_t n) {
     if (boxed) return -5;
     int slot = -1;
     for (int i = 0; i < 16; i++) if (!wfiles[i]) { slot = i; break; }
     if (slot < 0) return -8;
     wchar_t *w = wide(path, n); if (!w) return -8;
-    HANDLE h = CreateFileW(w, GENERIC_WRITE, FILE_SHARE_READ, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+    HANDLE h = fresh(w, &wthere[slot]);
     free(w);
     if (h == INVALID_HANDLE_VALUE) return bad();
     wfiles[slot] = h;
@@ -64,7 +70,7 @@ int64_t sc_wwrite(int64_t h, const char *d, size_t dn) {
 int64_t sc_wclose(int64_t h) {
     if (h < 1 || h > 16 || !wfiles[h - 1]) return -6;
     HANDLE f = wfiles[h - 1]; wfiles[h - 1] = 0;
-    return CloseHandle(f) ? 0 : bad();
+    return finish(f, wthere[h - 1]);
 }
 void sc_drop(const char *path, size_t n) { wchar_t *w = wide(path, n); if (w && !boxed) DeleteFileW(w); free(w); }
 int64_t sc_say(int32_t err, const char *d, size_t n) { return put(GetStdHandle(err ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE), d, n); }

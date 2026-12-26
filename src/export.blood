@@ -1,5 +1,6 @@
 namespace sculptis.export
 
+/// `idx` says where in `pos` each corner is. The rest goes by corner until weld() has made one of those that are the same.
 pub struct Shaded {
     pub pos: Vec<sculptis.math.V3>
     pub nrm: Vec<sculptis.math.V3>
@@ -12,13 +13,13 @@ pub struct Shaded {
 pub const LEVEL: f64 = 0.99999
 
 @overflow(wrap)
-pub fn bends(mut root: Vec<u64>, n: Vec<sculptis.math.V3>, bent: Vec<[u64; 4]>) -> Vec<u64> {
+pub fn bends(mut root: Vec<u64>, n: Vec<sculptis.math.V3>, bent: Vec<[u32; 4]>) -> Vec<u64> {
 let first = sculptis.math.filled(n.len(), sculptis.math.V3.zero())
 let out = sculptis.math.filled(n.len(), 0u64)
 for i_1 in 0..bent.len() {
-let e: [u64; 4] = bent[i_1]
-let x = e[0] / 3
-let y = e[1] / 3
+let e: [u32; 4] = bent[i_1]
+let x = e[0].to_u64() / 3
+let y = e[1].to_u64() / 3
 {
 let a_3 = [(x, y), (y, x)]
 for i_2 in 0..a_3.len() {
@@ -183,10 +184,10 @@ pub fn shade(m: sculptis.mesh.Mesh) -> Shaded {
 // UVs, paint and weights are for the triangles as they are.
 if m.uvs().is_empty() && m.values(1u64).is_empty() && m.mat[0].bind().is_none() {
 let (vs, ts) = m.even_mesh()
-return shade_of(m, vs, ts)
+return shade_of(m, move vs, ts)
 }
 let (vs, ts) = m.tri_mesh()
-shade_of(m, vs, ts)
+shade_of(m, move vs, ts)
 }
 
 /// Fast high-accuracy atan2(y, x) for y >= 0 (max error < 3e-11 rad; 6 FMAs, zero trig calls).
@@ -213,7 +214,7 @@ fn atan2_pos(y: f64, x: f64) -> f64 {
 
 /// The normals of a part whose triangles are `ts`, between `vs`.
 @overflow(wrap)
-pub fn shade_of(m: sculptis.mesh.Mesh, vs: Vec<sculptis.math.V3>, ts: Vec<[u32; 3]>) -> Shaded {
+pub fn shade_of(m: sculptis.mesh.Mesh, move vs: Vec<sculptis.math.V3>, ts: Vec<[u32; 3]>) -> Shaded {
 let fnorm = sculptis.math.room<sculptis.math.V3>(ts.len())
 let raw_area = sculptis.math.room<f64>(ts.len())
 let farea = sculptis.math.room<f64>(ts.len())
@@ -228,12 +229,12 @@ raw_area.push(al)
 farea.push(al)
 fnorm.push(n.norm_in())
 }
-let out: Shaded = Shaded { pos: sculptis.math.room<sculptis.math.V3>((ts.len() * 3)), nrm: sculptis.math.room<sculptis.math.V3>((ts.len() * 3)), idx: sculptis.math.room<u32>((ts.len() * 3)), uv: m.uvs(), paint: m.values(1u64), fan: Vec.new<u64>() }
+let nv = vs.len()
+let out: Shaded = Shaded { pos: move vs, nrm: sculptis.math.room<sculptis.math.V3>((ts.len() * 3)), idx: sculptis.math.room<u32>((ts.len() * 3)), uv: m.uvs(), paint: m.values(1u64), fan: Vec.new<u64>() }
 let nt = ts.len()
 for i in 0..nt {
 let c_2 = 0u64
 while c_2 < 3 {
-out.pos.push(vs[(ts[i][c_2]).to_u64()])
 out.nrm.push(fnorm[i])
 out.idx.push(ts[i][c_2])
 c_2 += 1
@@ -242,13 +243,13 @@ c_2 += 1
 let crease = m.crease()
 if crease <= 0.0 { return out }
 let nc = nt * 3
-let start = sculptis.math.filled32((vs.len() + 1), 0u32)
+let start = sculptis.math.filled32((nv + 1), 0u32)
 for i_3 in 0..out.idx.len() {
 let v = out.idx[i_3]
 let v_2 = v.to_u64() + 1
 start[v_2] = (start[v_2] + 1u32)
 }
-for i_2 in 0..vs.len() { start[i_2 + 1] = (start[i_2 + 1] + start[i_2]) }
+for i_2 in 0..nv { start[i_2 + 1] = (start[i_2 + 1] + start[i_2]) }
 let fill = start.clone()
 let inc = sculptis.math.filled32(nc, 0u32)
 for c_3 in 0..nc {
@@ -261,7 +262,7 @@ let cos_t = sculptis.elementary.trig_of_cos(sculptis.math.deg(crease))
 let auto = m.smooth == 0.0
 let fan = sculptis.math.iota(nc)
 let flat: Vec<u64> = sculptis.math.iota(nt)
-let bent: Vec<[u64; 4]> = []
+let bent: Vec<[u32; 4]> = []
 for i_2 in 0..fill.len() { fill[i_2] = start[i_2] }
 let x = 0u64
 while x < nt {
@@ -295,7 +296,7 @@ if ((farea[x] <= 1e-300) || (farea[y] <= 1e-300)) || ((c_4 >= cos_t) && ((!auto)
 sculptis.mesh.unite(mut fan, e[0], e[1])
 sculptis.mesh.unite(mut fan, e[2], e[3])
 }
-if auto && (c_4 >= cos_t) && (c_4 <= LEVEL) { bent.push(e) }
+if auto && (c_4 >= cos_t) && (c_4 <= LEVEL) { bent.push([e[0].to_u32(), e[1].to_u32(), e[2].to_u32(), e[3].to_u32()]) }
 }
 }
 }
@@ -304,7 +305,8 @@ x += 1
 if !bent.is_empty() {
 let bend = bends(mut flat, fnorm, bent)
 for i_7 in 0..bent.len() {
-let e_2: [u64; 4] = bent[i_7]
+let b_7: [u32; 4] = bent[i_7]
+let e_2: [u64; 4] = [b_7[0].to_u64(), b_7[1].to_u64(), b_7[2].to_u64(), b_7[3].to_u64()]
 let x_2 = sculptis.mesh.find(mut flat, (e_2[0] / 3))
 let y_2 = sculptis.mesh.find(mut flat, (e_2[1] / 3))
 if (bend[x_2] + bend[y_2]) > 0 {
@@ -340,9 +342,9 @@ if fan_diff[r_3] {
 let t_3 = c_6 / 3
 let i_3 = c_6 % 3
 let o_2 = t_3 * 3
-let p_2 = out.pos[c_6]
-let e1 = out.pos[(o_2 + ((i_3 + 1) % 3))].sub(p_2)
-let e2 = out.pos[(o_2 + ((i_3 + 2) % 3))].sub(p_2)
+let p_2 = out.pos[out.idx[c_6].to_u64()]
+let e1 = out.pos[out.idx[o_2 + ((i_3 + 1) % 3)].to_u64()].sub(p_2)
+let e2 = out.pos[out.idx[o_2 + ((i_3 + 2) % 3)].to_u64()].sub(p_2)
 let w = farea[sculptis.mesh.find(mut flat, t_3)] * atan2_pos(raw_area[t_3], e1.dot(e2))
 out.nrm[r_3] = out.nrm[r_3].add(fnorm[t_3].mul(w))
 }
@@ -400,7 +402,7 @@ if i < sc.tex.len() { sc.tex[i] } else { "" }
 
 @overflow(wrap)
 pub fn weld(sh: Shaded, mut src: Vec<u32>) -> Shaded {
-let n = sh.pos.len()
+let n = sh.idx.len()
 let cap = 64u64
 while cap < n { cap = (cap * 2) }
 let last = sculptis.math.filled32(cap, std.u32.MAX)
@@ -419,7 +421,7 @@ continue
 }
 _ => {}
 }
-let p = canon(sh.pos[i])
+let p = canon(sh.pos[sh.idx[i].to_u64()])
 let q = snap_nrm(sh.nrm[i])
 let t: Option<sculptis.math.V3> = sculptis.rt.slice_get_c(sh.uv[..], i)
 let k = mix(mix(0u64, p), q)

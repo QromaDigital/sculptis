@@ -242,23 +242,18 @@ if up >= 2046 { return sculptis.rt.INF }
 std.f64.from_bits(((up & 2047).to_u64() << 52).wrapping_add(m))
 }
 
+/// The powers of ten that a f64 holds exactly.
+const TENS: [f64; 23] = [1.0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22]
+
 @overflow(wrap)
 pub fn scaled(d: u64, e: i32) -> f64 {
 let n = sculptis.rt.num_unsigned_abs_i32(e)
-let i = 0u32
 if (d <= 9007199254740992) && (n <= 22) {
-let p: f64 = 1.0
-while i < n {
-p = (p * 10.0)
-i += 1
-}
+let p = TENS[n.to_u64()]
 return if (e < 0) { (d.to_f64() / p) } else { (d.to_f64() * p) }
 }
 let p_2 = 1u64
-while i < n {
-p_2 = p_2.wrapping_mul(5u64)
-i += 1
-}
+for _ in 0..n { p_2 = p_2.wrapping_mul(5u64) }
 if e >= 0 { return nearest(sculptis.w2.mul(d, p_2), false, e) }
 let s = (d).leading_zeros().to_u32() + 63
 let (q, left) = sculptis.w2.div(sculptis.w2.one(d).shl(s), p_2)
@@ -278,6 +273,21 @@ pub fn parse_f64(s: str) -> Option<f64> {
     let any = false
     let dot = false
     let start_i = i
+    // Nearly every number: up to 19 digits, perhaps with a dot, and nothing else.
+    if blen - i <= 19 {
+        let j = i
+        let at = blen
+        while j < blen {
+            let v = b[j].wrapping_sub(48u8)
+            if v <= 9 { d = d.wrapping_mul(10u64).wrapping_add(v.to_u64()) } else if b[j] == 46 && at == blen { at = j } else { break }
+            j += 1
+        }
+        if j == blen && blen - i > (if at < blen { 1u64 } else { 0u64 }) {
+            let x = if d == 0 { 0.0 } else { scaled(d, if at < blen { 0i32.wrapping_sub((blen - 1 - at).to_i32()) } else { 0i32 }) }
+            return .Some(if c == 45 { -x } else { x })
+        }
+        d = 0
+    }
     while i < blen {
         let c_2 = b[i]
         if c_2 == 46 && !dot {
