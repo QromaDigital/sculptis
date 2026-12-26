@@ -292,18 +292,18 @@ pub fn lint(sc: sculptis.lang.Scene, how: u64) -> Vec<str> needs { std.tasks.Tas
             pinfo[i].bvh = sculptis.spatial.TriBvh.build(vs, ts)
         }
     }
-    let id = sculptis.math.Mat.ident()
     let pair_msgs: Vec<str> = if close_pairs.len() >= 4 && total_faces >= 2000 {
         std.tasks.par_map_dynamic(close_pairs, 1u64, |pair| {
             let (i, j, gap_t) = pair
             let (a, b): (view (str, sculptis.mesh.Mesh), view (str, sculptis.mesh.Mesh)) = (sc.parts[i], sc.parts[j])
-            if sculptis.spatial.TriBvh.overlaps_transformed(pinfo[i].bvh, pinfo[j].bvh, id, id) {
+            if sculptis.spatial.TriBvh.overlaps_refitted(pinfo[i].bvh, pinfo[j].bvh) {
                 let both = sculptis.csg.boolean_in(a.1.dup(), b.1, sculptis.csg.Op.Intersect).volume().abs()
                 if both > pinfo[i].vol.min(pinfo[j].vol) * 1e-7 {
                     return "PART_INTERSECTION ${a.0}, ${b.0}: overlap by ${fx(both)}${meant(sculptis.shapes.aim(a.1), sculptis.shapes.aim(b.1))}"
                 }
             }
-            let d = sculptis.spatial.TriBvh.min_dist_transformed(pinfo[i].bvh, pinfo[j].bvh, id, gap_t)
+            let pq = sculptis.spatial.MinHeap.with_capacity(64)
+            let d = sculptis.spatial.TriBvh.min_dist_refitted(pinfo[i].bvh, pinfo[j].bvh, gap_t, mut pq)
             if d > gap_t * 1e-3 && d < gap_t {
                 return "GRAZING_GAP ${a.0}, ${b.0}: ${fx(d)} apart, nearly touching${meant(sculptis.shapes.aim(a.1), sculptis.shapes.aim(b.1))}"
             }
@@ -311,18 +311,19 @@ pub fn lint(sc: sculptis.lang.Scene, how: u64) -> Vec<str> needs { std.tasks.Tas
         })
     } else {
         let msgs = Vec.with_capacity<str>(close_pairs.len())
+        let pq = sculptis.spatial.MinHeap.with_capacity(64)
         for pi in 0..close_pairs.len() {
             let (i, j, gap_t) = close_pairs[pi]
             let (a, b): (view (str, sculptis.mesh.Mesh), view (str, sculptis.mesh.Mesh)) = (sc.parts[i], sc.parts[j])
             let msg = ""
-            if sculptis.spatial.TriBvh.overlaps_transformed(pinfo[i].bvh, pinfo[j].bvh, id, id) {
+            if sculptis.spatial.TriBvh.overlaps_refitted(pinfo[i].bvh, pinfo[j].bvh) {
                 let both = sculptis.csg.boolean_in(a.1.dup(), b.1, sculptis.csg.Op.Intersect).volume().abs()
                 if both > pinfo[i].vol.min(pinfo[j].vol) * 1e-7 {
                     msg = "PART_INTERSECTION ${a.0}, ${b.0}: overlap by ${fx(both)}${meant(sculptis.shapes.aim(a.1), sculptis.shapes.aim(b.1))}"
                 }
             }
             if msg.is_empty() {
-                let d = sculptis.spatial.TriBvh.min_dist_transformed(pinfo[i].bvh, pinfo[j].bvh, id, gap_t)
+                let d = sculptis.spatial.TriBvh.min_dist_refitted(pinfo[i].bvh, pinfo[j].bvh, gap_t, mut pq)
                 if d > gap_t * 1e-3 && d < gap_t {
                     msg = "GRAZING_GAP ${a.0}, ${b.0}: ${fx(d)} apart, nearly touching${meant(sculptis.shapes.aim(a.1), sculptis.shapes.aim(b.1))}"
                 }

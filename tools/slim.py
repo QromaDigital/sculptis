@@ -6,27 +6,32 @@ os.makedirs(out, exist_ok=True)
 HOT = re.compile(
     r'sculptis\.(math|spatial|decimate|flat|unwrap|gauge|blend|num|elementary)\.'
     r'|sculptis\.shapes\.conform'
-    r'|sculptis\.ops\.(bevel|voxel_sweep|separate_cells|surface_net|uniform_cell|only_on|shell|offset_raw|catmull_clark|subdiv|smooth)'
+    r'|sculptis\.ops\.(voxel_sweep|separate_cells|surface_net|uniform_cell|only_on|shell|offset_raw|catmull_clark|subdiv|smooth|clip_convex|Side\.)'
     r'|sculptis\.extra\.lint'
-    r'|sculptis\.mesh\.(make_icosphere|tri_mesh|weld|PGrid|is_watertight|is_clean_manifold|paired|clip_ears|Ears|bbox|tri_volume|scale|translate|merge|add_tri|normals|dup|shells|find|tri\b|quad\b|add_vert|face_normal|transformed)'
-    r'|sculptis\.csg\.(local_polys|face_region|chain_region|triangulate_loops|ear_clip|bridge_pick|loop_blocks|convex_merge|enters|may_cross|RayGrid|Grid|from_polys|try_quad_z_strip|inner_rect_z|all_apart|union_of|cleanup|fix_tjunctions|split_nonmanifold|boxes_overlap|tri_box|cross2|poly_box|centroid|boolean_|at_once|drop_unused|classify|sort_out|split_local|buckets)'
+    r'|sculptis\.mesh\.(make_icosphere|tri_mesh|even_mesh|even\b|Flats\.|weld|PGrid|is_watertight|is_clean_manifold|paired|clip_ears|Ears|bbox|tri_volume|scale|translate|merge|add_tri|normals|dup|shells|find|tri\b|quad\b|add_vert|face_normal|transformed|quad_split|splits|convexity)'
+    r'|sculptis\.csg\.(local_polys|face_region|chain_region|triangulate_loops|ear_clip|bridge_pick|bridge_holes_fast|inside_cone_2d|seg_blocks_edge|loop_blocks|convex_merge|enters|may_cross|RayGrid|Grid|from_polys|try_quad_z_strip|inner_rect_z|all_apart|union_of|union_tree|mesh_sphere|spheres_overlap|cleanup|fix_tjunctions|thread_edges|split_nonmanifold|boxes_overlap|tri_box|tris_in|tris_near|cross2|poly_box|centroid|boolean_(?:regions|near|local|once|of|in|try|checked)|at_once|drop_unused|classify|sort_out|split_local|buckets|merge_fragments|open_dir|near_split|select_safe_keep|build_active_sub|stitch_safe|face_boxes_of|face_centroid_of)'
     r'|sculptis\.render\.(?!render[_$]|par_rows|set_pixel|meter|build_scene)'
     r'|sculptis\.files\.(put_rounded|Fill\.(step_|seen|draw)|write_par)'
-    r'|sculptis\.uv\.inflate'
     r'|sculptis\.read\.(base64|mf3|glb|gltf|obj|ply|stl)'
     r'|sculptis\.cli\.(load_mesh|line_point|line_face|parse_loaded_bytes)'
-    r'|sculptis\.export\.(deflate|png_|adler|crc|add\b|lit|BitWriter)'
-    r'|\$std\.(rt\.(buf|block|vec|cell|slice|mem)|sort|Vec|math|simd|f64)'
+    r'|sculptis\.export\.(shade|weld|atan2_pos|deflate|png_|adler|crc|add\b|lit|BitWriter|push_points)'
+    r'|\$std\.(rt\.(buf_grow|buf_regrow|buf_alloc|buf_free|vec_)|sort|Vec|math|simd|f64)'
     r'|retain|_alloc'
+)
+COLD_NOINLINE = re.compile(
+    r'sculptis\.(cli|compact|mcp|web|draw|rig|anim|forms|sheet|paint|ledger|inset|uv)\.'
+    r'|sculptis\.ops\.bevel'
+    r'|sculptis\.export\.(glb|skeletons)'
+    r'|__blood_(drop|dispose)_t_'
 )
 TRAP = re.compile(r'^define .*@__blood_(trap_\w+|rt_trap)\(')
 for f in glob.glob(src + '/*.ll'):
-    skip = False
+    raw_lines = open(f, encoding='utf8').readlines()
     lines = []
-    for l in open(f, encoding='utf8'):
-        if skip:
-            skip = l != '}\n'
-            continue
+    i = 0
+    n = len(raw_lines)
+    while i < n:
+        l = raw_lines[i]
         # tools/page.c has a faster fma for the web build and falls back on this one.
         if l.startswith('define ') and ' @fma(' in l:
             l = l.replace(' @fma(', ' @fma_slow(').replace('hidden ', '')
@@ -34,15 +39,40 @@ for f in glob.glob(src + '/*.ll'):
             l = l.replace(') cold ', ') ')  # the linker would put it apart from what order.py puts first
             if TRAP.match(l):
                 lines += [l, '  call void @sculptis_stop()\n  unreachable\n}\n']
-                skip = True
+                i += 1
+                while i < n and raw_lines[i] != '}\n': i += 1
+                i += 1
                 continue
-            if not HOT.search(l.split('(')[0]) and 'alwaysinline' not in l:
-                l = l.replace(' align 64', '').replace(' inlinehint', '').replace(' #0', ' minsize optsize #0', 1)
+            j = i + 1
+            while j < n and raw_lines[j] != '}\n': j += 1
+            body_lines = j - i
+            sym = l.split('(')[0]
+            is_hot = bool(HOT.search(sym))
+            if not is_hot:
+                is_cold_ni = bool(COLD_NOINLINE.search(sym))
+                if (is_cold_ni and body_lines > 15) or body_lines > 110:
+                    l = l.replace(' alwaysinline', '')
+                if 'alwaysinline' not in l:
+                    l = l.replace(' align 64', '').replace(' inlinehint', '')
+                    want_ni = ((is_cold_ni and body_lines > 15) or body_lines > 110) and ' noinline' not in l
+                    attrs = (' noinline' if want_ni else '') + ' minsize optsize'
+                    if ' #0' in l:
+                        l = l.replace(' #0', attrs + ' #0', 1)
+                    elif l.endswith(' {\n'):
+                        l = l[:-3] + attrs + ' {\n'
             else:
-                l = l.replace(' align 64', ' align 16').replace(' #0', ' "nooutline" #0', 1)
+                if body_lines > 220:
+                    l = l.replace(' alwaysinline', '').replace(' inlinehint', '')
+                extra = ' noinline' if (body_lines > 220 and ' noinline' not in l) else ''
+                l = l.replace(' align 64', ' align 16')
+                if ' #0' in l:
+                    l = l.replace(' #0', extra + ' "nooutline" #0', 1)
+                elif l.endswith(' {\n'):
+                    l = l[:-3] + extra + ' "nooutline" {\n'
         elif l.startswith('attributes #'):
-            l = l.replace(' uwtable', '')
+            l = l.replace(' uwtable', '').replace('"frame-pointer"="non-leaf"', '"frame-pointer"="none"')
         lines.append(l)
+        i += 1
     if any('@sculptis_stop' in l for l in lines):
         lines.append('\ndeclare void @sculptis_stop() cold noreturn\n')
     open(out + '/' + os.path.basename(f), 'w', encoding='utf8', newline='\n').writelines(lines)

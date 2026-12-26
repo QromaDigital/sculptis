@@ -189,10 +189,33 @@ let (vs, ts) = m.tri_mesh()
 shade_of(m, vs, ts)
 }
 
+/// Fast high-accuracy atan2(y, x) for y >= 0 (max error < 3e-11 rad; 6 FMAs, zero trig calls).
+@inline
+fn atan2_pos(y: f64, x: f64) -> f64 {
+    if y <= 0.0 { return if x < 0.0 { 3.14159265358979323846 } else { 0.0 } }
+    let ax = x.abs()
+    let swap = y > ax
+    let z = if swap { ax / y } else { y / ax }
+    let big = z > 0.41421356237309505
+    let u = if big { (z - 1.0) / (z + 1.0) } else { z }
+    let u2 = u * u
+    let p = 0.04795607738033178
+    p = p * u2 - 0.084988910730829773
+    p = p * u2 + 0.11048188262533218
+    p = p * u2 - 0.14282223931752192
+    p = p * u2 + 0.19999907329645383
+    p = p * u2 - 0.33333332411336364
+    p = p * u2 + 0.99999999998510269
+    let a = u * p + (if big { 0.78539816339744830962 } else { 0.0 })
+    let r = if swap { 1.57079632679489661923 - a } else { a }
+    if x < 0.0 { 3.14159265358979323846 - r } else { r }
+}
+
 /// The normals of a part whose triangles are `ts`, between `vs`.
 @overflow(wrap)
 pub fn shade_of(m: sculptis.mesh.Mesh, vs: Vec<sculptis.math.V3>, ts: Vec<[u32; 3]>) -> Shaded {
 let fnorm = sculptis.math.room<sculptis.math.V3>(ts.len())
+let raw_area = sculptis.math.room<f64>(ts.len())
 let farea = sculptis.math.room<f64>(ts.len())
 for i_2 in 0..ts.len() {
 let t: [u32; 3] = ts[i_2]
@@ -200,7 +223,9 @@ let a = vs[(t[0]).to_u64()]
 let b = vs[(t[1]).to_u64()]
 let c = vs[(t[2]).to_u64()]
 let n = b.sub(a).cross(c.sub(a))
-farea.push(n.len())
+let al = n.len()
+raw_area.push(al)
+farea.push(al)
 fnorm.push(n.norm_in())
 }
 let out: Shaded = Shaded { pos: sculptis.math.room<sculptis.math.V3>((ts.len() * 3)), nrm: sculptis.math.room<sculptis.math.V3>((ts.len() * 3)), idx: sculptis.math.room<u32>((ts.len() * 3)), uv: m.uvs(), paint: m.values(1u64), fan: Vec.new<u64>() }
@@ -217,26 +242,27 @@ c_2 += 1
 let crease = m.crease()
 if crease <= 0.0 { return out }
 let nc = nt * 3
-let start = sculptis.math.filled((vs.len() + 1), 0u64)
+let start = sculptis.math.filled32((vs.len() + 1), 0u32)
 for i_3 in 0..out.idx.len() {
 let v = out.idx[i_3]
 let v_2 = v.to_u64() + 1
-start[v_2] = (start[v_2] + 1)
+start[v_2] = (start[v_2] + 1u32)
 }
 for i_2 in 0..vs.len() { start[i_2 + 1] = (start[i_2 + 1] + start[i_2]) }
 let fill = start.clone()
-let inc = sculptis.math.filled(nc, 0u64)
+let inc = sculptis.math.filled32(nc, 0u32)
 for c_3 in 0..nc {
 let at_4 = (out.idx[c_3]).to_u64()
-inc[fill[at_4]] = c_3
-fill[at_4] = (fill[at_4] + 1)
+let pos = fill[at_4]
+inc[pos.to_u64()] = c_3.to_u32()
+fill[at_4] = (pos + 1u32)
 }
 let cos_t = sculptis.elementary.trig_of_cos(sculptis.math.deg(crease))
 let auto = m.smooth == 0.0
 let fan = sculptis.math.iota(nc)
 let flat: Vec<u64> = sculptis.math.iota(nt)
 let bent: Vec<[u64; 4]> = []
-let fill_2 = start.clone()
+for i_2 in 0..fill.len() { fill[i_2] = start[i_2] }
 let x = 0u64
 while x < nt {
 let o = x * 3
@@ -246,11 +272,11 @@ for i_5 in 0..a_6.len() {
 let (p, q) = a_6[i_5]
 let a_2 = (out.idx[p]).to_u64()
 let b_2 = out.idx[q]
-let k = fill_2[a_2] + 1
-fill_2[a_2] = k
-let end = start[a_2 + 1]
+let k = (fill[a_2] + 1u32).to_u64()
+fill[a_2] = k.to_u32()
+let end = start[a_2 + 1].to_u64()
 while k < end {
-let r = inc[k]
+let r = inc[k].to_u64()
 k += 1
 let y = r / 3
 let t_2: [u32; 3] = ts[y]
@@ -292,32 +318,43 @@ for t_9 in 0..nt {
 let r_9 = sculptis.mesh.find(mut flat, t_9)
 if r_9 != t_9 { farea[r_9] = farea[r_9] + farea[t_9] }
 }
+let fan_diff = sculptis.math.filled(nc, false)
+let any_diff = false
 for c_5 in 0..nc {
 let r_2 = sculptis.mesh.find(mut fan, c_5)
 if r_2 < c_5 {
 fan[c_5] = r_2
+let n0 = fnorm[r_2 / 3]
+let n1 = fnorm[c_5 / 3]
+if n0.x != n1.x || n0.y != n1.y || n0.z != n1.z {
+fan_diff[r_2] = true
+any_diff = true
 out.nrm[r_2] = sculptis.math.V3.zero()
-out.nrm[c_5] = sculptis.math.V3.zero()
 }
 }
+}
+if any_diff {
 for c_6 in 0..nc {
 let r_3 = fan[c_6]
+if fan_diff[r_3] {
 let t_3 = c_6 / 3
-if (r_3 < c_6) || (out.nrm[c_6] == sculptis.math.V3.zero()) {
 let i_3 = c_6 % 3
 let o_2 = t_3 * 3
 let p_2 = out.pos[c_6]
 let e1 = out.pos[(o_2 + ((i_3 + 1) % 3))].sub(p_2)
 let e2 = out.pos[(o_2 + ((i_3 + 2) % 3))].sub(p_2)
-let w = farea[sculptis.mesh.find(mut flat, t_3)] * sculptis.elementary.arc_of_atan2(e1.cross(e2).len(), e1.dot(e2))
+let w = farea[sculptis.mesh.find(mut flat, t_3)] * atan2_pos(raw_area[t_3], e1.dot(e2))
 out.nrm[r_3] = out.nrm[r_3].add(fnorm[t_3].mul(w))
 }
 }
 for c_7 in 0..nc {
 let r_4 = fan[c_7]
+if fan_diff[r_4] {
 out.nrm[c_7] = if (r_4 < c_7) {
 out.nrm[r_4]
 } else { out.nrm[c_7].norm_in() }
+}
+}
 }
 out.fan = fan
 out

@@ -49,11 +49,11 @@ static Bin bins[NUM_CLS];
 static __declspec(thread) void *tls_head[NUM_CLS];
 static __declspec(thread) uint16_t tls_cnt[NUM_CLS];
 
-// Bounded medium-block reuse cache (16 KiB .. 4 MiB, total <= 12 MiB) + 256-span (<= 16 MiB) small-span pool.
-#define MED_SLOTS   64
+// Bounded medium-block reuse cache (16 KiB .. 4 MiB, total <= 8 MiB) + 64-span (<= 4 MiB) small-span pool.
+#define MED_SLOTS   96
 #define MED_MAX     (4u << 20)
-#define MED_BUDGET  (12u << 20)
-#define POOL_SLOTS  256
+#define MED_BUDGET  (8u << 20)
+#define POOL_SLOTS  64
 static SRWLOCK med_lock;
 static size_t med_bytes;
 static struct { void *base; size_t size; } med_cache[MED_SLOTS];
@@ -466,8 +466,8 @@ int __isa_available = 5, __favor = 0;
 size_t __memset_nt_threshold = 16u << 20, __memset_fast_string_threshold = 2048;
 
 // Touches each page of a large stack frame in turn (rax bytes), so that Windows grows the stack.
-__asm__(".globl __chkstk\n__chkstk:\n"
+__asm__(".section .text$__chkstk,\"xr\"\n.globl __chkstk\n__chkstk:\n"
         "sub $16, %rsp\n mov %r10, (%rsp)\n mov %r11, 8(%rsp)\n xor %r11, %r11\n lea 24(%rsp), %r10\n sub %rax, %r10\n cmovb %r11, %r10\n"
         "mov %gs:16, %r11\n cmp %r11, %r10\n jae 2f\n and $-4096, %r10\n"
         "1: lea -4096(%r11), %r11\n movb $0, (%r11)\n cmp %r11, %r10\n jne 1b\n"
-        "2: mov (%rsp), %r10\n mov 8(%rsp), %r11\n add $16, %rsp\n ret\n");
+        "2: mov (%rsp), %r10\n mov 8(%rsp), %r11\n add $16, %rsp\n ret\n.text\n");

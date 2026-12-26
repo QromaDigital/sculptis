@@ -11,6 +11,7 @@ for old, new in (('<meta charset="utf-8">', f'<meta charset="utf-8">\n<meta http
     assert page.count(old) == 1, old
     page = page.replace(old, new)
 raw = page.encode(); pack = zlib.compressobj(9, zlib.DEFLATED, 15, 9); packed = pack.compress(raw) + pack.flush()
+rows = [','.join(f'{b}u8' for b in packed[i:i + 32]) for i in range(0, len(packed), 32)]
 with open('src/viewer.blood', 'w', encoding='utf-8', newline='\n') as f:
     f.write(f'''namespace sculptis.viewer
 
@@ -18,6 +19,6 @@ with open('src/viewer.blood', 'w', encoding='utf-8', newline='\n') as f:
 
 pub const SIZE: u64 = {len(raw)}
 
-pub const DATA_B64: str = "{base64.b64encode(packed).decode()}"
-''')
+pub const DATA: [u8; {len(packed)}] = [
+''' + ',\n'.join(rows) + '\n]\n')
 print(f'{len(raw)} bytes, {len(packed)} packed')

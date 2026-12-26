@@ -522,20 +522,19 @@ pub fn Work.fits(mut this: Work, u: u32, v: u32, p: sculptis.math.V3, mut s: Lis
     // 3. BVH overlap check against stationary triangles ONLY (zero `cross()`, zero `sqrt()` on unit normals!).
     if this.nodes.is_empty() { return true }
     let bf: [f32; 6] = [f32_lo(b.0.x), f32_lo(b.0.y), f32_lo(b.0.z), f32_hi(b.1.x), f32_hi(b.1.y), f32_hi(b.1.z)]
+    if !box_overlaps(bf, this.nodes[0].b) { return true }
     let nat = s.at.len()
     let stack: [u32; 96] = [0u32; 96]
     let sp = 1u64
     while sp > 0 {
         sp -= 1
         let node = this.nodes[stack[sp].to_u64()]
-        if !box_overlaps(bf, node.b) { continue }
         if node.left == 0 {
             let start = node.start.to_u64()
             let end = start + node.count.to_u64()
             for k in start..end {
                 let j = this.leaf_tris[k]
                 let ju = j.to_u64()
-                if this.dead_t[ju] { continue }
                 let jb = this.boxes[ju]
                 if !box_overlaps(bf, jb) { continue }
                 let tj = this.ts[ju]
@@ -573,9 +572,10 @@ pub fn Work.fits(mut this: Work, u: u32, v: u32, p: sculptis.math.V3, mut s: Lis
                 }
             }
         } else {
-            stack[sp] = node.left
-            stack[sp + 1] = node.right
-            sp += 2
+            let l = node.left
+            let r = node.right
+            if box_overlaps(bf, this.nodes[l.to_u64()].b) { stack[sp] = l; sp += 1 }
+            if box_overlaps(bf, this.nodes[r.to_u64()].b) { stack[sp] = r; sp += 1 }
         }
     }
     true
@@ -958,7 +958,7 @@ pub fn Work.run(mut this: Work, goal: u64) -> bool {
     heap.heapify()
 
     let left = this.ts.len()
-    let next_rebuild = (left * 2) / 3
+    let next_rebuild = left / 2
     while left > goal {
         let .Some((c, e)) = heap.pop() else { break }
         let u: u32 = if use_stamp { (e & 2097151).to_u32() } else { (e >> 32).to_u32() }
@@ -996,7 +996,7 @@ pub fn Work.run(mut this: Work, goal: u64) -> bool {
                 heap.vals.truncate(dst)
                 heap.heapify()
             }
-            next_rebuild = (left * 2) / 3
+            next_rebuild = left / 2
         }
         let vu = this.ver[u.to_u64()]
         for i_1 in 0..s.ring.len() {

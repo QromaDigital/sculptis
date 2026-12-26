@@ -454,11 +454,25 @@ pub fn Net.grow_into(
             for x in x0..x1 + 1 { ks.push(sculptis.math.hash32((x & 4294967295).to_u32() ^ hy).to_u64() & mask) }
         }
         let clear = true
+        let qlo_x = lo_x - eps
+        let qlo_y = lo_y - eps
+        let qhi_x = hi_x + eps
+        let qhi_y = hi_y + eps
         for i_5 in 0..ks.len() {
             let bucket = ks[i_5]
             for i_7 in 0..cells[bucket].len() {
                 let t2 = cells[bucket][i_7].to_u64()
-                if !apart(u, this.uv[t2 * 3..t2 * 3 + 3], eps) {
+                let base2 = t2 * 3
+                let v0 = this.uv[base2]
+                let v1 = this.uv[base2 + 1]
+                let v2 = this.uv[base2 + 2]
+                if (v0[0] < qlo_x && v1[0] < qlo_x && v2[0] < qlo_x)
+                    || (v0[0] > qhi_x && v1[0] > qhi_x && v2[0] > qhi_x)
+                    || (v0[1] < qlo_y && v1[1] < qlo_y && v2[1] < qlo_y)
+                    || (v0[1] > qhi_y && v1[1] > qhi_y && v2[1] > qhi_y) {
+                    continue
+                }
+                if !apart(u, this.uv[base2..base2 + 3], eps) {
                     clear = false
                     break
                 }

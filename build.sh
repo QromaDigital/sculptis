@@ -4,7 +4,7 @@
 set -e; cd "$(dirname "$0")"; root="$(pwd -W 2>/dev/null || pwd)"; out="$root/${1:-build/sculptis.exe}"; ir="$root/build/ir"; plain="$ir/plain.exe"; mkdir -p "$ir"
 rm -rf "$ir"/*.ll "$ir/obj"; mkdir "$ir/obj"
 (cd app && blood build app.main --emit ir -o "$ir") || exit 1
-export MSYS2_ARG_CONV_EXCL='/'; from="$ir"; lto=-flto; opt=3; cc="clang --target=x86_64-pc-windows-msvc -march=x86-64-v3"
+export MSYS2_ARG_CONV_EXCL='/'; from="$ir"; lto=-flto; opt=1; cc="clang --target=x86_64-pc-windows-msvc -march=x86-64-v3"
 if [ -n "$QUICK" ]; then lto=; opt=1; else rm -rf "$ir/slim"; python tools/slim.py "$ir" "$ir/slim"; from="$ir/slim"; fi
 ls "$from"/*.ll | xargs -P "$(nproc)" -I{} sh -c "$cc -O$opt $lto"' -Wno-override-module -c "$1" -o "$2/$(basename "$1").obj"' _ {} "$ir/obj"
 $cc -O2 -fno-builtin -fno-stack-protector -ffunction-sections -c tools/start.c -o "$ir/start.o"
@@ -12,7 +12,8 @@ $cc -O2 -fno-builtin -fno-stack-protector -ffunction-sections -c tools/start.c -
 clang --target=x86_64-pc-windows-msvc -O3 -march=x86-64-v3 -mgeneral-regs-only -fno-jump-tables -fno-builtin -fno-stack-protector -c tools/unpack.c -o "$ir/unpack.o"
 if grep -q '\.rdata' "$ir/unpack.o"; then echo "unpack.c uses constants"; exit 1; fi
 python tools/order.py "$ir"
-lld-link /NOLOGO "/OUT:$plain" "/MAP:$ir/map.txt" /ENTRY:boot /INCLUDE:_tls_used /SUBSYSTEM:CONSOLE /OPT:REF /OPT:ICF /STACK:33554432,32768 /MANIFEST:NO /DEBUG:NONE /LTCG /OPT:LLDLTO=3 "/ORDER:@$ir/order.txt" /IGNORE:4037 \
+# -O1 before linking and 2 while linking: as fast as 3 and far smaller, and code that repeats packs better than code split up to not repeat.
+lld-link /NOLOGO "/OUT:$plain" "/MAP:$ir/map.txt" /ENTRY:boot /INCLUDE:_tls_used /SUBSYSTEM:CONSOLE /OPT:REF /OPT:ICF /STACK:33554432,32768 /MANIFEST:NO /DEBUG:NONE /LTCG /OPT:LLDLTO=2 /mllvm:-inlinehint-threshold=100 /mllvm:-tail-dup-placement=false /mllvm:-align-loops=1 "/ORDER:@$ir/order.txt" /IGNORE:4037 \
   "$ir/start.o" "$ir/unpack.o" "$ir"/obj/*.obj "$ir"/*.res kernel32.lib synchronization.lib libvcruntime.lib bcrypt.lib
 python tools/pack.py "$plain" "$out" "$ir/map.txt"
 ls -la "$out"

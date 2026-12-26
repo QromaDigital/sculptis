@@ -45,7 +45,7 @@ pub fn page(glb: Vec<u8>, about: str, png: Vec<u8>, note: str) -> Vec<u8> {
     // No name may end the element that holds this.
     s = s.replace("<", "\\u003c")
     s.push(",\"model\":\"${std.enc.base64_str(sculptis.export.deflate(glb[..]), std.enc.Base64.Standard)}\"}")
-    let t = sculptis.host.lossy(sculptis.uv.inflate(sculptis.read.base64(sculptis.viewer.DATA_B64)[..], sculptis.viewer.SIZE)[..])
+    let t = sculptis.host.lossy(sculptis.uv.inflate(sculptis.viewer.DATA[..], sculptis.viewer.SIZE)[..])
     let at = sculptis.text.find(t, "@@SAVED@@", 0) ?? 0
     let o = sculptis.forms.bytes(t[0..at])
     sculptis.export.add(mut o, sculptis.rt.bytes_of(s))

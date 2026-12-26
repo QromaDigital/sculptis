@@ -2101,24 +2101,37 @@ out
 @overflow(wrap)
 pub fn clip_convex(mut polys: Vec<Side>, n: sculptis.math.V3, w: f64) {
 let eps: f64 = 1e-10
+let aw = w.abs()
 let cut_pts: Vec<sculptis.math.V3> = []
 let kept = 0u64
 for at in 0..polys.len() {
 let at_1 = at
-let stays = (polys[at_1].v.len() >= 3) && Side.behind(polys[at_1], n, w)
+let k = polys[at_1].v.len()
+if k < 3 { continue }
+let dc = n.dot(polys[at_1].c) - w
+let r = polys[at_1].r
+let tol = eps + 1e-9 * (r + aw)
+let stays = dc + r < -tol
 if !stays {
+if dc - r > tol { continue }
 let poly = std.mem.take(mut polys[at_1].v)
-let k = poly.len()
-if (k >= 3) && ((for i_3 in 0..poly.len() { if !(((n.dot(poly[i_3]) - w) < (-eps))) { break false } } else { true })) {
+let all_behind = true
+let all_front = true
+for i_3 in 0..k {
+let dv = n.dot(poly[i_3]) - w
+if dv >= -eps { all_behind = false }
+if dv <= eps { all_front = false }
+}
+if all_behind {
 polys[at_1].v = poly
 stays = true
-} else {
-let np: Vec<sculptis.math.V3> = []
+} else if !all_front {
+let np = Vec.with_capacity<sculptis.math.V3>(k + 1)
+let a = poly[0]
+let da = n.dot(a) - w
 let i = 0u64
 while i < k {
-let a = poly[i]
-let b = poly[((i + 1) % k)]
-let da = n.dot(a) - w
+let b = poly[if i + 1 < k { i + 1 } else { 0u64 }]
 let db = n.dot(b) - w
 if da <= eps {
 np.push(a)
@@ -2130,10 +2143,12 @@ let p_2 = a.lerp(b, t)
 np.push(p_2)
 cut_pts.push(p_2)
 }
+a = b
+da = db
 i += 1
 }
 stays = (np.len() >= 3)
-polys[at_1] = side(move np)
+if stays { polys[at_1] = side(move np) }
 }
 }
 if stays {
@@ -2365,147 +2380,125 @@ cur
 
 @overflow(wrap)
 pub fn catmull_clark(m: sculptis.mesh.Mesh, crease: f64) -> sculptis.mesh.Mesh {
-let nv = m.verts.len()
-let ct: f64 = if (crease > 0.0) { sculptis.elementary.trig_of_cos(sculptis.math.deg(crease)) } else { -2.0 }
-let list = face_sides(m)
-let ekeys: Vec<(u32, u32)> = Vec.new<(u32, u32)>()
-let efaces: Vec<(u64, u64)> = Vec.new<(u64, u64)>()
-let i = 0u64
-while i < list.len() {
-let (a, b, f0) = list[i]
-if ((i + 1) < list.len()) && (list[i + 1].0 == a) && (list[i + 1].1 == b) {
-ekeys.push((a, b))
-efaces.push((f0, list[i + 1].2))
-i += 2
-} else {
-ekeys.push((a, b))
-efaces.push((f0, std.u64.MAX))
-i += 1
-}
-}
-let fpts = sculptis.math.room<sculptis.math.V3>(m.faces.len())
-for i_1 in 0..m.faces.len() {
-let f = m.faces.at(i_1)
-let c = sculptis.math.V3.zero()
-for i_2 in 0..f.len() {
-let i_2 = f[i_2]
-c = c.add(m.verts[i_2.to_u64()])
-}
-fpts.push(c.mul((1.0 / (f.len()).to_f64())))
-}
-let epts = sculptis.math.room<sculptis.math.V3>(ekeys.len())
-for e in 0..ekeys.len() {
-let (a_2, b_2) = ekeys[e]
-let (f0_2, f1) = efaces[e]
-let pa = m.verts[a_2.to_u64()]
-let pb = m.verts[b_2.to_u64()]
-if (f1 == std.u64.MAX) || ((crease > 0.0) && (m.face_normal(m.faces.at(f0_2)).dot(m.face_normal(m.faces.at(f1))) < ct)) {
-efaces[e].1 = std.u64.MAX
-epts.push(pa.add(pb).mul(0.5))
-} else { epts.push(pa.add(pb).add(fpts[f0_2]).add(fpts[f1]).mul(0.25)) }
-}
-let fsum = sculptis.math.filled(nv, sculptis.math.V3.zero())
-let fcount = sculptis.math.filled(nv, 0u64)
-for fi in 0..m.faces.len() {
-    let ff = m.faces.at(fi)
-    for j_3 in 0..ff.len() {
-        let i_3 = ff[j_3]
-        fsum[i_3.to_u64()] = fsum[i_3.to_u64()].add(fpts[fi])
-        fcount[i_3.to_u64()] = (fcount[i_3.to_u64()] + 1)
+    let nv = m.verts.len()
+    let nf = m.faces.len()
+    let ct: f64 = if crease > 0.0 { sculptis.elementary.trig_of_cos(sculptis.math.deg(crease)) } else { -2.0 }
+    let total_he = 0u64
+    for fi in 0..nf { total_he += m.faces.at(fi).len() }
+    let emap = sculptis.spatial.HashMap64.with_capacity(total_he / 2 + 8)
+    let ekeys = Vec.with_capacity<(u32, u32)>(total_he / 2 + 8)
+    let efaces = Vec.with_capacity<(u32, u32)>(total_he / 2 + 8)
+    let corner_edge = Vec.with_capacity<u32>(total_he)
+    let fpts = Vec.with_capacity<sculptis.math.V3>(nf)
+    let fsum = sculptis.math.filled(nv, sculptis.math.V3.zero())
+    let fcount = sculptis.math.filled32(nv, 0u32)
+    for fi in 0..nf {
+        let f = m.faces.at(fi)
+        let k = f.len()
+        let c = sculptis.math.V3.zero()
+        let fi32 = fi.to_u32()
+        for j in 0..k {
+            let a = f[j]
+            let b = f[if j + 1 < k { j + 1 } else { 0u64 }]
+            c = c.add(m.verts[a.to_u64()])
+            let (u, v) = if a < b { (a, b) } else { (b, a) }
+            let key = sculptis.math.pkey(u, v)
+            let next_id = ekeys.len().to_u32()
+            let (eid, added) = emap.insert_new(key, next_id)
+            if added {
+                ekeys.push((u, v))
+                efaces.push((fi32, std.u32.MAX))
+            } else {
+                let idx = eid.to_u64()
+                if efaces[idx].1 == std.u32.MAX { efaces[idx].1 = fi32 }
+            }
+            corner_edge.push(eid)
+        }
+        let fp = c.mul(1.0 / k.to_f64())
+        fpts.push(fp)
+        for j in 0..k {
+            let vi = f[j].to_u64()
+            fsum[vi] = fsum[vi].add(fp)
+            fcount[vi] = fcount[vi] + 1u32
+        }
     }
-}
-let esum = sculptis.math.filled(nv, sculptis.math.V3.zero())
-let ecount = sculptis.math.filled(nv, 0u64)
-let bsum = sculptis.math.filled(nv, sculptis.math.V3.zero())
-let boundary = sculptis.math.filled(nv, 0u64)
-for e_2 in 0..ekeys.len() {
-let (a_3, b_3) = ekeys[e_2]
-let mid = m.verts[a_3.to_u64()].add(m.verts[b_3.to_u64()]).mul(0.5)
-esum[a_3.to_u64()] = esum[a_3.to_u64()].add(mid)
-esum[b_3.to_u64()] = esum[b_3.to_u64()].add(mid)
-ecount[a_3.to_u64()] = (ecount[a_3.to_u64()] + 1)
-ecount[b_3.to_u64()] = (ecount[b_3.to_u64()] + 1)
-if efaces[e_2].1 == std.u64.MAX {
-{
-let a_6 = [a_3, b_3]
-for i_5 in 0..a_6.len() {
-let v = a_6[i_5]
-boundary[v.to_u64()] = (boundary[v.to_u64()] + 1)
-bsum[v.to_u64()] = bsum[v.to_u64()].add(mid)
-}
-}
-}
-}
-let out = sculptis.mesh.Mesh.new()
-out.mat = m.mat.clone()
-out.smooth = if (m.smooth > 0.0) {
-m.smooth
-} else { 180.0 }
-out.pivot = m.pivot.clone()
-for i_4 in 0..nv {
-let p = m.verts[i_4]
-let n = (fcount[i_4]).to_f64()
-let k = boundary[i_4]
-let bs = bsum[i_4]
-if ((fcount[i_4] == 0) || (k > 2)) || ((k > 0) && (crease <= 0.0)) {
-let _ = out.add_vert(p)
-} else if k == 2 {
-let _ = out.add_vert(bs.mul(0.25).add(p.mul(0.5)))
-} else if k == 1 {
-let _ = out.add_vert(bs.add(p).mul(0.5))
-} else {
-let fa = fsum[i_4].mul((1.0 / n))
-let r = esum[i_4].mul((1.0 / (ecount[i_4]).to_f64()))
-let _ = out.add_vert(fa.add(r.mul(2.0)).add(p.mul((n - 3.0))).mul((1.0 / n)))
-}
-}
-let fbase = sculptis.rt.u32_of((out.verts.len()).to_i64())
-for i_8 in 0..fpts.len() {
-let p_2 = fpts[i_8]
-let _ = out.add_vert(p_2)
-}
-let ebase = sculptis.rt.u32_of((out.verts.len()).to_i64())
-for i_9 in 0..epts.len() {
-let p_3 = epts[i_9]
-let _ = out.add_vert(p_3)
-}
-for fi_2 in 0..m.faces.len() {
-let f_2 = m.faces.at(fi_2)
-let k_2 = f_2.len()
-let i_5 = 0u64
-while i_5 < k_2 {
-let prev = f_2[(((i_5 + k_2) - 1) % k_2)]
-let cur = f_2[i_5]
-let next = f_2[((i_5 + 1) % k_2)]
-let e_prev: u32 = (ebase + {
-let a_4 = prev
-let b_4 = cur
-let key: (u32, u32) = if (a_4 < b_4) { (a_4, b_4) } else { (b_4, a_4) }
-let lo = 0u64
-let hi = ekeys.len()
-while lo < hi {
-let mid_2 = (lo + hi) / 2
-if ekeys[mid_2] < key { lo = (mid_2 + 1) } else { hi = mid_2 }
-}
-sculptis.rt.u32_of(lo.to_i64())
-})
-let e_next: u32 = (ebase + {
-let a_4 = cur
-let b_4 = next
-let key: (u32, u32) = if (a_4 < b_4) { (a_4, b_4) } else { (b_4, a_4) }
-let lo = 0u64
-let hi = ekeys.len()
-while lo < hi {
-let mid_2 = (lo + hi) / 2
-if ekeys[mid_2] < key { lo = (mid_2 + 1) } else { hi = mid_2 }
-}
-sculptis.rt.u32_of(lo.to_i64())
-})
-out.quad(cur, e_next, (fbase + sculptis.rt.u32_of(fi_2.to_i64())), e_prev)
-i_5 += 1
-}
-}
-out
+    let ne = ekeys.len()
+    let fnorms: Vec<sculptis.math.V3> = if crease > 0.0 {
+        let ns = Vec.with_capacity<sculptis.math.V3>(nf)
+        for fi in 0..nf { ns.push(m.face_normal(m.faces.at(fi))) }
+        ns
+    } else {
+        Vec.new<sculptis.math.V3>()
+    }
+    let esum = sculptis.math.filled(nv, sculptis.math.V3.zero())
+    let ecount = sculptis.math.filled32(nv, 0u32)
+    let bsum = sculptis.math.filled(nv, sculptis.math.V3.zero())
+    let boundary = sculptis.math.filled32(nv, 0u32)
+    let epts = Vec.with_capacity<sculptis.math.V3>(ne)
+    for e in 0..ne {
+        let (a_2, b_2) = ekeys[e]
+        let (f0_2, f1) = efaces[e]
+        let pa = m.verts[a_2.to_u64()]
+        let pb = m.verts[b_2.to_u64()]
+        let mid = pa.add(pb).mul(0.5)
+        esum[a_2.to_u64()] = esum[a_2.to_u64()].add(mid)
+        esum[b_2.to_u64()] = esum[b_2.to_u64()].add(mid)
+        ecount[a_2.to_u64()] = ecount[a_2.to_u64()] + 1u32
+        ecount[b_2.to_u64()] = ecount[b_2.to_u64()] + 1u32
+        let is_sharp = (f1 == std.u32.MAX) || ((crease > 0.0) && (fnorms[f0_2.to_u64()].dot(fnorms[f1.to_u64()]) < ct))
+        if is_sharp {
+            epts.push(mid)
+            boundary[a_2.to_u64()] = boundary[a_2.to_u64()] + 1u32
+            bsum[a_2.to_u64()] = bsum[a_2.to_u64()].add(mid)
+            boundary[b_2.to_u64()] = boundary[b_2.to_u64()] + 1u32
+            bsum[b_2.to_u64()] = bsum[b_2.to_u64()].add(mid)
+        } else {
+            epts.push(pa.add(pb).add(fpts[f0_2.to_u64()]).add(fpts[f1.to_u64()]).mul(0.25))
+        }
+    }
+    let out = sculptis.mesh.Mesh.new()
+    out.mat = m.mat.clone()
+    out.smooth = if m.smooth > 0.0 { m.smooth } else { 180.0 }
+    out.pivot = m.pivot.clone()
+    out.verts.reserve(nv + nf + ne)
+    out.faces.reserve(total_he)
+    for i_4 in 0..nv {
+        let p = m.verts[i_4]
+        let fc = fcount[i_4]
+        let k = boundary[i_4]
+        let bs = bsum[i_4]
+        if (fc == 0u32) || (k > 2u32) || ((k > 0u32) && (crease <= 0.0)) {
+            let _ = out.add_vert(p)
+        } else if k == 2u32 {
+            let _ = out.add_vert(bs.mul(0.25).add(p.mul(0.5)))
+        } else if k == 1u32 {
+            let _ = out.add_vert(bs.add(p).mul(0.5))
+        } else {
+            let n = fc.to_f64()
+            let inv_n = 1.0 / n
+            let fa = fsum[i_4].mul(inv_n)
+            let r = esum[i_4].mul(1.0 / ecount[i_4].to_f64())
+            let _ = out.add_vert(fa.add(r.mul(2.0)).add(p.mul(n - 3.0)).mul(inv_n))
+        }
+    }
+    let fbase = nv.to_u32()
+    for i_8 in 0..nf { let _ = out.add_vert(fpts[i_8]) }
+    let ebase = (nv + nf).to_u32()
+    for i_9 in 0..ne { let _ = out.add_vert(epts[i_9]) }
+    let he = 0u64
+    for fi_2 in 0..nf {
+        let f_2 = m.faces.at(fi_2)
+        let k_2 = f_2.len()
+        let fv = fbase + fi_2.to_u32()
+        for i_5 in 0..k_2 {
+            let prev_he = if i_5 == 0 { he + k_2 - 1 } else { he + i_5 - 1 }
+            let e_prev = ebase + corner_edge[prev_he]
+            let e_next = ebase + corner_edge[he + i_5]
+            out.faces.push_quad(f_2[i_5], e_next, fv, e_prev)
+        }
+        he += k_2
+    }
+    out
 }
 
 pub fn put(v: sculptis.math.V3, a: u64, x: f64) -> sculptis.math.V3 {

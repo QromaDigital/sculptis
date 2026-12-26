@@ -370,28 +370,36 @@ pub fn bends(a: sculptis.math.V3, b: sculptis.math.V3, n: sculptis.math.V3, l: f
 (a.cross(b).dot(n) <= (1e-9 * l))
 }
 
-pub fn quad_split(m: Mesh, f: [u32]) -> u64 {
-let p0 = m.verts[(f[0]).to_u64()]
-let p1 = m.verts[(f[1]).to_u64()]
-let p2 = m.verts[(f[2]).to_u64()]
-let p3 = m.verts[(f[3]).to_u64()]
-let n: sculptis.math.V3 = sculptis.math.V3.zero().add(sculptis.math.v3(((p0.y - p1.y) * (p0.z + p1.z)), ((p0.z - p1.z) * (p0.x + p1.x)), ((p0.x - p1.x) * (p0.y + p1.y)))).add(sculptis.math.v3(((p1.y - p2.y) * (p1.z + p2.z)), ((p1.z - p2.z) * (p1.x + p2.x)), ((p1.x - p2.x) * (p1.y + p2.y)))).add(sculptis.math.v3(((p2.y - p3.y) * (p2.z + p3.z)), ((p2.z - p3.z) * (p2.x + p3.x)), ((p2.x - p3.x) * (p2.y + p3.y)))).add(sculptis.math.v3(((p3.y - p0.y) * (p3.z + p0.z)), ((p3.z - p0.z) * (p3.x + p0.x)), ((p3.x - p0.x) * (p3.y + p0.y)))).norm_in()
-let e0 = p1.sub(p0)
-let e1 = p2.sub(p1)
-let e2 = p3.sub(p2)
-let e3 = p0.sub(p3)
-let l0 = e0.len()
-let l1 = e1.len()
-let l2 = e2.len()
-let l3 = e3.len()
-if ((bends(e0, e1, n, (l0 * l1)) || bends(e1, e2, n, (l1 * l2))) || bends(e2, e3, n, (l2 * l3))) || bends(e3, e0, n, (l3 * l0)) {
-return 0u64
+@inline
+fn bends_sq(a: sculptis.math.V3, b: sculptis.math.V3, n: sculptis.math.V3, l2_ab: f64) -> bool {
+    let cr = a.cross(b).dot(n)
+    cr <= 0.0 || (cr * cr <= 1e-18 * l2_ab)
 }
-let d02 = p2.sub(p0)
-let d13 = p3.sub(p1)
-let e = d02.len() + d13.len()
-if (p1.sub(p0).dot(d02.cross(p3.sub(p0)))).abs() <= (((1e-6 * e) * e) * e) { return FLAT }
-if d13.dot(d13) < d02.dot(d02) { 2u64 } else { 1u64 }
+
+pub fn quad_split(m: Mesh, f: [u32]) -> u64 {
+    let p0 = m.verts[(f[0]).to_u64()]
+    let p1 = m.verts[(f[1]).to_u64()]
+    let p2 = m.verts[(f[2]).to_u64()]
+    let p3 = m.verts[(f[3]).to_u64()]
+    let d02 = p2.sub(p0)
+    let d13 = p3.sub(p1)
+    let n = d02.cross(d13).norm_in()
+    let e0 = p1.sub(p0)
+    let e1 = p2.sub(p1)
+    let e2 = p3.sub(p2)
+    let e3 = p0.sub(p3)
+    let l0 = e0.len2()
+    let l1 = e1.len2()
+    let l2 = e2.len2()
+    let l3 = e3.len2()
+    if bends_sq(e0, e1, n, l0 * l1) || bends_sq(e1, e2, n, l1 * l2) || bends_sq(e2, e3, n, l2 * l3) || bends_sq(e3, e0, n, l3 * l0) {
+        return 0u64
+    }
+    let d02_2 = d02.len2()
+    let d13_2 = d13.len2()
+    let e = d02_2.sqrt() + d13_2.sqrt()
+    if (e0.dot(d02.cross(p3.sub(p0)))).abs() <= (((1e-6 * e) * e) * e) { return FLAT }
+    if d13_2 < d02_2 { 2u64 } else { 1u64 }
 }
 
 pub const FLAT: u64 = 3u64

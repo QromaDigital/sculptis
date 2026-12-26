@@ -3582,7 +3582,7 @@ false
 pub fn unpacked(k: u64) -> str {
 let from_ = (sculptis.packed.STARTS[k]).to_u64()
 let end = (sculptis.packed.STARTS[k + 1]).to_u64()
-let b = sculptis.uv.inflate(sculptis.packed.data()[..], end)
+let b = sculptis.uv.inflate(sculptis.packed.DATA[..], end)
 (match sculptis.rt.get_str((match sculptis.rt.str_from_utf8(b[..]) {
 .Ok(o_1) => o_1
 .Err(_) => ""

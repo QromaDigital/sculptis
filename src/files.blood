@@ -318,7 +318,7 @@ pub fn Dot.piece_put_to(this: Dot, mut out: str) { put_rounded(this.f0, this.f1,
 @overflow(wrap)
 pub fn Fill.new(parts: Vec<(view str, view sculptis.mesh.Mesh)>, to: u64) -> Fill {
 let end: u64 = if (to == 3) { (MF3 + 1) } else { (sculptis.packed.STARTS.len() - 1) }
-let texts = sculptis.uv.inflate(sculptis.packed.data()[..], (sculptis.packed.STARTS[end]).to_u64())
+let texts = sculptis.uv.inflate(sculptis.packed.DATA[..], (sculptis.packed.STARTS[end]).to_u64())
 let texts_str: str = match try std.text.from_utf8_slice(texts[..]) {
 .Ok(s) => s
 .Err(_) => ""

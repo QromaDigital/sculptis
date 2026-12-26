@@ -114,25 +114,37 @@ pub fn MinHeap.push_raw(mut this: MinHeap, key: u64, val: u64) {
     this.vals.push(val)
 }
 
-/// Builds heap invariant in O(N) time (Floyd's bottom-up heapify).
+/// Builds 4-ary heap invariant in O(N) time (Floyd's bottom-up heapify).
 pub fn MinHeap.heapify(mut this: MinHeap) {
     let len = this.keys.len()
     if len <= 1 { return }
-    let start = len >> 1
+    let start = ((len - 2) >> 2) + 1
     while start > 0 {
         start -= 1
         let i = start
         let k0 = this.keys[i]
         let v0 = this.vals[i]
         loop {
-            let l = (i << 1) + 1
-            if l >= len { break }
-            let r = l + 1
-            let c = if r < len && this.keys[r] < this.keys[l] { r } else { l }
-            if k0 <= this.keys[c] { break }
-            this.keys[i] = this.keys[c]
-            this.vals[i] = this.vals[c]
-            i = c
+            let c0 = (i << 2) + 1
+            if c0 >= len { break }
+            let best = c0
+            let best_k = this.keys[c0]
+            if c0 + 1 < len {
+                let k1 = this.keys[c0 + 1]
+                if k1 < best_k { best = c0 + 1; best_k = k1 }
+            }
+            if c0 + 2 < len {
+                let k2 = this.keys[c0 + 2]
+                if k2 < best_k { best = c0 + 2; best_k = k2 }
+            }
+            if c0 + 3 < len {
+                let k3 = this.keys[c0 + 3]
+                if k3 < best_k { best = c0 + 3; best_k = k3 }
+            }
+            if k0 <= best_k { break }
+            this.keys[i] = best_k
+            this.vals[i] = this.vals[best]
+            i = best
         }
         this.keys[i] = k0
         this.vals[i] = v0
@@ -144,7 +156,7 @@ pub fn MinHeap.push(mut this: MinHeap, key: u64, val: u64) {
     this.keys.push(key)
     this.vals.push(val)
     while i > 0 {
-        let p = (i - 1) >> 1
+        let p = (i - 1) >> 2
         if this.keys[p] <= key { break }
         this.keys[i] = this.keys[p]
         this.vals[i] = this.vals[p]
@@ -166,14 +178,26 @@ pub fn MinHeap.pop(mut this: MinHeap) -> Option<(u64, u64)> {
     if len > 0 {
         let i: u64 = 0
         loop {
-            let l = (i << 1) + 1
-            if l >= len { break }
-            let r = l + 1
-            let c = if r < len && this.keys[r] < this.keys[l] { r } else { l }
-            if last_k <= this.keys[c] { break }
-            this.keys[i] = this.keys[c]
-            this.vals[i] = this.vals[c]
-            i = c
+            let c0 = (i << 2) + 1
+            if c0 >= len { break }
+            let best = c0
+            let best_k = this.keys[c0]
+            if c0 + 1 < len {
+                let k1 = this.keys[c0 + 1]
+                if k1 < best_k { best = c0 + 1; best_k = k1 }
+            }
+            if c0 + 2 < len {
+                let k2 = this.keys[c0 + 2]
+                if k2 < best_k { best = c0 + 2; best_k = k2 }
+            }
+            if c0 + 3 < len {
+                let k3 = this.keys[c0 + 3]
+                if k3 < best_k { best = c0 + 3; best_k = k3 }
+            }
+            if last_k <= best_k { break }
+            this.keys[i] = best_k
+            this.vals[i] = this.vals[best]
+            i = best
         }
         this.keys[i] = last_k
         this.vals[i] = last_v
