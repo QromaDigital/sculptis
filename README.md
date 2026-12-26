@@ -16,7 +16,9 @@ Download `sculptis.exe` from the [latest release](https://github.com/QromaDigita
 
 ## Status
 
-Sculptis is young and still being worked on. Version 0.1.6 is the latest release. The script language may still change between versions.
+Sculptis is young and still being worked on. Version 0.1.7 is the latest release. The script language may still change between versions.
+
+New in 0.1.7: nothing but the number. It is 0.1.6 again, because the npm package of 0.1.6 held an unfinished build of the Windows program.
 
 New in 0.1.6:
 
