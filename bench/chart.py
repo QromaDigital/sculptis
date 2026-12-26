@@ -50,7 +50,7 @@ for i, (title, unit, values) in enumerate(GROUPS):
         text(x + 62 + w + 7, t + 14, number(v), "value" + mine)
 H = 184 + 2 * 142 + 38
 text(PAD, H - 40, f"Shorter bars are better. Each run starts the program, builds a model and saves a GLB: {SAME[0]} small parts and {SAME[1]} larger models.", "foot")
-text(PAD, H - 21, "Averages are geometric means of median times. Sculptis (the version after 0.1.5), Bob 1.3.1 and Sculta 0.5.1 on Windows 11, Ryzen 5 2600.", "foot")
+text(PAD, H - 21, "Averages are geometric means of median times. Sculptis 0.1.6, Bob 1.3.1 and Sculta 0.5.1 on Windows 11, Ryzen 5 2600.", "foot")
 alt = "; ".join(f"{t} in {u}: " + ", ".join(f"{NAMES[e]} {number(v)}" for e, v in vs.items()) for t, u, vs in GROUPS)
 (HERE.parent / "docs" / "compare.svg").write_text(f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-label="{alt}">
 <style>

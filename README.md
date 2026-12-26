@@ -16,9 +16,9 @@ Download `sculptis.exe` from the [latest release](https://github.com/QromaDigita
 
 ## Status
 
-Sculptis is young and still being worked on. Version 0.1.5 is the latest release. The code here is newer: see below. The script language may still change between versions.
+Sculptis is young and still being worked on. Version 0.1.6 is the latest release. The script language may still change between versions.
 
-Since 0.1.5, not released yet:
+New in 0.1.6:
 
 - Less memory: 5 to 40% in the jobs we checked.
 - STEP files go to disk as they are written.
@@ -47,7 +47,7 @@ Found a problem? [Open an issue](https://github.com/QromaDigital/sculptis/issues
 
 ![Larger models in ms: Sculptis 76.9, Bob 97.0, Sculta 94.2; Small parts in ms: Sculptis 17.9, Bob 15.8, Sculta 20.3; Start-up in ms: Sculptis 13.7, Bob 11.3, Sculta 12.2; Program size in MB: Sculptis 1.47, Bob 1.42, Sculta 8.52; Memory, larger models in MB: Sculptis 23.1, Bob 15.6, Sculta 21.8; Memory, small parts in MB: Sculptis 8.20, Bob 4.99, Sculta 6.33](docs/compare.svg)
 
-The version after 0.1.5 against [Bob](https://github.com/Bndrwe/bob) 1.3.1 and [Sculta](https://github.com/wrong-nebula/sculta) 0.5.1, making the same models from the same scripts on 26 December 2026. Bob is a little quicker on small parts and uses the least memory.
+Version 0.1.6 against [Bob](https://github.com/Bndrwe/bob) 1.3.1 and [Sculta](https://github.com/wrong-nebula/sculta) 0.5.1, making the same models from the same scripts on 26 December 2026. Bob is a little quicker on small parts and uses the least memory.
 
 ### Same models
 
@@ -132,9 +132,9 @@ Then call it, for example `sculptis.mesh.make_box(2.0, 3.0, 4.0).volume()`. Read
 
 ## Speed
 
-Time to run each job from start to finish, in milliseconds: release 0.1.3, release 0.1.5 and the code here before the update to match Bob 1.3.1. That update made the clearance job about a third slower, because of its bevels, and the two pictures 10 to 15% faster; the others stayed within about 5%.
+Time to run each job from start to finish, in milliseconds: release 0.1.3, release 0.1.5 and the code for 0.1.6 before the update to match Bob 1.3.1. That update made the clearance job about a third slower, because of its bevels, and the two pictures 10 to 15% faster; the others stayed within about 5%.
 
-| Job | 0.1.3 | 0.1.5 | After 0.1.5 | Faster than 0.1.3 |
+| Job | 0.1.3 | 0.1.5 | Before that update | Faster than 0.1.3 |
 |---|---:|---:|---:|---:|
 | Emboss a badge on a dome of 81,920 triangles | 3966 | 59 | 42 | 94x |
 | Load a 250-part GLB assembly | 6224 | 94 | 72 | 87x |
