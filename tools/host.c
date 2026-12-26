@@ -80,6 +80,14 @@ int64_t sc_env(const char *name, size_t n) {
     DWORD k = GetEnvironmentVariableW(w, b, 1024); free(w); return k && k < 1024 ? hold_wide(b, (int)k) : -1;
 }
 int32_t sc_cores(void) { return (int32_t)GetActiveProcessorCount(ALL_PROCESSOR_GROUPS); }
+typedef struct { DWORD size, faults; SIZE_T peak, more[7]; } Used;
+BOOL WINAPI K32GetProcessMemoryInfo(HANDLE, Used *, DWORD);
+/// How often the memory that this program has had at most fits into a quarter of what is free, up to 300 MB.
+int64_t sc_spare(void) {
+    MEMORYSTATUSEX m = { sizeof m }; Used u = { sizeof u };
+    if (!GlobalMemoryStatusEx(&m) || !K32GetProcessMemoryInfo(GetCurrentProcess(), &u, sizeof u) || !u.peak) return 0;
+    uint64_t n = m.ullAvailPhys / 4; return (int64_t)((n < 300000000 ? n : 300000000) / u.peak);
+}
 /// The arguments after the program's name, split by Windows' own rules, a 0 after each.
 int64_t sc_args(void) {
     const wchar_t *s = GetCommandLineW(); size_t n = 0; while (s[n]) n++;

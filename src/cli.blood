@@ -20,6 +20,7 @@ pub struct Opts {
     pub full: bool
     pub preview: bool
     pub draft: bool
+    pub fast: bool
     pub strict: bool
     pub scripts: Vec<str>
     pub sets: Vec<str>
@@ -44,7 +45,7 @@ pub struct Opts {
 
 pub const VIEWS: str = "front back left right top iso quad"
 
-pub fn bare() -> Opts { Opts { draft: false, json: false, outs: Vec.new<str>(), format: "", renders: Vec.new<str>(), scene: false, visibility: false, spp: 0u64, size: (0u64, 0u64), script: "-", quiet: false, frames: 0u64, fps: 0u64, full: false, preview: false, strict: true, scripts: Vec.new<str>(), sets: Vec.new<str>(), variants: Vec.new<str>(), out_dir: "", exts: Vec.new<str>(), view_: 0u64, mode: 0u64, lint: 0u64, only: "", at: Option<f64>.None, notes: Vec.new<str>(), head: "", tail: "", held: false, keep_session: false, local: false, res: 32u64, compact: false, units: ["", ""] } }
+pub fn bare() -> Opts { Opts { draft: false, fast: false, json: false, outs: Vec.new<str>(), format: "", renders: Vec.new<str>(), scene: false, visibility: false, spp: 0u64, size: (0u64, 0u64), script: "-", quiet: false, frames: 0u64, fps: 0u64, full: false, preview: false, strict: true, scripts: Vec.new<str>(), sets: Vec.new<str>(), variants: Vec.new<str>(), out_dir: "", exts: Vec.new<str>(), view_: 0u64, mode: 0u64, lint: 0u64, only: "", at: Option<f64>.None, notes: Vec.new<str>(), head: "", tail: "", held: false, keep_session: false, local: false, res: 32u64, compact: false, units: ["", ""] } }
 
 /// The options of a call from the server: the report is kept, not printed.
 pub fn plain() -> Opts {
@@ -167,6 +168,7 @@ o.full = true
 }
 "--preview" => { o.preview = true }
 "--draft" => { o.draft = true }
+"--fast" => { o.fast = true }
 "--quiet" | "-q" => { o.quiet = true }
 "--callouts" => o.notes.push("")
 "--critique" => { o.lint = sculptis.rt.max(o.lint, 1u64) }
@@ -219,7 +221,7 @@ sculptis.lang.once(mut o.renders, move v_2)
 "--variant" => o.variants.push(move v_2)
 "--ext" => sculptis.lang.once(mut o.exts, v_2[(if (sculptis.rt.slice_first_c(sculptis.rt.bytes_of(v_2)) == Option<u8>.Some(46u8)) { 1u64 } else { 0u64 })..v_2.len()].clone())
 "--format" => {
-if (sculptis.text.which(v_2, WRITES) > 99) && (!sculptis.forms.known(v_2)) {
+if (sculptis.text.which(v_2, WRITES) > 99) && (!sculptis.forms.known(v_2)) && (v_2 != "html") {
 return .Err("--format expects one of $WRITES, not '$v_2'")
 }
 o.format = v_2
@@ -565,6 +567,7 @@ it.scene.render.denoise = false
 it.scene.render.meter = false
 it.scene.render.spp = if (o.spp > 0) { o.spp } else { 4u64 }
 }
+it.scene.render.fast = (it.scene.render.fast || o.fast) && !it.scene.render.draft
 if o.size.0 > 0u64 {
 it.scene.render.width = o.size.0
 it.scene.render.height = o.size.1
@@ -794,6 +797,7 @@ it.scene.tex = tex
 it.scene.images = images
 }
 }
+if it.held.threads > 0 { it.scene.render.threads = it.held.threads }
 if it.scene.render.threads == 0 { it.scene.render.threads = sculptis.host.threads() }
 it.scene.render.threads = sculptis.rt.min(it.scene.render.threads, 256u64)
 if sculptis.rt.num_saturating_mul_u64(it.scene.render.width, it.scene.render.height) > (1u64 << 25u64) {
@@ -823,7 +827,7 @@ all_.push(p_4)
 if !all_.is_empty() { break }
 }
 }
-if (held.hi.x < held.lo.x) && ({
+let empty: bool = (held.hi.x < held.lo.x) && ({
 let r_5 = true
 for i_6 in 0..all_.len() {
 if !({
@@ -833,18 +837,29 @@ m_2.faces.is_empty()
 break }
 }
 r_5
-}) {
+})
+if empty && last {
 return .Err("nothing to render: the script makes no part, or only empty ones (names that start with _ are not parts)")
 }
 let start = sculptis.host.now()
-Result<sculptis.render.Image, str>.Ok(sculptis.render.render(sc, all_, start, mut sum, moment, last, mut held))
+let img = sculptis.render.render(sc, all_, start, mut sum, moment, last, mut held)
+if empty {
+// An empty first moment does not set the camera or the exposure for a part that enters later.
+held.hi = sculptis.math.V3.splat(-1e300)
+held.view_ = sculptis.math.V3.zero()
+held.gain = 0.0
+}
+Result<sculptis.render.Image, str>.Ok(img)
 }
 
+/// Renders frame `k` of `n`, for which the script runs again if there are several.
 @overflow(wrap)
-pub fn render_frame(mut it: sculptis.lang.Interp, src: str, o: Opts, k: u64, n: u64, fps: u64, mut written: Vec<str>) -> Result<str, str> needs { sculptis.host.Sys, std.tasks.Tasks } {
+pub fn picture(mut it: sculptis.lang.Interp, src: str, o: Opts, k: u64, n: u64, fps: u64) -> Result<sculptis.render.Image, str> needs { sculptis.host.Sys, std.tasks.Tasks } {
+let t = sculptis.host.now()
+it.held.shared = 0.0
 prepare_frame(mut it, src, o, k.to_f64(), n, fps, (n > 1))?
 let open = sculptis.rt.min(it.scene.render.shutter, 1.0)
-let moments: u64 = if (open > 0.0) {
+let moments: u64 = if (open > 0.0) && !it.scene.render.fast {
 sculptis.rt.min(sculptis.rt.max((it.scene.render.spp / 2), 1u64), 32u64)
 } else { 1u64 }
 let look = (it.scene.render.width, it.scene.render.height, it.scene.render.transparent, (((it.scene.render.spp + moments) - 1) / moments))
@@ -871,12 +886,54 @@ it.scene.air = air
 j += 1
 if (o.mode > 0) && (j == 1) { dress(mut it.scene, o.mode) }
 if o.view_ == 7 {
-let quad = four(mut it, o)?
-return write_frame(move quad, o, k, n, fps, mut written)
+return four(mut it, o)
 }
 let img = render_image(it.scene, o, mut sum, (j - 1), (j == moments), mut it.held)?
-if j == moments { return write_frame(move img, o, k, n, fps, mut written) }
+if j == moments {
+it.held.alone = sculptis.host.now() - t - it.held.shared
+return .Ok(move img)
 }
+}
+}
+
+/// What makes some of a film's frames: an interpreter, and the frame until it is written.
+struct Maker {
+    it: sculptis.lang.Interp
+    made: Result<sculptis.render.Image, str>
+}
+
+/// Renders all `n` frames and gives the statistics of the last. The threads share most of the work on a frame, but not
+/// running the script and building the scene. Where that takes long, several frames are made side by side. `cold` is how many
+/// seconds the first run of the script took, which each maker has to do again.
+@overflow(wrap)
+pub fn render_frames(mut it: sculptis.lang.Interp, src: str, o: Opts, n: u64, fps: u64, cold: f64, mut written: Vec<str>) -> Result<str, str> needs { sculptis.host.Sys, std.tasks.Tasks } {
+    let stats = ""
+    let makers: Vec<Maker> = []
+    let k = 0u64
+    while k < n {
+        // The second frame tells: the first has more to do. The last is made here too, for the report.
+        if k == 2 && n > 4 && o.view_ != 7 {
+            let all_ = it.scene.render.threads
+            // More than a few are hardly faster, and each needs as much memory as this one has had.
+            let many = sculptis.rt.min(sculptis.rt.min(all_, sculptis.host.threads() / 8 + 2), sculptis.rt.min(sculptis.host.spare() + 1, n - 1 - k))
+            if many > 1 && (n - 1 - k).to_f64() * (it.held.alone * 0.5 - it.held.shared * 0.05) > cold {
+                for _ in 0..many {
+                    let own = sculptis.lang.Interp.new()
+                    own.held = it.held
+                    own.held.threads = (all_ + many - 1) / many
+                    makers.push(Maker { it: move own, made: .Err("") }) } } }
+        if makers.is_empty() || k + 1 == n {
+            stats = write_frame(picture(mut it, src, o, k, n, fps)?, o, k, n, fps, mut written)?
+            k += 1
+            continue }
+        let some = sculptis.rt.min(makers.len(), n - 1 - k)
+        std.tasks.par_for_chunks_mut(mut makers[0..some], 1u64, { (i, mut m) -> () => { m[0].made = picture(mut m[0].it, src, o, k + i, n, fps) } })
+        for i in 0..some {
+            let made: Result<sculptis.render.Image, str> = std.mem.replace(mut makers[i].made, .Err(""))
+            let img = (move made)?
+            stats = write_frame(move img, o, k, n, fps, mut written)?
+            k += 1 } }
+    .Ok(stats)
 }
 
 @overflow(wrap)
@@ -1207,6 +1264,7 @@ return .Err("no part named ${o.only}")
 }
 // Export each requested output sequentially (streaming STEP directly to disk in 64 KiB chunks)
 // to avoid multiplying peak RAM across formats and spawning thread-pool workers.
+let pages: Vec<(str, Vec<u8>)> = []
 for i_14 in 0..o.outs.len() {
 let path: view str = o.outs[i_14]
 let name: str = if o.format.is_empty() {
@@ -1215,8 +1273,8 @@ path.to_owned()
 ".${o.format}"
 }
 let kind_o = sculptis.forms.ext(name)
-// gltf, blend and fbx start as a GLB; dxf, vox and a drawing with a cut height or notes are written by forms.
-let to: u64 = if sculptis.text.which(kind_o, "gltf blend fbx") < 3 { 2u64 } else if (kind_o == "svg") && (o.at.is_some() || (!o.notes.is_empty())) { 100u64 } else { kind(name, WRITES) }
+// gltf, blend, fbx and html start as a GLB; dxf, vox and a drawing with a cut height or notes are written by forms.
+let to: u64 = if sculptis.text.which(kind_o, "gltf blend fbx html") < 4 { 2u64 } else if (kind_o == "svg") && (o.at.is_some() || (!o.notes.is_empty())) { 100u64 } else { kind(name, WRITES) }
 if (to == 4 || to == 5) && o.format.is_empty() {
     sculptis.files.write_step_file(picked(it.scene, chosen), it.scene.units, path.to_owned())?
     written.push(path.to_owned())
@@ -1245,7 +1303,12 @@ sculptis.cli.written(to, sculptis.cli.picked(it.scene, chosen), it.scene.units)?
 } else if sculptis.forms.known(kind_o) {
 sculptis.forms.write(kind_o, picked(it.scene, chosen), it.scene.units, o.at, o.notes, o.res)?
 } else { return .Err("unsupported output format: $path") }
-let kind_o = sculptis.forms.ext(path)
+let kind_o = sculptis.forms.ext(name)
+if kind_o == "html" {
+// Written after the pictures, as it may hold one.
+pages.push((path.to_owned(), move data))
+continue
+}
 if (kind_o == "gltf") { data = sculptis.formats.gltf(data) }
 if (kind_o == "blend") || (kind_o == "fbx") {
 let mid = "${path}.tmp.glb"
@@ -1288,6 +1351,8 @@ break }
 }
 r_21
 }) { warns.push("fur() shows in renders only: the file has the part without its strands") }
+if sc_2.render.fast && (!o.renders.is_empty()) && (sc_2.render.shutter > 0.0 || sc_2.air.much > 0.0 || sc_2.camera.aperture > 0.0) { warns.push("--fast draws no motion blur, lens blur, snow or rain") }
+let about: str = if pages.is_empty() { "" } else { sculptis.sheet.about(sc_2, chosen, stem(pages[0].0), warns) }
 let pj = ""
 let lines: Vec<Line> = []
 let known: Vec<view sculptis.mesh.Mesh> = []
@@ -1316,6 +1381,7 @@ pj.push(part_json(n_3, m_2, r, o.full, false).0)
 let t1 = sculptis.host.now()
 if (n > 1) && (!o.renders.is_empty()) {
 let held = sculptis.lang.Held.new()
+held.film = true
 let top: f64 = -1e300
 let j_2 = 0u64
 let m_3 = sculptis.rt.min(n, 9u64) - 1
@@ -1342,10 +1408,15 @@ held.lo.z = sculptis.math.fmax(held.lo.z, sculptis.math.fmin(top, 0.0))
 it.held = held
 }
 let render_stats = ""
-let k = 0u64
-while (k < n) && (!o.renders.is_empty()) {
-render_stats = render_frame(mut it, src_2, o, k, n, fps, mut written)?
-k += 1
+if !o.renders.is_empty() { render_stats = render_frames(mut it, src_2, o, n, fps, t_eval * 0.001, mut written)? }
+if !pages.is_empty() {
+let png: Vec<u8> = []
+for f in written { if png.is_empty() && ends_with_ci(f, ".png") { if sculptis.host.read(f) is .Ok(b) { png = b } } }
+let note = "${if it.scene.render.draft { "Drafted" } else if it.scene.render.fast { "Drawn" } else { "Path traced" }} by Sculptis"
+for p_9 in pages {
+write_file(p_9.0, sculptis.sheet.page(p_9.1, about, png, note))?
+written.push(p_9.0.clone())
+}
 }
 let spent_2 = spent + (sculptis.host.now() - t1)
 let sc_3: view sculptis.lang.Scene = it.scene
@@ -1655,7 +1726,7 @@ if !stl {
                 let _ = m.add_vert(t_3.0)
             }
             continue
-        } else if (b1 == 116) && (((s0 + 2) >= end) || (tbytes[s0 + 2u64] == 32) || (tbytes[s0 + 2u64] == 9)) {
+        } else if (b1 == 116) && (((s0 + 2) >= end) || (tbytes[s0 + 2u64] == 32) || (tbytes[s0 + 2u64] == 9) || (tbytes[s0 + 2u64] == 13)) {
             let p_2 = line_point(text[s0..end]).0
             vt.push(if (p_2.len2() < 1e18) {
                 sculptis.math.v3(p_2.x, p_2.y, 1.0)

@@ -240,6 +240,7 @@ if sculptis.text.among(w, " for if while import from return def ") {
 e.push("; there are no blocks or imports: use [f(i) for i in range(n)], a if c else b, def f(x) = expr")
 }
 }
+if e.contains("'.'") { e.push("; there are no methods or modules: use a | move(0,0,1) and sin(x)") }
 e
 }
 
@@ -345,6 +346,13 @@ pub struct Held {
     pub hi: sculptis.math.V3
     pub gain: f64
     pub view_: sculptis.math.V3
+    /// Whether these are the pictures of a film.
+    pub film: bool
+    /// How many threads a picture gets, if not 0: those of a film can be made side by side.
+    pub threads: u64
+    /// Seconds of the last picture in which all threads worked, and the others.
+    pub shared: f64
+    pub alone: f64
 }
 
 pub struct Camera {
@@ -378,6 +386,8 @@ pub struct World {
     pub hdri_rot: f64
     pub sweep: sculptis.math.V3
     pub room: sculptis.math.V3
+    /// The light that a low sun leaves in the sky, worked out once for a picture.
+    pub dusk: sculptis.math.V3
 }
 
 @derive(Copy)
@@ -421,6 +431,7 @@ pub struct RenderSettings {
     pub fps: f64
     pub transparent: bool
     pub draft: bool
+    pub fast: bool
 }
 
 pub struct GlbInstances {
@@ -1183,6 +1194,17 @@ pub fn sym_op(s: str, lo: u8, hi: u8) -> Option<u8> {
     if k >= lo && k <= hi && (op_name(k) == s) { .Some(k) } else { .None }
 }
 
+/// The first item of a slice of a list of `n` and the one after the last.
+pub fn slice_ends(ends: Vec<Value>, n: u64) -> Option<(u64, u64)> {
+if ends.len() != 2 { return .None }
+let .Num(a) = ends[0] else { return .None }
+let .Num(b) = ends[1] else { return .None }
+let m = n.to_f64()
+let lo = sculptis.math.clamp(if a < 0.0 { a + m } else { a }, 0.0, m).to_u64()
+let hi = sculptis.math.clamp(if b < 0.0 { b + m } else { b }, 0.0, m).to_u64()
+.Some((lo, if hi < lo { lo } else { hi }))
+}
+
 @overflow(wrap)
 pub fn list_index(n: f64, len: u64) -> Result<u64, str> {
 let k = sculptis.rt.to_i64(n)
@@ -1531,7 +1553,7 @@ if (shk == sculptis.mesh.SH_ALPINE) || (shk == sculptis.mesh.SH_WINDOWS) {
 let _ = preset(mut m, sh)
 }
 if a.kw("color") is .Some(c_2) {
-let c3: sculptis.math.V3 = colour(c_2) ?? { return Result<bool, str>.Err("mat: color must be (r,g,b) or \"#rrggbb\"") }
+let c3: sculptis.math.V3 = colour(c_2) ?? { return Result<bool, str>.Err("mat: color must be (r,g,b) or \"#rrggbb\"; a word goes in the name, as in mat(\"red_paint\")") }
 let k = m.sk
 if (((k == sculptis.mesh.SH_WOOD) || (k == sculptis.mesh.SH_NOISE)) || (k == sculptis.mesh.SH_MARBLE)) && (a.kw("color2")).is_none() {
 let o = m.color
@@ -2983,25 +3005,22 @@ let m = sculptis.mesh.Mesh.new()
 let ok: Result<(), str> = if (z0 == z1) {
 Result<(), str>.Err("extrude2d: z0 and z1 must differ")
 } else { Result<(), str>.Ok(()) }
-if all_.len() > 1 {
+let one = false
+if (ok).is_ok() && all_.len() == 1 {
+let l: view Vec<(f64, f64)> = all_[0]
+ok = no_crossing("extrude2d", "outline", l, strict, mut warn, line)
+one = holes.is_empty()
+for i_7 in 0..holes.len() {
+if (ok).is_ok() { ok = no_crossing("extrude2d", "hole", holes[i_7], strict, mut warn, line) }
+}
+if one { m = sculptis.mesh.extrude2d(l, z0, z1) }
+}
+if (ok).is_ok() && !one {
+// The loops of a sketch: one in another is a hole, and one in that is solid again.
 let s = sculptis.flat.region_(all_, holes, sculptis.flat.NESTED)
 m = sculptis.flat.extrude(s, z0, z1)
-if (ok).is_ok() && m.faces.is_empty() { ok = Result<(), str>.Err("extrude2d: nothing is inside these loops") }
-} else { match (sculptis.rt.slice_first(all_[..]), (ok).is_ok()) {
-(.Some(l), true) => {
-ok = no_crossing("extrude2d", "outline", l, strict, mut warn, line)
-m = sculptis.mesh.extrude2d(l, z0, z1)
-for i_7 in 0..holes.len() {
-let l_2: view Vec<(f64, f64)> = holes[i_7]
-if (ok).is_ok() {
-ok = no_crossing("extrude2d", "hole", l_2, strict, mut warn, line)
-let h = sculptis.mesh.extrude2d(l_2, (z0 - (z1 - z0)), (z1 + (z1 - z0)))
-m = sculptis.csg.boolean(m, h, sculptis.csg.Op.Subtract)
+if all_.len() > 1 && m.faces.is_empty() { ok = Result<(), str>.Err("extrude2d: nothing is inside these loops") }
 }
-}
-}
-_ => {}
-} }
 (match move ok {
 .Ok(o_9) => .Ok({
 let _ = o_9
@@ -3419,19 +3438,17 @@ while j_2 > 0 {
 }
 if root_step { pts.push(polar(rf, c + root_half)) }
 }
-let g = sculptis.mesh.extrude2d(pts, ((-h) * 0.5), (h * 0.5))
 let fits = true
-if bore > 0.0 {
+let g = if bore > 0.0 {
 let hole = sculptis.mesh.circle(bore, 32u64)
 fits = ((bore < (rf * sculptis.elementary.trig_of_cos(half_pitch))) || (!bore_touches_outline(pts, hole, rf)))
-if fits {
-let tool = sculptis.mesh.extrude2d(hole, (-h), h)
-let cut = sculptis.csg.boolean(g, tool, sculptis.csg.Op.Subtract)
-{
-let _ = std.mem.replace(mut g, move cut)
-}
-}
-}
+let turned: Vec<(f64, f64)> = []
+for k_5 in 0..hole.len() { turned.push(hole[hole.len() - 1 - k_5]) }
+let both: Vec<Vec<(f64, f64)>> = []
+both.push(move pts)
+both.push(move turned)
+sculptis.flat.extrude(both, ((-h) * 0.5), (h * 0.5))
+} else { sculptis.mesh.extrude2d(pts, ((-h) * 0.5), (h * 0.5)) }
 if fits {
 Result<sculptis.mesh.Mesh, str>.Ok(move g)
 } else {
@@ -3519,27 +3536,46 @@ pub fn spec_text(t: str) -> str {
 let s = unpacked(6u64)
 s.push(sculptis.extra.TOPICS.replace("@@STD@@", sculptis.extra.STDLIB))
 if "all" == t { return s }
-let start: Option<u64> = if t.is_empty() {
-Option<u64>.Some(0u64)
-} else {
-(match sculptis.text.find(s, "\n@$t\n", 0u64) {
-.Some(o_1) => .Some({
-let i = o_1
-(i + 1)
-})
-.None => .None
-})
+let start: Option<u64> = if t.is_empty() { .Some(0u64) } else { sculptis.text.find(s, "\n@$t\n", 0u64) }
+if start is .Some(k) {
+let i = if t.is_empty() { 0u64 } else { k + 1 }
+return s[i..sculptis.text.find(s, "\n@", i + 1) ?? s.len()].clone()
 }
-match start {
-.Some(i_2) => (match sculptis.rt.get_str(s, i_2, (match sculptis.text.find(s, "\n@", (i_2 + 1)) {
-.Some(o_2) => o_2
-.None => s.len()
-})) {
-.Some(o_3) => o_3
-.None => sculptis.rt.vw("")
-}).to_owned()
-.None => ""
+// The lines that have it as a word of its own, or else those that have it at all, but not the list
+// of names in the core. Where one after the core is about it, those set in below it belong to it.
+let core = sculptis.text.find(s, "\n@", 0u64) ?? 0u64
+let out = ""
+for pass in 0..2 {
+// How far the line that is about it is set in.
+let on = 9u64
+let i = 0u64
+let grammar = false
+while i < s.len() {
+let j = sculptis.text.find(s, "\n", i) ?? s.len()
+let l: view str = s[i..j]
+if l.starts_with("@") { grammar = l == "@gbnf" || l == "@compact" }
+let hit = !grammar && !l.starts_with(" More") && (if pass == 0 { has_word(l, t) } else { l.contains(t) })
+let pad: u64 = if l.starts_with("  ") { 2u64 } else if l.starts_with(" ") { 1u64 } else { 0u64 }
+if pad <= on { on = if hit && i > core && (l.contains("$t(") || l[pad..l.len()].starts_with(t)) { pad } else { 9u64 } }
+if hit || pad > on { out.push("$l\n") }
+i = j + 1
 }
+if !out.is_empty() { break }
+}
+out
+}
+
+/// Whether `s` has `t`, or more than one of it (`windows`), with no letter, digit or _ beside it.
+pub fn has_word(s: str, t: str) -> bool {
+let b: [u8] = sculptis.rt.bytes_of(s)
+let i = 0u64
+while sculptis.text.find(s, t, i) is .Some(k) {
+let end = k + t.len()
+if end < b.len() && b[end] == 115 && !(end + 1 < b.len() && b[end + 1] == 61) { end += 1 }
+if !(k > 0 && (is_id_start(b[k - 1]) || is_digit(b[k - 1]))) && !(end < b.len() && (is_id_start(b[end]) || is_digit(b[end]))) { return true }
+i = k + 1
+}
+false
 }
 
 @overflow(wrap)
@@ -3747,6 +3783,7 @@ let out_2 = ""
 out_2.push(pos_s(Parser.at(this)))
 out_2.push(": unexpected ")
 put_tok(Parser.peek(this) , mut out_2)
+if Parser.is_sym(this, 44u8) { out_2.push(" (write w, h = 1, 2 as two lines, a list as [1, 2])") }
 out_2
 })
 }
@@ -3792,9 +3829,10 @@ Option<str>.Some(move name)
 }
 
 @overflow(wrap)
+/// Operations bind tighter than a condition, as in Python: in a if c else b | op the op is b's.
 pub fn Parser.expr(mut this: Parser) -> Expr {
 if !Parser.enter(mut this) { return Expr.Num(0.0) }
-let lhs = Parser.cond(mut this)
+let lhs = Parser.binary(mut this, 0u8)
 while Parser.skip(mut this, 124u8) {
 let at = Parser.at(this)
 let name = Parser.name(mut this, 0u64, ": expected an operation after '|', found ")
@@ -3804,27 +3842,26 @@ if Parser.is_sym(this, 40u8) { Parser.call_args(mut this, mut args, mut kwargs) 
 lhs = Expr.Call((name, args, kwargs), at, this.calls)
 this.calls += 1
 }
-this.depth -= 1
-lhs
-}
-
-pub fn Parser.cond(mut this: Parser) -> Expr {
-let a = Parser.binary(mut this, 0u8)
-if !Parser.is_id(this, "if") { return a }
+if Parser.is_id(this, "if") {
 Parser.step(mut this)
 let c = Parser.binary(mut this, 0u8)
 if !Parser.is_id(this, "else") {
 return Parser.fail_(mut this, "${pos_s(Parser.at(this))}: expected else")
 }
 Parser.step(mut this)
-let b = Parser.deeper(mut this, 0u8)
-Expr.Cond(bx(move c), bx(move a), bx(move b))
+let b = Parser.expr(mut this)
+lhs = Expr.Cond(bx(move c), bx(move lhs), bx(move b))
 }
+this.depth -= 1
+lhs
+}
+
+
 
 @overflow(wrap)
 pub fn Parser.deeper(mut this: Parser, k: u8) -> Expr {
 if !Parser.enter(mut this) { return Expr.Num(0.0) }
-let a: Expr = if (k == 0) { Parser.cond(mut this) } else { Parser.binary(mut this, k) }
+let a = Parser.binary(mut this, k)
 this.depth -= 1
 a
 }
@@ -3874,10 +3911,20 @@ if k == 3 { return a_2 }
 }
 }
 
+/// An end of a slice, or `d` where the next is `c` already.
+pub fn Parser.end_(mut this: Parser, c: u8, d: f64) -> Expr {
+if Parser.is_sym(this, c) { Expr.Num(d) } else { Parser.expr(mut this) }
+}
+
 pub fn Parser.postfix(mut this: Parser) -> Expr {
 let a = Parser.atom(mut this)
 while Parser.skip(mut this, 91u8) {
-let i = Parser.expr(mut this)
+let i = Parser.end_(mut this, 58u8, 0.0)
+if Parser.skip(mut this, 58u8) {
+let ends = sculptis.math.one(move i)
+ends.push(Parser.end_(mut this, 93u8, 1e300))
+i = Expr.List(move ends)
+}
 Parser.expect(mut this, 93u8)
 a = Expr.Index(bx(move a), bx(move i))
 }
@@ -4034,7 +4081,7 @@ _ => L_POINT
 }
 
 pub fn Held.new() -> Held {
-Held { lo: sculptis.math.V3.splat(1e300), hi: sculptis.math.V3.splat(-1e300), gain: 0.0, view_: sculptis.math.V3.zero() }
+Held { lo: sculptis.math.V3.splat(1e300), hi: sculptis.math.V3.splat(-1e300), gain: 0.0, view_: sculptis.math.V3.zero(), film: false, threads: 0u64, shared: 0.0, alone: 0.0 }
 }
 
 pub fn Clip.new(name: str, secs: f64, loops: bool) -> Clip {
@@ -4049,7 +4096,7 @@ let gm = sculptis.mesh.Material.default_mat()
 gm.name = "ground"
 gm.color = sculptis.math.v3(0.6, 0.6, 0.62)
 gm.roughness = 0.6
-Scene { parts: Vec.new<(str, sculptis.mesh.Mesh)>(), glb_instances: Option<Vec<GlbInstances>>.None, used: Vec.new<str>(), images: Vec.new<sculptis.mesh.Img>(), tex: Vec.new<str>(), clips: Vec.new<Clip>(), speed: 0.0, last: "", lights: Vec.new<Light>(), camera: Camera { pos: sculptis.math.v3(4.0, -6.0, 4.0), target: sculptis.math.V3.zero(), up: sculptis.math.v3(0.0, 0.0, 1.0), fov: 40.0, aperture: 0.0, focus: 0.0, set: false, ortho: false }, world: World { top: sculptis.math.v3(0.35, 0.5, 0.85), horizon: sculptis.math.v3(0.85, 0.88, 0.95), bottom: sculptis.math.v3(0.25, 0.23, 0.22), strength: 1.0, sky: true, sun_dir: sculptis.math.v3(0.4, -0.5, 0.75).norm_in(), sun_color: sculptis.math.v3(1.0, 0.95, 0.88), sun_strength: 0.0, sun_size: 2.0, fog: 0.0, fog_color: sculptis.math.v3(0.8, 0.85, 0.9), fog_height: 0.0, physical: 0.0, glow: sculptis.math.V3.zero(), glow_height: 0.12, hdri: "", hdri_rot: 0.0, sweep: sculptis.math.V3.zero(), room: sculptis.math.V3.zero() }, air: Air { much: 0.0, size: 1.0, rain: false, wind: sculptis.math.V3.zero(), gust: 0.4, lit: false, low: 0.0, wet: 0.0, t: 0.0, fps: 0.0, unit: 1.0 }, render: RenderSettings { width: 640u64, height: 480u64, spp: 32u64, bounces: 6u64, deep: true, denoise: true, exposure: 0.0, meter: true, shutter: 0.0, ground: true, ground_mat: gm, view_: 0u64, tonemap: 0u64, threads: 0u64, studio: false, seed: 1u64, clamp: 10.0, bloom: -1.0, round: 0.0, lens: 0.0, photo: false, frames: 1.0, fps: 30.0, transparent: false, draft: false }, units: "m", log: Vec.new<str>(), warn: Vec.new<str>(), default_smooth: 0.0, pivot_default: 0u8, tags: Vec.new<(str, str, sculptis.math.V3)>() }
+Scene { parts: Vec.new<(str, sculptis.mesh.Mesh)>(), glb_instances: Option<Vec<GlbInstances>>.None, used: Vec.new<str>(), images: Vec.new<sculptis.mesh.Img>(), tex: Vec.new<str>(), clips: Vec.new<Clip>(), speed: 0.0, last: "", lights: Vec.new<Light>(), camera: Camera { pos: sculptis.math.v3(4.0, -6.0, 4.0), target: sculptis.math.V3.zero(), up: sculptis.math.v3(0.0, 0.0, 1.0), fov: 40.0, aperture: 0.0, focus: 0.0, set: false, ortho: false }, world: World { top: sculptis.math.v3(0.35, 0.5, 0.85), horizon: sculptis.math.v3(0.85, 0.88, 0.95), bottom: sculptis.math.v3(0.25, 0.23, 0.22), strength: 1.0, sky: true, sun_dir: sculptis.math.v3(0.4, -0.5, 0.75).norm_in(), sun_color: sculptis.math.v3(1.0, 0.95, 0.88), sun_strength: 0.0, sun_size: 2.0, fog: 0.0, fog_color: sculptis.math.v3(0.8, 0.85, 0.9), fog_height: 0.0, physical: 0.0, glow: sculptis.math.V3.zero(), glow_height: 0.12, hdri: "", hdri_rot: 0.0, sweep: sculptis.math.V3.zero(), room: sculptis.math.V3.zero(), dusk: sculptis.math.V3.zero() }, air: Air { much: 0.0, size: 1.0, rain: false, wind: sculptis.math.V3.zero(), gust: 0.4, lit: false, low: 0.0, wet: 0.0, t: 0.0, fps: 0.0, unit: 1.0 }, render: RenderSettings { width: 640u64, height: 480u64, spp: 32u64, bounces: 6u64, deep: true, denoise: true, exposure: 0.0, meter: true, shutter: 0.0, ground: true, ground_mat: gm, view_: 0u64, tonemap: 0u64, threads: 0u64, studio: false, seed: 1u64, clamp: 10.0, bloom: -1.0, round: 0.0, lens: 0.0, photo: false, frames: 1.0, fps: 30.0, transparent: false, draft: false, fast: false }, units: "m", log: Vec.new<str>(), warn: Vec.new<str>(), default_smooth: 0.0, pivot_default: 0u8, tags: Vec.new<(str, str, sculptis.math.V3)>() }
 }
 
 @overflow(wrap)
@@ -5183,6 +5230,12 @@ let path: Vec<u64> = []
 if Interp.index_path(mut this, prog, e, mut path)? { return .Ok(Value.clone_clone(Interp.at_path(this, path))) }
 let av = Interp.eval(mut this, prog, a_4.view())?
 let iv = Interp.eval(mut this, prog, i_2.view())?
+if iv is .List(ends) { if av is .Loops(ls_7) { av = Value.List(loops_to_vec(ls_7)) }
+if av is .List(xs_7) { if slice_ends(ends, xs_7.len()) is .Some(e_7) {
+let out_7: Vec<Value> = []
+for k_7 in e_7.0..e_7.1 { out_7.push(Value.clone_clone(xs_7[k_7])) }
+return .Ok(Value.List(move out_7))
+} } }
 match move (av, iv) {
 (.List(xs_6), .Num(n_2)) => {
 let k_2 = list_index(n_2, xs_6.len())?
@@ -5343,6 +5396,7 @@ _ => false
 Result<bool, str>.Ok(false)
 }
 .Index(a, i_2) => {
+if i_2.view() is .List(_) { return .Ok(false) }
 if !Interp.index_path(mut this, prog, a.view(), mut path)? { return .Ok(false) }
 let iv = Interp.eval(mut this, prog, i_2.view())?
 let len: u64 = match Interp.at_path(this, path) {
@@ -6697,6 +6751,7 @@ this.scene.render.lens = a.num(99u64, "lens", this.scene.render.lens)
 this.scene.render.frames = a.num(99u64, "frames", this.scene.render.frames)
 this.scene.render.fps = a.num(99u64, "fps", this.scene.render.fps)
 this.scene.render.transparent = a.boolean(99u64, "transparent", this.scene.render.transparent)
+this.scene.render.fast = a.boolean(99u64, "fast", this.scene.render.fast)
 Result<Value, str>.Ok(Value.None)
 }
 k_4 if (k_4 > 32) && (k_4 < 37) => {
@@ -6914,7 +6969,7 @@ m
 let t_3 = a.num(1u64, "t", 0.1)
 let (r_4, ok) = sculptis.ops.offset_inward(m, (-t_3))
 if !ok {
-Interp.note(mut this, "offset: ${fmt_num(t_3)} is more than the part has room for: faces turn inside out")
+Interp.note(mut this, "offset: ${fmt_num(t_3)} is more than the part has room for: faces turn inside out (above 0, remesh() after it mends them)")
 }
 r_4
 }
@@ -6993,7 +7048,7 @@ let op = sculptis.text.which(name, "smooth_add sadd smooth_cut scut smooth_inter
 let r_5 = a.num(2u64, "r", 0.1)
 let size = a.num(3u64, "voxel_size", 0.0)
 a.pos.truncate(2u64)
-sculptis.blend.blend(m, Interp.tool(mut this, a)?, (op & 3).to_u8(), r_5, size)?
+sculptis.blend.blend(m, Interp.tool(mut this, a)?, (op & 3).to_u8(), r_5, size, mut this.scene.warn)?
 }
 26 => {
 let tol = a.num(1u64, "weld_tol", 0.0)

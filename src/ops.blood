@@ -408,6 +408,17 @@ if diag > 0.0 && diag.is_finite() {
 .Some(move out)
 }
 
+/// boolean_near for bevel. With `check`, the part stays as it was if closed_shape then says otherwise.
+fn near_checked(mut m: sculptis.mesh.Mesh, c: sculptis.mesh.Mesh, tools: [view sculptis.mesh.Mesh], op: sculptis.csg.Op, check: Option<(u64, i64)>) -> Result<(), bool> {
+if check.is_none() { return sculptis.csg.boolean_near(mut m, c, tools, op, true, true) }
+let old = m.dup()
+let r: Result<(), bool> = sculptis.csg.boolean_near(mut m, c, tools, op, true, true)
+sculptis.csg.cleanup(mut m)
+if sculptis.mesh.closed_shape(m) == check { return r }
+m = old
+.Err(true)
+}
+
 @overflow(wrap)
 pub fn bevel(m: sculptis.mesh.Mesh, sel: str, w: f64, segs_0: u64, shape: f64) -> sculptis.mesh.Mesh {
 let segs: u64 = if ((shape - 0.25).abs() < 1e-3) { 1u64 } else { segs_0 }
@@ -763,45 +774,44 @@ at_3 = link[at_3 ^ 1u64]
 let (pa_5, pb_5) = (es_2[s_3].0, es_2[s_3].1)
 let (w1_3, w2_3) = ws[s_3]
 let fill = fills[s_3]
-let run: (bool, bool) = ({
-let end = ch[0] ^ 1u64
-let t_30 = es_2[end / 2]
-let n1_4 = t_30.2
-let n2_4 = t_30.3
+// How far the cutter goes on past the ends of the chain. Not where the edge runs into more solid there.
+let run: [f64; 2] = [0.0; 2]
+for ri in 0..2u64 {
+let end = if ri == 0 { ch[0] ^ 1u64 } else { ch[ch.len() - 1] }
+let nn_1 = es_2[end / 2].2
+let nn_2 = es_2[end / 2].3
 let p_3 = end_of(es_2, end)
 let d_3 = p_3.sub(end_of(es_2, (end ^ 1u64))).norm()
-let w_4 = sculptis.math.fmin(ws[end / 2].0, ws[end / 2].1)
-((closed || fill) || (!({
-let r_31 = false
+let (wu, wv) = ws[end / 2]
+let w_4 = sculptis.math.fmin(wu, wv)
+let c_0 = p_3.sub(nn_1.add(nn_2).mul(w_4 * 0.01))
+if fill {
+// Where its faces grow narrow towards the end, a fill does so too, from as far back as both of its
+// sides are on the part.
+if move cutter_profile(pa_5, pb_5, nn_1, nn_2, wu, wv, segs_2, bow, true) is .Some(cp) {
+let s_f: f64 = 0.0
+while s_f < 10.0 {
+let c_1 = c_0.sub(d_3.mul(w_4 * (s_f + 0.25)))
+if sculptis.csg.RayGrid.inside(ray, c_1.add(cp.1[0])) && sculptis.csg.RayGrid.inside(ray, c_1.add(cp.1[cp.1.len() - 1])) {
+run[ri] = -w_4 * s_f
+break
+}
+s_f = s_f * 2.0 + 1.0
+}
+}
+continue
+}
+let deep = false
+if !closed {
 for i_32 in 0..hollow.len() {
-if {
-let (a_5, b_5) = (hollow[i_32].0, hollow[i_32].1)
-((a_5.to(p_3) <= tol) || (b_5.to(p_3) <= tol))
-} { r_31 = true
-break }
+if (hollow[i_32].0.to(p_3) <= tol) || (hollow[i_32].1.to(p_3) <= tol) {
+deep = true
+break
 }
-r_31
-} && sculptis.csg.RayGrid.inside(ray, p_3.add(d_3.mul((w_4 * 0.5))).sub(n1_4.add(n2_4).mul((w_4 * 0.01)))))))
-}, {
-let end = ch[(ch.len() - 1)]
-let t_33 = es_2[end / 2]
-let n1_4 = t_33.2
-let n2_4 = t_33.3
-let p_3 = end_of(es_2, end)
-let d_3 = p_3.sub(end_of(es_2, (end ^ 1u64))).norm()
-let w_4 = sculptis.math.fmin(ws[end / 2].0, ws[end / 2].1)
-((closed || fill) || (!({
-let r_34 = false
-for i_35 in 0..hollow.len() {
-if {
-let (a_5, b_5) = (hollow[i_35].0, hollow[i_35].1)
-((a_5.to(p_3) <= tol) || (b_5.to(p_3) <= tol))
-} { r_34 = true
-break }
 }
-r_34
-} && sculptis.csg.RayGrid.inside(ray, p_3.add(d_3.mul((w_4 * 0.5))).sub(n1_4.add(n2_4).mul((w_4 * 0.01)))))))
-})
+}
+if !(deep && sculptis.csg.RayGrid.inside(ray, c_0.add(d_3.mul(w_4 * 0.5)))) { run[ri] = sculptis.math.fmax(wu, wv) }
+}
 if move chain_cutter(es_2, ws, ch, closed, segs_2, bow, fill, run) is .Some(c_3) {
 let o_4 = pa_5
 let e_3 = pb_5
@@ -827,6 +837,7 @@ if cutters.is_empty() { return m.dup() }
 let out_2 = m.dup()
 let r0: Option<(u64, i64)> = sculptis.mesh.closed_shape(out_2)
 let quick = r0.is_some()
+let check: Option<(u64, i64)> = Option<(u64, i64)>.None
 let tries = 4i32
 loop {
 let work: Vec<Vec<u64>> = Vec.new<Vec<u64>>()
@@ -875,11 +886,11 @@ let p_46: view sculptis.mesh.Mesh = cutters[j_3].0
 tools.push(p_46)
 }
 }
-if (sculptis.csg.boolean_near(mut out_2, c_5, tools[..], op, true, true)).is_err() {
+if (near_checked(mut out_2, c_5, tools[..], op, check)).is_err() {
 for i_48 in 0..some.len() {
 let j_4 = some[i_48]
 let t: view sculptis.mesh.Mesh = cutters[j_4].0
-if (match sculptis.csg.boolean_near(mut out_2, t, [t], op, true, true) {
+if (match near_checked(mut out_2, t, [t], op, check) {
 .Err(true) => true
 _ => false
 }) { rest.push(j_4) }
@@ -920,7 +931,9 @@ work.push(move x_2)
 }
 if quick { sculptis.csg.cleanup(mut out_2) }
 if (!quick) || (sculptis.mesh.closed_shape(out_2) == r0) { break }
-quick = false
+// Again with a look after every step, and only if that does not help all of it the long way.
+quick = check.is_none()
+check = r0
 out_2 = m.dup()
 }
 out_2
@@ -1372,7 +1385,7 @@ let j = 1.0 - 1e-9
 }
 
 @overflow(wrap)
-pub fn chain_edge(es: Vec<(sculptis.math.V3, sculptis.math.V3, sculptis.math.V3, sculptis.math.V3)>, ws: Vec<(f64, f64)>, code: u64, q: (sculptis.math.V3, sculptis.math.V3), segs: u64, bow: f64, fill: bool) -> Option<(sculptis.math.V3, sculptis.math.V3, sculptis.math.V3, f64, Vec<sculptis.math.V3>, (sculptis.math.V3, sculptis.math.V3))> {
+pub fn chain_edge(es: Vec<(sculptis.math.V3, sculptis.math.V3, sculptis.math.V3, sculptis.math.V3)>, ws: Vec<(f64, f64)>, code: u64, q: (sculptis.math.V3, sculptis.math.V3), segs: u64, bow: f64, fill: bool) -> Option<(sculptis.math.V3, sculptis.math.V3, sculptis.math.V3, Vec<sculptis.math.V3>, (sculptis.math.V3, sculptis.math.V3))> {
 let (pa, pb, n1, n2) = es[code / 2]
 let (w1, w2) = ws[code / 2]
 if (code & 1) == 0 { std.mem.swap(mut pa, mut pb) }
@@ -1382,15 +1395,11 @@ std.mem.swap(mut w1, mut w2)
 }
 let t_3 = cutter_profile(pa, pb, n1, n2, w1, w2, segs, bow, fill)?
 let (e, prof) = t_3
-Option<(sculptis.math.V3, sculptis.math.V3, sculptis.math.V3, f64, Vec<sculptis.math.V3>, (sculptis.math.V3, sculptis.math.V3))>.Some((pa, pb, e, if fill {
-0.0
-} else {
-sculptis.math.fmax(w1, w2)
-}, prof, (n1, n2)))
+Option<(sculptis.math.V3, sculptis.math.V3, sculptis.math.V3, Vec<sculptis.math.V3>, (sculptis.math.V3, sculptis.math.V3))>.Some((pa, pb, e, prof, (n1, n2)))
 }
 
 @overflow(wrap)
-pub fn chain_cutter(es: Vec<(sculptis.math.V3, sculptis.math.V3, sculptis.math.V3, sculptis.math.V3)>, ws: Vec<(f64, f64)>, ch: Vec<u64>, closed: bool, segs: u64, bow: f64, fill: bool, run: (bool, bool)) -> Option<sculptis.mesh.Mesh> {
+pub fn chain_cutter(es: Vec<(sculptis.math.V3, sculptis.math.V3, sculptis.math.V3, sculptis.math.V3)>, ws: Vec<(f64, f64)>, ch: Vec<u64>, closed: bool, segs: u64, bow: f64, fill: bool, run: [f64; 2]) -> Option<sculptis.mesh.Mesh> {
 let nc = ch.len()
 let rings: Vec<Vec<sculptis.math.V3>> = Vec.new<Vec<sculptis.math.V3>>()
 let t_1 = es[(ch[0] / 2)]
@@ -1398,8 +1407,8 @@ let n1 = t_1.2
 let n2 = t_1.3
 let t_2 = chain_edge(es, ws, ch[nc - 1], (n1, n2), segs, bow, fill)?
 let f = t_2.2
-let pf = t_2.4
-let q = t_2.5
+let pf = t_2.3
+let q = t_2.4
 let j = 0u64
 while j < nc {
 let t_3 = chain_edge(es, ws, ch[j], if (j == 0) {
@@ -1407,7 +1416,7 @@ let t_3 = chain_edge(es, ws, ch[j], if (j == 0) {
 } else {
 q
 }, segs, bow, fill)?
-let (v, b, e, w, pk, nq) = t_3
+let (v, b, e, pk, nq) = t_3
 let mv = e.add(f).norm()
 let r: Vec<sculptis.math.V3> = []
 let t: Vec<sculptis.math.V3> = []
@@ -1415,19 +1424,11 @@ for i in 0..pk.len() {
 let p = pk[i]
 let o = pf[i]
 r.push(if (j == 0) && (!closed) {
-v.sub(e.mul(if run.0 {
-w
-} else {
-0.0
-})).add(p)
+v.sub(e.mul(run[0])).add(p)
 } else {
 v.add(onto(p, e, mv).add(onto(o, f, mv)).mul(0.5))
 })
-t.push(b.add(e.mul(if run.1 {
-w
-} else {
-0.0
-})).add(p))
+t.push(b.add(e.mul(run[1])).add(p))
 }
 rings.push(move r)
 if ((j + 1) == nc) && (!closed) { rings.push(move t) }
@@ -1435,6 +1436,20 @@ q = nq
 f = e
 pf = pk
 j += 1
+}
+// A run below 0: from there the profile narrows to the end.
+for i in 0..2u64 {
+if run[i] >= 0.0 { continue }
+let at = end_of(es, if i == 0 { (ch[0] ^ 1u64) } else { ch[nc - 1] })
+let from_ = if i == 0 { 0u64 } else { rings.len() - 1 }
+let tip: Vec<sculptis.math.V3> = []
+for k in 0..rings[from_].len() { tip.push(at.add(rings[from_][k].sub(at).mul(0.01))) }
+rings.push(move tip)
+if i == 0 {
+// A fill has one edge, and so two rings before.
+rings.swap(0, 2)
+rings.swap(1, 2)
+}
 }
 Option<sculptis.mesh.Mesh>.Some(sculptis.mesh.skin(rings, closed))
 }
@@ -1761,7 +1776,7 @@ i += 1
 }
 
 pub fn offset_inward(m: sculptis.mesh.Mesh, t: f64) -> (sculptis.mesh.Mesh, bool) {
-let out = offset_raw(m, t, 0.0, -1.0)
+let out = offset_raw(m, t, 0.0, -1.0, 0.1)
 let (lo, hi) = out.bbox()
 let tol = 1e-6 * sculptis.math.fmax(1.0, hi.to(lo))
 let ok = turned(m, out, tol) < 0.02
@@ -1793,7 +1808,9 @@ if s < ((-tol) * tol) { bad -= s }
 }
 
 @overflow(wrap)
-pub fn offset_raw(m: sculptis.mesh.Mesh, t: f64, top: f64, tol: f64) -> sculptis.mesh.Mesh {
+/// Above `most`, the average normal gets no more weight: the wall of a shell keeps its thickness or is
+/// left out, so there it only settles rounding.
+pub fn offset_raw(m: sculptis.mesh.Mesh, t: f64, top: f64, tol: f64, most: f64) -> sculptis.mesh.Mesh {
 let n = m.verts.len()
 let vn = sculptis.math.room<Vec<sculptis.math.V3>>(n)
 for i in 0..n { vn.push(Vec.new<sculptis.math.V3>()) }
@@ -1831,11 +1848,15 @@ for i_6 in 0..ns.len() {
 let q_2 = ns[i_6]
 avg = avg.add(q_2)
 }
-let avg_2 = avg.norm()
+// Normals that are nearly in one plane, as round a thin limb, or nearly one send the corner far along
+// the surface; then the average normal has more weight. `far`: twice as far as that has to go to meet
+// the offset planes, squared.
+let far = 4.0 * t * t * (ns.len() * ns.len()).to_f64() / sculptis.math.fmax(avg.len2(), 0.01)
+let guess = p.sub(avg.norm().mul(t))
 let reg: f64 = 1e-10
+loop {
 let a: [[f64; 3]; 3] = [[0.0; 3]; 3]
 let r: [f64; 3] = [0.0; 3]
-let guess = p.sub(avg_2.mul(t))
 for i_7 in 0..ns.len() {
 let q_3 = ns[i_7]
 let d: f64 = if (q_3.z > 0.999) && ((p.z - top).abs() < tol) { (q_3.dot(p) + t) } else { (q_3.dot(p) - t) }
@@ -1854,10 +1875,11 @@ for u_2 in 0..3 {
 a[u_2][u_2] += reg
 r[u_2] += (reg * ga[u_2])
 }
-out.verts[i_2] = (match solve3(a, r) {
-.Some(o_8) => o_8
-.None => guess
-})
+let x = solve3(a, r) ?? guess
+out.verts[i_2] = x
+if (reg > most) || (x.sub(p).len2() <= far) { break }
+reg *= 100.0
+}
 i_2 += 1
 }
 let adj = sculptis.math.lists(n)
@@ -1965,7 +1987,7 @@ out
 
 pub fn solve3(a: [[f64; 3]; 3], r: [f64; 3]) -> Option<sculptis.math.V3> {
 let det = ((a[0][0] * ((a[1][1] * a[2][2]) - (a[1][2] * a[2][1]))) - (a[0][1] * ((a[1][0] * a[2][2]) - (a[1][2] * a[2][0])))) + (a[0][2] * ((a[1][0] * a[2][1]) - (a[1][1] * a[2][0])))
-if det.abs() < 1e-18 { return .None }
+if det.abs() < 1e-12 { return .None }
 let dx = ((r[0] * ((a[1][1] * a[2][2]) - (a[1][2] * a[2][1]))) - (a[0][1] * ((r[1] * a[2][2]) - (a[1][2] * r[2])))) + (a[0][2] * ((r[1] * a[2][1]) - (a[1][1] * r[2])))
 let dy = ((a[0][0] * ((r[1] * a[2][2]) - (a[1][2] * r[2]))) - (r[0] * ((a[1][0] * a[2][2]) - (a[1][2] * a[2][0])))) + (a[0][2] * ((a[1][0] * r[2]) - (r[1] * a[2][0])))
 let dz = ((a[0][0] * ((a[1][1] * r[2]) - (r[1] * a[2][1]))) - (a[0][1] * ((a[1][0] * r[2]) - (r[1] * a[2][0])))) + (r[0] * ((a[1][0] * a[2][1]) - (a[1][1] * a[2][0])))
@@ -2220,20 +2242,23 @@ out
 pub fn shell(m0: sculptis.mesh.Mesh, t: f64, open_top: bool) -> Option<sculptis.mesh.Mesh> {
 let split = sculptis.mesh.split_warped(m0)
 let m: view sculptis.mesh.Mesh = split
+let (lo, hi) = m.bbox()
 if move convex_planes(m) is .Some(planes) {
 let inner = erode_convex(m, move planes, t, open_top)
-let out: Option<sculptis.mesh.Mesh> = if inner.faces.is_empty() {
-Option<sculptis.mesh.Mesh>.None
-} else { Option<sculptis.mesh.Mesh>.Some(sculptis.csg.boolean(m, inner, sculptis.csg.Op.Subtract)) }
-return out
+if inner.faces.is_empty() { return .None }
+if open_top || (t < 1e-4 * hi.to(lo)) { return .Some(sculptis.csg.boolean(m, inner, sculptis.csg.Op.Subtract)) }
+// All of it is inside: a hollow, with no face cut.
+inner.faces.reverse_all()
+let out = m.dup()
+out.take(mut inner)
+return .Some(move out)
 }
-let (lo, hi) = m.bbox()
 let tol = 1e-6 * sculptis.math.fmax(hi.to(lo), 1.0)
 let inner_2: sculptis.mesh.Mesh = offset_raw(m, t, hi.z, if open_top {
 tol
 } else {
 -1.0
-})
+}, 1e-9)
 if turned(m, inner_2, tol) > 0.0 { return .None }
 let below: f64 = 1e300
 if open_top {
@@ -2256,9 +2281,12 @@ let clean = sculptis.csg.untangle(inner_2)
 let _ = std.mem.replace(mut inner_2, move clean)
 }
 }
-let out_2 = sculptis.csg.boolean(m, inner_2, sculptis.csg.Op.Subtract)
+// Where the wall shrinks to a point on an edge, that point is no corner of the edge any more, but its
+// place is still there twice.
+let out_2 = sculptis.csg.boolean_try(m, inner_2, sculptis.csg.Op.Subtract, true, false)
 let thin = no_wall(m, inner_2, out_2, below, (1e-6 * hi.to(lo)))
 if thin { return .None }
+sculptis.csg.drop_unused(mut out_2)
 Option<sculptis.mesh.Mesh>.Some(move out_2)
 }
 
@@ -2575,13 +2603,38 @@ a = b
 (most).sqrt()
 }
 
+/// How `deform` cuts a part with the triangles `tv`, `ts`: in how many layers across axis `dir`, in what
+/// pieces an edge could stay besides, and into how many that cuts the longest. Halved up to four times, no
+/// triangle's edge would be longer than 1.15 times the part's length `len` over `steps`. A layer across the
+/// axis stays flat and a line in it straight, so layers do, as thin as those pieces of the edge that goes
+/// farthest along the axis.
+fn layers(m: sculptis.mesh.Mesh, tv: Vec<sculptis.math.V3>, ts: Vec<[u32; 3]>, dir: sculptis.math.V3, len: f64, steps: u64) -> (f64, f64, u64) {
+let long = longest_edge(tv, ts)
+let count = ts.len().to_f64()
+let n: f64 = 1.0
+while (n < 16.0) && (long > sculptis.math.fmax(len / steps.to_f64(), 1e-4) * 1.15) && (n * n * count <= 1e4) {
+n = n * 2.0
+long = long * 0.5
+}
+let far: f64 = 1e-6
+for i in 0..m.faces.len() {
+let f = m.faces.at(i)
+let a = m.verts[f[0].to_u64()].dot(dir)
+for j in 0..f.len() {
+let b = m.verts[f[j].to_u64()].dot(dir)
+far = sculptis.math.fmax(far, (b - a).abs())
+a = b
+}
+}
+(sculptis.math.fmin(sculptis.math.fmax(len / far * 1.2 * n, steps.to_f64()), 64.0), long, n.to_u64())
+}
+
 @overflow(wrap)
 pub fn deform(m: sculptis.mesh.Mesh, md: u64, ax: u64, ang: f64, k: f64, steps: u64, c8: Vec<sculptis.math.V3>) -> sculptis.mesh.Mesh {
 let (tv, ts) = m.tri_mesh()
 let (lo, hi) = m.bbox()
 let sz = hi.sub(lo)
 let ax_2: u64 = if (md == 4) { 2u64 } else { (ax % 3) }
-let l0 = lo.axis(ax_2)
 let len = sz.axis(ax_2)
 let st: u64 = if (md == 4) {
 6u64
@@ -2590,43 +2643,61 @@ sculptis.rt.max(steps, 2u64)
 } else if md == 2 {
 8u64
 } else { (sculptis.math.clamp(((ang.abs() / 12.0)).ceil(), 8.0, 24.0)).to_u64() }
-let longest = longest_edge(tv, ts)
-let n = 1u64
-while (n < 16) && (longest > (sculptis.math.fmax((len / st.to_f64()), 1e-4) * 1.15)) && ((((ts.len() * n) * n) * 4) <= 40000) {
-n = (n * 2)
-longest = (longest * 0.5)
-}
-let o = deform_grid(m, tv, ts, n, (1e-9 * ((lo.len() + hi.len()) + 1.0)))
 let c = lo.lerp(hi, 0.5)
 let span = sculptis.math.fmax(len, 1e-6)
 let g = sculptis.math.deg(ang)
-let ia = (ax_2 + 1) % 3
-let ja = (ax_2 + 2) % 3
-let bx: u64 = if (ax_2 == 2) { 0u64 } else { 2u64 }
+// Along the axis, the two across it, and of these the one that a bend goes to.
+let da = put(sculptis.math.V3.zero(), ax_2, 1.0)
+let di = put(sculptis.math.V3.zero(), (ax_2 + 1) % 3, 1.0)
+let dj = put(sculptis.math.V3.zero(), (ax_2 + 2) % 3, 1.0)
+let db = if ax_2 == 0 { dj } else { di }
+let dz = if ax_2 == 0 { di } else { dj }
+let (l, long, n) = layers(m, tv, ts, da, len, st)
+// What turns from one layer to the next is in pieces too: all of a twist, and in a bend the faces that
+// neither go along its middle axis nor stand square to it. These bulge no more than the layers do.
+let arm = sz.sub(da.mul(len)).len() * 0.5
+// The one way that is cut like that, if not all are.
+let only = sculptis.math.V3.zero()
+if md == 0 {
+arm = span / g.abs() + sz.dot(db) * 0.5
+only = da
+for i in 0..ts.len() {
+let t: [u32; 3] = ts[i]
+let a = tv[t[0].to_u64()]
+let nt = tv[t[1].to_u64()].sub(a).cross(tv[t[2].to_u64()].sub(a))
+let z = nt.dot(dz) * nt.dot(dz)
+let all_ = nt.len2()
+if z * (all_ - z) > 1e-12 * all_ * all_ { only = db }
+}
+} else if md == 2 { only = da }
+let cells = sz.mul(1.0 / sculptis.math.fmax(long, arm * g.abs() / l * 0.9))
+if only.len2() > 0.0 { cells = only.mul(cells.dot(only)) }
+if md < 3 { cells = put(cells, ax_2, l) }
+let o = sculptis.csg.cut_cells(m, tv, ts, n, lo, sz, cells)
 o.hold()
 for i_3 in 0..o.verts.len() {
 let p = o.verts[i_3]
 let r = p.sub(c)
-let u = (p.axis(ax_2) - l0) / span
+let u = r.dot(da) / span + 0.5
 o.verts[i_3] = if (md == 0) {
 if g.abs() <= 1e-5 {
 p
 } else {
+// Arc radius length / angle keeps the length along the centre line.
 let rad = span / g
-let th = r.axis(ax_2) / rad
-let q = rad - r.axis(bx)
-put(put(p, ax_2, (c.axis(ax_2) + (q * sculptis.elementary.trig_of_sin(th)))), bx, ((c.axis(bx) + rad) - (q * sculptis.elementary.trig_of_cos(th))))
+let x = r.dot(da)
+let y = r.dot(db)
+let q = rad - y
+p.add(da.mul(q * sculptis.elementary.trig_of_sin(x / rad) - x)).add(db.mul(q - q * sculptis.elementary.trig_of_cos(x / rad)))
 }
 } else if md < 3 {
-let t_4 = if (md == 1) {
-(sculptis.elementary.trig_of_sin((g * (u - 0.5f64))), sculptis.elementary.trig_of_cos((g * (u - 0.5f64))), 1.0f64)
-} else {
-(0.0f64, 1.0f64, sculptis.math.fmax((1.0f64 + (sculptis.math.clamp(k, (-0.95f64), 4.0f64) * u)), 0.05f64))
-}
-let (s, cs, sc) = t_4
-let x = r.axis(ia)
-let y = r.axis(ja)
-put(put(p, ia, (c.axis(ia) + (((x * cs) - (y * s)) * sc))), ja, (c.axis(ja) + (((x * s) + (y * cs)) * sc)))
+let turn_ = if md == 1 { g * (u - 0.5) } else { 0.0 }
+let sc = if md == 1 { 1.0 } else { sculptis.math.fmax(1.0 + sculptis.math.clamp(k, -0.95, 4.0) * u, 0.05) }
+let s = sculptis.elementary.trig_of_sin(turn_)
+let cs = sculptis.elementary.trig_of_cos(turn_)
+let x = r.dot(di)
+let y = r.dot(dj)
+p.add(di.mul((x * cs - y * s) * sc - x)).add(dj.mul((x * s + y * cs) * sc - y))
 } else {
 ({
 let a = 0u64
@@ -2680,29 +2751,10 @@ let (tv, ts) = m.tri_mesh()
 let (lo, hi) = m.bbox()
 let sz = hi.sub(lo)
 let ax_2 = ax % 3
-let l0 = lo.axis(ax_2)
 let len = sz.axis(ax_2)
-let st_cnt: u64 = if (steps > 0) {
-sculptis.rt.max(steps, 2u64)
-} else if np < 8 {
-8u64
-} else if np > 24 {
-24u64
-} else { np }
-let longest: f64 = 0.0
-for i_3 in 0..ts.len() {
-let t: [u32; 3] = ts[i_3]
-let a = tv[(t[0]).to_u64()]
-let b = tv[(t[1]).to_u64()]
-let c = tv[(t[2]).to_u64()]
-longest = sculptis.math.fmax(longest, sculptis.math.fmax(a.to(b), sculptis.math.fmax(b.to(c), c.to(a))))
-}
-let n = 1u64
-while (n < 16) && (longest > (sculptis.math.fmax((len / st_cnt.to_f64()), 1e-4) * 1.15)) && ((((ts.len() * n) * n) * 4) <= 40000) {
-n = (n * 2)
-longest = (longest * 0.5)
-}
-let o = deform_grid(m, tv, ts, n, (1e-9 * (sz.len() + 1.0)))
+let st_cnt: u64 = if (steps > 0) { sculptis.rt.max(steps, 2u64) } else { sculptis.rt.cmp_clamp(np, 8, 24) }
+let (l, long, n) = layers(m, tv, ts, put(sculptis.math.V3.zero(), ax_2, 1.0), len, st_cnt)
+let o = sculptis.csg.cut_cells(m, tv, ts, n, lo, sz, put(sz.mul(1.0 / long), ax_2, l * 1.25))
 let cum = sculptis.math.room<f64>(np)
 cum.push(0.0)
 let i = 1u64
@@ -2743,7 +2795,7 @@ o.hold()
 for i_5 in 0..o.verts.len() {
 let p = o.verts[i_5]
 let rel = p.sub(c_2)
-let u = (p.axis(ax_2) - l0) / span_t
+let u = rel.axis(ax_2) / span_t + 0.5
 let lx = rel.dot(b1)
 let ly = rel.dot(b2)
 let target = sculptis.math.clamp(u, 0.0, 1.0) * total
@@ -2816,6 +2868,10 @@ m.transformed(sculptis.math.Mat.translate(t))
 @overflow(wrap)
 pub fn section(m: sculptis.mesh.Mesh, z: f64) -> (f64, u64) {
 let (vs, ts) = m.tri_mesh()
+// The corners that cuts left on a flat face are on it but for rounding.
+let (lo_0, hi_0) = sculptis.mesh.extent(vs)
+let near_ = 1e-9 * (hi_0.z - lo_0.z)
+for i in 0..vs.len() { if (vs[i].z - z).abs() <= near_ { vs[i].z = z } }
 let pts: Vec<sculptis.math.V3> = []
 let keys: Vec<u64> = []
 let flat: Vec<u64> = []
@@ -3131,6 +3187,16 @@ p += 1
 out
 }
 
+/// The voxel size asked for, or 1/128 of the `long` side and a warning if it is finer.
+pub fn voxel(size: f64, long: f64, mut warn: Vec<str>) -> f64 {
+let least = long / 128.0
+if size < least {
+warn.push("voxel_size is too fine, 1/128 of the part is used")
+return least
+}
+size
+}
+
 @overflow(wrap)
 pub fn remesh(m: sculptis.mesh.Mesh, size: f64, mut warn: Vec<str>) -> Result<sculptis.mesh.Mesh, str> {
 let (lo, hi) = m.bbox()
@@ -3138,7 +3204,7 @@ let span = hi.sub(lo)
 let diag = span.len()
 if (!size.is_finite()) || (size < 0.0) { return .Err("remesh: voxel_size must be finite and nonnegative") }
 if ((!diag.is_finite()) || (diag <= 0.0)) || m.faces.is_empty() { return .Err("remesh: needs a nonempty part") }
-let h: f64 = if (size == 0.0) { (diag / 28.0) } else { sculptis.math.fmax(size, (span.max_comp() / 128.0)) }
+let h: f64 = if (size == 0.0) { (diag / 28.0) } else { voxel(size, span.max_comp(), mut warn) }
 if (!(1.0 / h).is_finite()) || (h > diag) { return .Err("remesh: voxel size out of range") }
 let dims: [u64; 3] = [{
 let d = span.x
@@ -3215,8 +3281,6 @@ iter += 1
 }
 out.look_of(m)
 for i_8 in 0..out.verts.len() { out.verts[i_8] = out.verts[i_8].mul(h).add(center) }
-let fine = (size > 0.0) && (size < h)
-if fine { warn.push("remesh: voxel_size is too fine, 1/128 of the part is used") }
 if thin { warn.push("remesh: what is thinner than a voxel is lost or swollen") }
 Result<sculptis.mesh.Mesh, str>.Ok(move out)
 }

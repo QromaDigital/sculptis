@@ -1,0 +1,54 @@
+namespace sculptis.sheet
+
+// A model as one web page: a viewer with the GLB in it, which opens anywhere and loads nothing.
+
+fn rgb(c: sculptis.math.V3) -> str { "[${sculptis.forms.dec(c.x, 5)},${sculptis.forms.dec(c.y, 5)},${sculptis.forms.dec(c.z, 5)}]" }
+
+/// What the script says of the light and the look that a GLB cannot hold.
+fn hints(sc: sculptis.lang.Scene) -> str {
+    let r: view sculptis.lang.RenderSettings = sc.render
+    let w: view sculptis.lang.World = sc.world
+    let o = "{\"exposure\":${sculptis.forms.dec(r.exposure.max(-10.0).min(10.0), 4)},\"tone\":${sculptis.rt.min(r.tonemap, 3)}"
+    if !r.ground || r.transparent { o.push(",\"floor\":false") } else { o.push(",\"ground\":${rgb(r.ground_mat.color)}") }
+    if r.studio { o.push(",\"studio\":true") }
+    if !w.sky {
+        o.push(",\"world\":{\"strength\":${sculptis.forms.dec(w.strength, 4)}")
+        if w.physical > 0.0 { o.push(",\"physical\":${sculptis.forms.dec(w.physical, 4)},\"sun_strength\":${sculptis.forms.dec(w.sun_strength, 4)}") }
+        if rgb(w.top) == rgb(w.bottom) && rgb(w.top) == rgb(w.horizon) { o.push(",\"color\":${rgb(w.top)}}") } else { o.push(",\"top\":${rgb(w.top)},\"horizon\":${rgb(w.horizon)},\"bottom\":${rgb(w.bottom)}}") }
+    }
+    if sc.units != "m" { o.push(",\"unit\":${sculptis.mcp.q(sc.units)},\"metres\":${sculptis.forms.cut(sculptis.export.unit_mm(sc.units) * 0.001)}") }
+    o.push("}")
+    o
+}
+
+/// What the page says of the chosen parts of `sc`; `page` adds to it and closes it.
+pub fn about(sc: sculptis.lang.Scene, chosen: Vec<u64>, name: str, warns: Vec<str>) -> str {
+    let s = "{\"name\":${sculptis.mcp.q(name)},\"parts\":{"
+    for i in chosen {
+        let r = sculptis.mesh.report(sc.parts[i].1)
+        sculptis.text.sep(mut s)
+        s.push("${sculptis.mcp.q(sc.parts[i].0)}:{\"faces\":${r.faces},\"watertight\":${if r.watertight { "true" } else { "false" }}}")
+    }
+    s.push("},\"warnings\":[")
+    for x in warns {
+        sculptis.text.sep(mut s)
+        s.push(sculptis.mcp.q(x))
+    }
+    s.push("],\"hints\":${hints(sc)}")
+    s
+}
+
+/// The page for the GLB `glb`, with the picture `png` if there is one and the words under it.
+pub fn page(glb: Vec<u8>, about: str, png: Vec<u8>, note: str) -> Vec<u8> {
+    let s = about.clone()
+    if !png.is_empty() { s.push(",\"note\":${sculptis.mcp.q(note)},\"picture\":\"data:image/png;base64,${std.enc.base64_str(png, std.enc.Base64.Standard)}\"") }
+    // No name may end the element that holds this.
+    s = s.replace("<", "\\u003c")
+    s.push(",\"model\":\"${std.enc.base64_str(sculptis.export.deflate(glb[..]), std.enc.Base64.Standard)}\"}")
+    let t = sculptis.host.lossy(sculptis.uv.inflate(sculptis.read.base64(sculptis.viewer.DATA_B64)[..], sculptis.viewer.SIZE)[..])
+    let at = sculptis.text.find(t, "@@SAVED@@", 0) ?? 0
+    let o = sculptis.forms.bytes(t[0..at])
+    sculptis.export.add(mut o, sculptis.rt.bytes_of(s))
+    sculptis.export.add(mut o, sculptis.rt.bytes_of(t[at + 9..t.len()]))
+    o
+}

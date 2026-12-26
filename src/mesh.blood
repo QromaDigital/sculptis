@@ -560,6 +560,248 @@ pub struct Ears {
     pub list: Vec<(u64, u64)>
 }
 
+/// The triangles of a mesh, three half-edges each, to make flat stretches of them even.
+struct Flats {
+    vs: Vec<sculptis.math.V3>
+    /// The corner each half-edge starts at.
+    of_: Vec<u32>
+    /// The half-edge back, or NO_EDGE.
+    twin: Vec<u32>
+    /// The unit normal of each triangle, or zero if it is flat, with its corners in line.
+    up: Vec<sculptis.math.V3>
+}
+
+const NO_EDGE: u32 = 4294967295u32
+
+/// The half-edge after h in its triangle.
+@overflow(wrap)
+fn after(h: u32) -> u32 { if h % 3 == 2 { h - 2 } else { h + 1 } }
+
+/// The cosine and the sine of the angle at c between a and b, both times the lengths of the sides.
+fn angle(c: sculptis.math.V3, a: sculptis.math.V3, b: sculptis.math.V3) -> (f64, f64) {
+let u = a.sub(c)
+let v = b.sub(c)
+(u.dot(v), u.cross(v).len())
+}
+
+fn Flats.at(this: Flats, h: u32) -> sculptis.math.V3 { this.vs[this.of_[h.to_u64()].to_u64()] }
+
+/// The normal of the triangle of half-edge h, as long as twice its area, with p for the corner it
+/// starts at.
+fn Flats.wide(this: Flats, h: u32, p: sculptis.math.V3) -> sculptis.math.V3 {
+let a = after(h)
+this.at(a).sub(p).cross(this.at(after(a)).sub(p))
+}
+
+/// Whether the triangles of h and g are in one plane.
+fn Flats.level(this: Flats, h: u32, g: u32) -> bool {
+this.up[(h / 3).to_u64()].dot(this.up[(g / 3).to_u64()]) > 1.0 - 1e-11
+}
+
+fn Flats.join(mut this: Flats, x: u32, y: u32) {
+if x != NO_EDGE { this.twin[x.to_u64()] = y }
+if y != NO_EDGE { this.twin[y.to_u64()] = x }
+}
+
+/// Finds the half-edge back of each.
+@overflow(wrap)
+fn Flats.link(mut this: Flats) {
+let n = this.of_.len()
+let cap = 64u64
+while cap < n * 2 { cap = cap * 2 }
+let tab = sculptis.math.filled32(cap, NO_EDGE)
+let mask = cap - 1
+for h_1 in 0..n {
+let h = h_1.to_u32()
+for turn in 0..2 {
+let back = turn == 1
+let p = this.of_[h_1]
+let q = this.of_[after(h).to_u64()]
+let a = if back { q } else { p }
+let b = if back { p } else { q }
+let i = (sculptis.math.pkey(a, b).wrapping_mul(0x9E3779B97F4A7C15u64) >> 32u64) & mask
+let g = tab[i]
+while g != NO_EDGE && (this.of_[g.to_u64()] != a || this.of_[after(g).to_u64()] != b) {
+i = (i + 1) & mask
+g = tab[i]
+}
+if !back {
+tab[i] = h
+} else if g != NO_EDGE && a != b && this.twin[g.to_u64()] == NO_EDGE {
+this.join(g, h)
+}
+}
+}
+}
+
+/// Puts the half-edges from the point where g starts in `out`, in turn; false if there is a gap.
+fn Flats.fan(this: Flats, g: u32, mut out: Vec<u32>) -> bool {
+out.clear()
+let h = g
+while h != NO_EDGE {
+out.push(h)
+h = this.twin[after(after(h)).to_u64()]
+if h == g { return true }
+}
+false
+}
+
+/// Lets the point that half-edge fan[0] starts at, in a flat stretch or on an edge between two, join
+/// one beside it. `fan` are all half-edges from there, in turn.
+@overflow(wrap)
+fn Flats.drop_point(mut this: Flats, fan: Vec<u32>) {
+let p = this.at(fan[0])
+// The ends of the edge, if there is one.
+let ends = [p, p]
+let n = 0u64
+for i in 0..fan.len() {
+let h = fan[i]
+if !this.level(h, this.twin[h.to_u64()]) {
+ends[n % 2] = this.at(after(h))
+n += 1
+}
+}
+let (x, y) = angle(p, ends[0], ends[1])
+if fan.len() < 3 || (n > 0 && (n != 2 || y > -1e-7 * x)) { return }
+for i in 0..fan.len() {
+let h = fan[i]
+let g = this.twin[h.to_u64()]
+let w = this.at(after(h))
+// All other triangles stay ones that face the same way.
+let ok = n == 0 || !this.level(h, g)
+let j = 0u64
+while ok && j < fan.len() {
+let f = fan[j]
+ok = f == h || f == after(g) || this.wide(f, w).norm().dot(this.up[(f / 3).to_u64()]) > 0.5
+j += 1
+}
+if ok {
+let to = this.of_[after(h).to_u64()]
+for k in 0..fan.len() { this.of_[fan[k].to_u64()] = to }
+let two = [h, g]
+for k in 0..2 {
+let a = after(two[k])
+let b = after(a)
+this.join(this.twin[a.to_u64()], this.twin[b.to_u64()])
+// This triangle is gone.
+this.of_[two[k].to_u64()] = NO_EDGE
+this.of_[a.to_u64()] = NO_EDGE
+this.of_[b.to_u64()] = NO_EDGE
+}
+return
+}
+}
+}
+
+/// Turns the edges in `todo` until none wants to.
+@overflow(wrap)
+fn Flats.settle(mut this: Flats, mut todo: Vec<u32>) {
+let left = this.of_.len() * 16
+while todo.try_pop() is .Some(h) {
+if left > 0 {
+left -= 1
+this.turn(h, mut todo)
+}
+}
+}
+
+/// Turns the edge h between two triangles in a plane if they are more even with the other diagonal;
+/// then the four sides around go to `todo`.
+fn Flats.turn(mut this: Flats, h: u32, mut todo: Vec<u32>) {
+let g = this.twin[h.to_u64()]
+if g == NO_EDGE || this.of_[h.to_u64()] == NO_EDGE { return }
+// One that is flat goes with any.
+let zero = sculptis.math.V3.zero()
+let p = this.up[(h / 3).to_u64()]
+let q = this.up[(g / 3).to_u64()]
+if !this.level(h, g) && p != zero && q != zero { return }
+// Triangles a b c and b a d.
+let h1 = after(h)
+let g1 = after(g)
+let h2 = after(h1)
+let g2 = after(g1)
+let a = this.at(h)
+let b = this.at(g)
+let c = this.at(h2)
+let d = this.at(g2)
+let m = if p == zero { q } else { p }
+let (s1, x) = angle(c, a, b)
+let (t1, y) = angle(d, a, b)
+// The sine of both angles together: less than 0 if they are over 180 degrees.
+let s = s1 * y
+let t = t1 * x
+let e = 1e-6 * (s.abs() + t.abs() + x * y)
+if s + t > e { return }
+// Both new triangles are ones.
+let k = d.sub(c).len()
+if (s + t < -e || k < b.sub(a).len() * (1.0 - 1e-6)) && sculptis.math.fmin(this.wide(h, d).dot(m), this.wide(g, c).dot(m)) > 1e-9 * k * k {
+// That becomes a d c and b c d: h and g go to d and c, h1 and g1 lie between.
+this.up[(h / 3).to_u64()] = m
+this.up[(g / 3).to_u64()] = m
+let x_2 = this.twin[g1.to_u64()]
+let y_2 = this.twin[h1.to_u64()]
+this.of_[h1.to_u64()] = this.of_[g2.to_u64()]
+this.of_[g1.to_u64()] = this.of_[h2.to_u64()]
+this.join(h, x_2)
+this.join(g, y_2)
+this.join(h1, g1)
+todo.push(h)
+todo.push(h2)
+todo.push(g)
+todo.push(g2)
+}
+}
+
+/// Leaves out the points in flat stretches of a mesh and on its straight edges, and turns the
+/// diagonals there until the triangles are as even as can be (Delaunay's, by Lawson's flips); of two
+/// alike, as all on a circle are, the shorter one is taken. The surface stays as it is. Only triangles
+/// with a corner that is `near` change.
+@overflow(wrap)
+fn even(move vs: Vec<sculptis.math.V3>, ts: Vec<[u32; 3]>, move near: Vec<bool>) -> (Vec<sculptis.math.V3>, Vec<[u32; 3]>) {
+let m = Flats { vs: move vs, of_: Vec.new<u32>(), twin: Vec.new<u32>(), up: Vec.new<sculptis.math.V3>() }
+let out: Vec<[u32; 3]> = []
+let todo: Vec<u32> = []
+for i in 0..ts.len() {
+let t = ts[i]
+if near[t[0].to_u64()] || near[t[1].to_u64()] || near[t[2].to_u64()] {
+let a = m.vs[t[0].to_u64()]
+let b = m.vs[t[1].to_u64()]
+let c = m.vs[t[2].to_u64()]
+let (x, y) = angle(a, b, c)
+let flat = y <= 1e-6 * (x.abs() + y)
+m.up.push(if flat { sculptis.math.V3.zero() } else { b.sub(a).cross(c.sub(a)).norm() })
+for k in 0..3 {
+if flat { todo.push(m.of_.len().to_u32()) }
+m.of_.push(t[k])
+}
+} else { out.push(t) }
+}
+let n = m.of_.len()
+m.twin = sculptis.math.filled32(n, NO_EDGE)
+m.link()
+// First only the flat triangles go, then points, and what is left is made even.
+m.settle(mut todo)
+for h in 0..n {
+let v = m.of_[h]
+if v != NO_EDGE && near[v.to_u64()] {
+near[v.to_u64()] = false
+if m.fan(h.to_u32(), mut todo) { m.drop_point(todo) }
+}
+}
+todo.clear()
+for h in 0..n {
+let g = m.twin[h]
+if g != NO_EDGE && h.to_u32() < g { todo.push(h.to_u32()) }
+}
+m.settle(mut todo)
+let i_2 = 0u64
+while i_2 < n {
+if m.of_[i_2] != NO_EDGE { out.push([m.of_[i_2], m.of_[i_2 + 1], m.of_[i_2 + 2]]) }
+i_2 += 3
+}
+(std.mem.replace(mut m.vs, []), out)
+}
+
 @overflow(wrap)
 pub fn ear_clip(m: Mesh, f: [u32], mut out: Vec<[u32; 3]>) {
 let p: Vec<sculptis.math.V3> = []
@@ -1062,7 +1304,14 @@ pub fn make_icosphere(r: f64, subdiv: u64) -> Mesh {
 }
 
 @overflow(wrap)
-pub fn extrude2d(pts: Vec<(f64, f64)>, z0: f64, z1: f64) -> Mesh {
+pub fn extrude2d(all_: Vec<(f64, f64)>, z0: f64, z1: f64) -> Mesh {
+// A point given twice in a row would be a side without a direction.
+let pts = sculptis.math.room<(f64, f64)>(all_.len())
+for i in 0..all_.len() {
+let p = all_[i]
+let q = all_[(i + 1) % all_.len()]
+if (p.0 != q.0) || (p.1 != q.1) { pts.push(p) }
+}
 let z0_2 = sculptis.math.fmin(z0, z1)
 let z1_2 = sculptis.math.fmax(z0, z1)
 let m = Mesh.new()
@@ -2330,12 +2579,61 @@ n.z += ((a.x - b.x) * (a.y + b.y))
 n.norm_in()
 }
 
-pub fn Mesh.tri_mesh(this: Mesh) -> (Vec<sculptis.math.V3>, Vec<[u32; 3]>) { this.triangulate(false) }
+pub fn Mesh.tri_mesh(this: Mesh) -> (Vec<sculptis.math.V3>, Vec<[u32; 3]>) { this.triangulate(false, false) }
 
-pub fn Mesh.stl_mesh(this: Mesh) -> (Vec<sculptis.math.V3>, Vec<[u32; 3]>) { this.triangulate(true) }
+/// The triangles for a picture or a file, with those of flat stretches as even as can be and no
+/// more than needed. They do not go with values for each corner, as UVs and paint are.
+@overflow(wrap)
+pub fn Mesh.even_mesh(this: Mesh) -> (Vec<sculptis.math.V3>, Vec<[u32; 3]>) {
+let (vs, ts) = this.triangulate(false, true)
+// Those of quads are good if they are not flat, others if not thinner than those in a circle of
+// 100, and thin triangles of a fan in one plane, as cuts leave them, are not. Worked on is what has
+// a corner of a face with one that is.
+let near = sculptis.math.filled(vs.len(), false)
+let i = 0u64
+let any = false
+let fan = 0u64
+for fi in 0..this.faces.len() {
+let f = this.faces.at(fi)
+let good = true
+for _k in 2..f.len() {
+if good && i < ts.len() {
+let t = ts[i]
+let a = vs[t[0].to_u64()]
+let b = vs[t[1].to_u64()]
+let c = vs[t[2].to_u64()]
+let y = angle(a, b, c).1
+let far = sculptis.math.fmax(a.sub(b).len2(), c.sub(a).len2())
+let limit: f64 = if f.len() > 4 { 0.015 } else if f.len() == 4 { 1e-6 } else { 0.0 }
+if f.len() == 3 {
+// Whether the fan goes on from the triangle before, in its plane.
+let p: [u32; 3] = if i > 0 { ts[i - 1] } else { [NO_EDGE, NO_EDGE, NO_EDGE] }
+if p[0] == t[0] && p[2] == t[1] && y < far * 0.02 {
+let u = b.sub(a).cross(c.sub(a))
+let v = vs[p[1].to_u64()].sub(a).cross(vs[p[2].to_u64()].sub(a))
+if u.dot(v) > (1.0 - 1e-11) * u.len() * v.len() {
+fan += 1
+limit = if fan > 1 { 1.0 } else { 0.0 }
+}
+} else { fan = 0 }
+}
+if y < far * limit {
+good = false
+any = true
+for j in 0..f.len() { near[f[j].to_u64()] = true }
+}
+}
+i += 1
+}
+}
+if !any { return (vs, ts) }
+even(move vs, ts, move near)
+}
+
+pub fn Mesh.stl_mesh(this: Mesh) -> (Vec<sculptis.math.V3>, Vec<[u32; 3]>) { this.triangulate(true, false) }
 
 @overflow(wrap)
-pub fn Mesh.triangulate(this: Mesh, stl: bool) -> (Vec<sculptis.math.V3>, Vec<[u32; 3]>) {
+pub fn Mesh.triangulate(this: Mesh, stl: bool, lean: bool) -> (Vec<sculptis.math.V3>, Vec<[u32; 3]>) {
 let verts = this.verts.clone()
 let nf = this.faces.len()
 let out = Vec.with_capacity<[u32; 3]>(nf)
@@ -2373,7 +2671,19 @@ continue
 let start = out.len()
 let n = this.face_normal(f)
 let (convex, collinear) = convexity_in(this, f, n)
-if convex && (!collinear) {
+if convex && lean {
+// Halved again and again: on a circle that is as even as can be.
+let todo: Vec<(u64, u64)> = [(0u64, f.len() - 1)]
+while todo.try_pop() is .Some(at_5) {
+let (i_9, j_9) = at_5
+let k_9 = (i_9 + j_9) / 2
+if k_9 > i_9 {
+out.push([f[i_9], f[k_9], f[j_9]])
+todo.push((i_9, k_9))
+todo.push((k_9, j_9))
+}
+}
+} else if convex && (!collinear) {
 let i = 1u64
 while (i + 1) < f.len() {
 out.push([f[0], f[i], f[i + 1]])

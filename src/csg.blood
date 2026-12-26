@@ -23,6 +23,9 @@ pub const BACK: u8 = 2u8
 
 pub const SPANNING: u8 = 3u8
 
+/// The tag of a triangle that is half of a warped quad.
+pub const HALF: u8 = 3u8
+
 @overflow(wrap)
 pub fn middle(v: Vec<sculptis.math.V3>) -> sculptis.math.V3 {
 let c = sculptis.math.V3.zero()
@@ -130,9 +133,23 @@ pub struct Bsp {
 pub fn to_polys(m: sculptis.mesh.Mesh) -> Vec<(Poly, u64)> {
 let out = Vec.with_capacity<(Poly, u64)>(m.faces.len())
 let single = sculptis.mesh.Mesh.new()
+let ws: Vec<u64> = if m.faces.all_tris() { Vec.new<u64>() } else { sculptis.mesh.splits(m) }
 for fi in 0..m.faces.len() {
 let f = m.faces.at(fi)
-if (f.len() > 3) && (!sculptis.mesh.face_is_convex(m, f)) {
+let w: u64 = if ws.is_empty() { 0u64 } else { ws[fi] }
+if (w == 1) || (w == 2) {
+// A warped quad has no one plane to be cut in, but its halves do.
+let (h1, h2) = sculptis.mesh.quad_halves(f, w)
+let hs: [[u32; 3]; 2] = [h1, h2]
+for hi in 0..2u64 {
+let t: [u32; 3] = hs[hi]
+let v: Vec<sculptis.math.V3> = [m.verts[(t[0]).to_u64()], m.verts[(t[1]).to_u64()], m.verts[(t[2]).to_u64()]]
+if move Poly.from_pts(move v) is .Some(p) {
+p.tag = HALF
+out.push((p, fi))
+}
+}
+} else if (f.len() > 3) && (!sculptis.mesh.face_is_convex(m, f)) {
 single.verts.clear()
 single.faces.clear()
 for i_1 in 0..f.len() {
@@ -164,6 +181,77 @@ if move Poly.from_pts(move v_2) is .Some(p_2) { out.push((p_2, fi)) }
 out
 }
 
+/// `m` cut into layers for a deform, `n` of them each way in the box from lo with size sz, and then into
+/// triangles. Or, where a face is warped or has no size, each of its triangles `tv`, `ts` into `pieces` squared.
+@overflow(wrap)
+pub fn cut_cells(m: sculptis.mesh.Mesh, tv: Vec<sculptis.math.V3>, ts: Vec<[u32; 3]>, pieces: u64, lo: sculptis.math.V3, sz: sculptis.math.V3, n: sculptis.math.V3) -> sculptis.mesh.Mesh {
+let eps = 1e-9 * (lo.len() + sz.len() + 1.0)
+let all_: Vec<Poly> = []
+// The triangles of the faces that are not in `all_`, and more for each warped face.
+let left = 0i64
+if pieces > 1 {
+for i in 0..m.faces.len() {
+let f = m.faces.at(i)
+left += f.len().to_i64() - 2 + sculptis.mesh.warped_quad(m, f).to_i64()
+}
+let ps = to_polys(m)
+while move ps.try_pop() is .Some(x) {
+let p = x.0
+left -= p.v.len().to_i64() - 2
+all_.push(move p)
+}
+}
+if all_.is_empty() || (left != 0) { return sculptis.ops.deform_grid(m, tv, ts, pieces, eps) }
+// How many layers there are to a length of 1.
+let per = sculptis.math.v3(n.x.ceil() / sz.x, n.y.ceil() / sz.y, n.z.ceil() / sz.z)
+for a in 0..3u64 {
+let dir = sculptis.ops.put(sculptis.math.V3.zero(), a, 1.0)
+let from_ = dir.dot(lo)
+let thick = 1.0 / dir.dot(per)
+let done: Vec<Poly> = []
+let rest: Vec<Poly> = []
+while move all_.try_pop() is .Some(p) {
+let (low, top) = poly_box(p)
+let end = dir.dot(top) - eps
+// Only by the planes that go through it.
+let k = sculptis.math.fmax((dir.dot(low) - from_) / thick, 0.0).to_u64() + 1
+rest.push(move p)
+while from_ + thick * k.to_f64() < end {
+if move rest.try_pop() is .Some(q) {
+cut(Plane { n: dir, w: from_ + thick * k.to_f64() }, move q, mut rest, mut done, eps)
+}
+k += 1
+}
+if move rest.try_pop() is .Some(q) { done.push(move q) }
+}
+pour(move done, mut all_)
+}
+for i in 0..all_.len() {
+// Those with four corners are halved one way and the other in turn, like the squares of a chessboard:
+// what one is too full by after the bend the next is too flat by.
+let mid = sculptis.math.V3.zero()
+let k = all_[i].v.len()
+for j in 0..k { mid = mid.add(all_[i].v[j]) }
+let at = mid.mul(1.0 / k.to_f64()).sub(lo)
+let sum = ((at.x * per.x).floor() + (at.y * per.y).floor() + (at.z * per.z).floor()) * 0.5
+if sum.floor() != sum {
+// Each corner a place back.
+let first = all_[i].v[0]
+for j in 1..k { all_[i].v[j - 1] = all_[i].v[j] }
+all_[i].v[k - 1] = first
+}
+}
+let (vs, tris) = from_polys(move all_, m.mat[0], m.smooth, eps, Vec.new<sculptis.math.V3>()).tri_mesh()
+let o = m.dup()
+o.verts = vs
+o.faces = sculptis.mesh.Faces.with_capacity(tris.len())
+for i in 0..tris.len() {
+let t: [u32; 3] = tris[i]
+o.tri(t[0], t[1], t[2])
+}
+o
+}
+
 @overflow(wrap)
 pub fn from_polys(move polys: Vec<Poly>, mat: sculptis.mesh.Material, smooth: f64, eps: f64, move seed: Vec<sculptis.math.V3>) -> sculptis.mesh.Mesh {
 let m = sculptis.mesh.Mesh.new()
@@ -176,7 +264,18 @@ for i_0 in 0..np { est_v += polys[i_0].v.len(); }
 m.verts.reserve(est_v)
 m.faces.reserve(np)
 let tmp_f: Vec<u32> = []
+// The halves of warped quads go first: what follows keeps the faces in order.
+let halves = 0u64
 for i_1 in 0..np {
+    if polys[i_1].tag != HALF { continue }
+    halves += 1
+    let pv: view Vec<sculptis.math.V3> = polys[i_1].v
+    tmp_f.clear()
+    for i_4 in 0..pv.len() { tmp_f.push(m.add_vert(pv[i_4])) }
+    m.faces.push(tmp_f[..])
+}
+for i_1 in 0..np {
+    if (halves > 0) && (polys[i_1].tag == HALF) { continue }
     let pv: view Vec<sculptis.math.V3> = polys[i_1].v
     let plen = pv.len()
     if plen == 3 {
@@ -197,7 +296,36 @@ for i_1 in 0..np {
     }
 }
 if (eps > 0.0) && eps.is_finite() { sculptis.mesh.weld(mut m, eps) } else { cleanup(mut m) }
+if halves > 1 { join_halves(mut m, halves) }
 m
+}
+
+/// Puts the two halves of a warped quad together again where both came through whole.
+@overflow(wrap)
+fn join_halves(mut m: sculptis.mesh.Mesh, n: u64) {
+let faces = std.mem.replace(mut m.faces, sculptis.mesh.Faces.new())
+m.faces.reserve(faces.len())
+let i = 0u64
+while i < faces.len() {
+let f = faces.at(i)
+i += 1
+if (i < n) && (i < faces.len()) && (f.len() == 3) {
+let g = faces.at(i)
+if g.len() == 3 {
+// Turned over, the second half has its third corner first.
+let d: u64 = if (f[0] == g[0]) && (f[2] == g[1]) { 2 } else if (f[0] == g[1]) && (f[2] == g[2]) { 0 } else { 3 }
+if d < 3 {
+let q: [u32; 4] = [f[0], f[1], f[2], g[d]]
+if sculptis.mesh.warped_quad(m, q[..]) == 1 {
+m.faces.push_quad(q[0], q[1], q[2], q[3])
+i += 1
+continue
+}
+}
+}
+}
+m.faces.push(f)
+}
 }
 
 @derive(Copy, Eq)
@@ -493,7 +621,18 @@ let w_7: Poly = match move a_6.try_pop() { .Some(o_) => o_
 let f = move w_7
 let c = centroid(f)
 let d = f.n.mul((eps * 10.0))
-if RayGrid.wound(ray, c.sub(d)) && (!RayGrid.wound(ray, c.add(d))) { out.push(move f) }
+let keep = RayGrid.wound(ray, c.sub(d)) && (!RayGrid.wound(ray, c.add(d)))
+// Of two faces that lie on each other only the first stays.
+let ni = 0u64
+while keep && (ni < near.len()) {
+let j = near[ni].to_u64()
+ni += 1
+if j < i {
+let q: view Poly = ps[j].0
+keep = !((((q.n.dot(c) - q.w)).abs() < eps) && pt_in_convex(c, q.v, q.n, 0.0))
+}
+}
+if keep { out.push(move f) }
 }
 }
 i += 1
@@ -628,7 +767,50 @@ if op == Op.Union { a.uv_with(b) } else { a.materialize_uv() }
 let r: Result<(), bool> = near_or_moved(mut a, b, op)
 if (r).is_ok() { return a }
 let o = boolean_try(a, b, op, true, touching)
+// Not closed: one of them can pass through itself, such as a join() of parts that overlap.
+if (!sculptis.mesh.is_watertight(o)) && sculptis.mesh.is_watertight(a) && sculptis.mesh.is_watertight(b) {
+let clean = boolean_try(untangle(a), untangle(b), op, false, false)
+drop_dust(mut clean)
+if (!clean.faces.is_empty()) && sculptis.mesh.is_watertight(clean) {
+drop_unused(mut clean)
+return clean
+}
+}
+drop_unused(mut o)
 o
+}
+
+/// Takes out the shells that are next to nothing beside the whole.
+@overflow(wrap)
+fn drop_dust(mut m: sculptis.mesh.Mesh) {
+let (vs, ts) = m.tri_mesh()
+let flat = sculptis.math.room<u32>(ts.len() * 3)
+for i in 0..ts.len() {
+let t: [u32; 3] = ts[i]
+flat.push(t[0])
+flat.push(t[1])
+flat.push(t[2])
+}
+let of_ = sculptis.mesh.shells_of(flat[..], vs.len())
+let size = sculptis.math.filled(vs.len(), 0.0f64)
+let (o, _) = m.bbox()
+let all_: f64 = 0.0
+for i in 0..ts.len() {
+let t: [u32; 3] = ts[i]
+let a = vs[t[0].to_u64()].sub(o)
+let v = a.dot(vs[t[1].to_u64()].sub(o).cross(vs[t[2].to_u64()].sub(o)))
+size[sculptis.mesh.find(mut of_, t[0].to_u64())] += v
+all_ += v
+}
+let keep = sculptis.math.filled(m.faces.len(), true)
+let some = false
+for i in 0..m.faces.len() {
+if size[sculptis.mesh.find(mut of_, m.faces.vert(i, 0).to_u64())].abs() < 1e-6 * all_ {
+keep[i] = false
+some = true
+}
+}
+if some { m.faces.filter_keep(keep[..]) }
 }
 
 pub fn near_or_moved(mut a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, op: Op) -> Result<(), bool> {
@@ -708,6 +890,7 @@ skip.push(sculptis.math.pkey(sculptis.rt.min(i_3, j), sculptis.rt.max(i_3, j)))
 sculptis.math.sort_keys(mut skip)
 thread_edges(mut r, eps, Option<view Vec<u64>>.Some(skip))
 } else { thread_edges(mut r, eps, Option<view Vec<u64>>.Some(Vec.new<u64>())) }
+let loose = drop_flat(mut r, eps)
 r.pivot = a.pivot.clone()
 let k = seed.len()
 ok = ((ok && (r.verts.len() >= k)) && ((!same) || open_dir(tri_copy(r).faces, mut Vec.new<u64>())))
@@ -743,7 +926,7 @@ while si > 0 {
     si -= 1
     a.faces.push(src.at(si))
 }
-if ok && (!holes.is_empty()) { drop_unused(mut a) }
+if ok && (loose || (!holes.is_empty())) { drop_unused(mut a) }
 if ok { Result<(), bool>.Ok(()) } else { Result<(), bool>.Err((!closes)) }
 }
 
@@ -971,11 +1154,11 @@ pairs[q_5] = ((pairs[q_5] << 32) | sculptis.mesh.find(mut p, (e >> 32)))
 
 pub fn boolean_try(a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, op: Op, retry: bool, touching: bool) -> sculptis.mesh.Mesh {
 let (r, closed) = boolean_checked(a, b, op, touching)
-split_nonmanifold(mut r)
+let _ = split_kept(mut r)
 if retry && (!closed) && (!sculptis.mesh.is_watertight(r)) && sculptis.mesh.is_watertight(a) && sculptis.mesh.is_watertight(b) {
 let local = boolean_regions(a, b, op, true, false, mut false)
 if sculptis.mesh.is_watertight(local) {
-split_nonmanifold(mut local)
+let _ = split_kept(mut local)
 return local
 }
 let n = boolean_try(a, nudged(b), op, false, false)
@@ -996,7 +1179,7 @@ let flush = false
 let local = boolean_regions(a, b, op, false, false, mut flush)
 let c = sculptis.mesh.is_watertight(local)
 if c || (!(sculptis.mesh.is_watertight(a) && sculptis.mesh.is_watertight(b))) { return (local, c) }
-split_nonmanifold(mut local)
+let _ = split_kept(mut local)
 if sculptis.mesh.is_watertight(local) { return (local, true) }
 if flush {
 let r = boolean_regions(a, b, op, false, true, mut flush)
@@ -2092,14 +2275,173 @@ if ok { Option<Vec<Vec<sculptis.math.V3>>>.Some(move result) } else { Option<Vec
 
 @overflow(wrap)
 pub fn split_nonmanifold_clean(mut m: sculptis.mesh.Mesh) -> bool {
-if sculptis.mesh.is_clean_manifold(m) { return true }
+let (clean, loose) = split_kept(mut m)
+if loose { drop_unused(mut m) }
+clean
+}
+
+/// Whether `m` was clean, and whether there are now corners without a face.
+fn split_kept(mut m: sculptis.mesh.Mesh) -> (bool, bool) {
+let (lo, hi) = m.bbox()
+let eps = 1e-7 * hi.sub(lo).len()
+let clean = sculptis.mesh.is_clean_manifold(m)
+if !clean {
 let orig: Option<sculptis.mesh.Mesh> = Option<sculptis.mesh.Mesh>.None
-if !split_fans(mut m, true, mut orig) { return false }
+while !split_fans(mut m, true, eps, mut orig) {}
 if move orig is .Some(o) {
-let _ = split_fans(mut o, false, mut Option<sculptis.mesh.Mesh>.None)
+let _ = split_fans(mut o, false, eps, mut Option<sculptis.mesh.Mesh>.None)
 if open_edges(o) < open_edges(m) { std.mem.swap(mut m, mut o) }
 }
-false
+}
+(clean, drop_flat(mut m, eps))
+}
+
+fn next_to(m: sculptis.mesh.Mesh, a: u32, b: u32, near: f64) -> bool {
+m.verts[a.to_u64()].sub(m.verts[b.to_u64()]).len2() <= near
+}
+
+/// The faces of `m` that drop_flat changed, and which of them each face is.
+struct Changed {
+at: Vec<u32>
+own: Vec<Vec<u32>>
+}
+
+fn Changed.face(this: Changed, m: sculptis.mesh.Mesh, i: u64) -> [u32] {
+let k = this.at[i]
+if k == std.u32.MAX { m.faces.at(i) } else { this.own[k.to_u64()][..] }
+}
+
+fn Changed.put(mut this: Changed, i: u64, move f: Vec<u32>) {
+let k = this.at[i]
+if k == std.u32.MAX {
+this.at[i] = this.own.len().to_u32()
+this.own.push(move f)
+} else { this.own[k.to_u64()] = f }
+}
+
+/// Takes out the corners that only two faces have, in line with those before and after or as good as
+/// on one of them, and parts from a face the tiny loops that start and end in one corner.
+@overflow(wrap)
+fn drop_flat(mut m: sculptis.mesh.Mesh, eps: f64) -> bool {
+// How many corners each vertex is, and the first: its face, and those before and after it.
+// Then the other face, in place of the corner before, which that face has after.
+let nv = m.verts.len()
+let count = sculptis.math.filled(nv, 0u8)
+let seen = sculptis.math.filled(nv, (0u32, 0u32, 0u32))
+let two: Vec<u32> = []
+// The faces that go through a corner twice.
+let again: Vec<u32> = []
+for i in 0..m.faces.len() {
+let f = m.faces.at(i)
+let fi = i.to_u32()
+let k = f.len()
+if k == 0 { continue }
+let a = f[k - 1]
+for j in 0..k {
+let v = f[j]
+let c = f[if j + 1 < k { j + 1 } else { 0u64 }]
+let vi = v.to_u64()
+let n = count[vi]
+let s = seen[vi]
+if (n != 0) && ((if n == 2 { s.1 } else { s.0 }) == fi) { again.push(fi) }
+if n == 0 {
+count[vi] = 1u8
+seen[vi] = (fi, a, c)
+} else if (n == 1) && (a == s.2) && (c == s.1) && (a != c) {
+count[vi] = 2u8
+seen[vi] = (s.0, fi, c)
+two.push(v)
+} else {
+count[vi] = 3u8
+seen[vi] = (fi, 0u32, 0u32)
+}
+a = v
+}
+}
+let near = eps * eps * 64.0
+let ch = Changed { at: Vec.new<u32>(), own: Vec.new<Vec<u32>>() }
+let some = false
+for ti in 0..two.len() {
+let v = two[ti]
+if count[v.to_u64()] != 2 { continue }
+let s = seen[v.to_u64()]
+if ch.at.is_empty() {
+// Most have none to take out: a look at the faces as they are first.
+let p = m.faces.at(s.0.to_u64())
+if !flat_at(m, p, v, eps, near) { continue }
+ch.at = sculptis.math.filled32(m.faces.len(), std.u32.MAX)
+}
+let p = ch.face(m, s.0.to_u64())
+let q = ch.face(m, s.1.to_u64())
+if (p.len() < 3) || (q.len() < 3) || (p.len() + q.len() < 7) { continue }
+if !flat_at(m, p, v, eps, near) { continue }
+let np: Vec<u32> = []
+for i in 0..p.len() { if p[i] != v { np.push(p[i]) } }
+let nq: Vec<u32> = []
+for i in 0..q.len() { if q[i] != v { nq.push(q[i]) } }
+ch.put(s.0.to_u64(), move np)
+ch.put(s.1.to_u64(), move nq)
+some = true
+}
+// A small loop of a face, that starts and ends in one corner, is a face of its own.
+let extra: Vec<Vec<u32>> = []
+for ai in 0..again.len() {
+let fi = again[ai].to_u64()
+if ch.at.is_empty() { ch.at = sculptis.math.filled32(m.faces.len(), std.u32.MAX) }
+let f = ch.face(m, fi).to_vec()
+if f.is_empty() { continue }
+// From the end of a longer side on, which is in no such loop.
+let k = 1u64
+while (k < f.len()) && next_to(m, f[k - 1], f[k], near) { k += 1 }
+let g: Vec<u32> = []
+let parted = false
+for j in 0..f.len() {
+let v = f[(k + j) % f.len()]
+// Back to where it was here last, if all since then is near.
+let i = g.len()
+while (i > 0) && next_to(m, g[i - 1], v, near) {
+i -= 1
+if g[i] == v {
+extra.push(g[i..].to_vec())
+g.truncate(i)
+parted = true
+break
+}
+}
+g.push(v)
+}
+if parted {
+ch.put(fi, move g)
+some = true
+}
+}
+if !some { return false }
+let faces = sculptis.mesh.Faces.with_capacity(m.faces.len())
+for i in 0..m.faces.len() {
+let f = ch.face(m, i)
+if f.len() >= 3 { faces.push(f) }
+}
+for i in 0..extra.len() { if extra[i].len() >= 3 { faces.push(extra[i][..]) } }
+m.faces = faces
+true
+}
+
+/// Whether corner v of face p is on the line between those beside it, or next to one of them.
+@overflow(wrap)
+fn flat_at(m: sculptis.mesh.Mesh, p: [u32], v: u32, eps: f64, near: f64) -> bool {
+let k = p.len()
+if k < 2 { return false }
+let i = 0u64
+while (i + 1 < k) && (p[i] != v) { i += 1 }
+let a = p[(i + k - 1) % k]
+let c = p[(i + 1) % k]
+(on_line(m.verts[a.to_u64()], m.verts[c.to_u64()], m.verts[v.to_u64()], eps * 2.0)) || next_to(m, a, v, near) || next_to(m, c, v, near)
+}
+
+fn on_line(a: sculptis.math.V3, b: sculptis.math.V3, x: sculptis.math.V3, eps: f64) -> bool {
+let d = b.sub(a)
+let t = x.sub(a).dot(d) / sculptis.math.fmax(d.len2(), 1e-300)
+(t >= 0.0) && (t <= 1.0) && (a.add(d.mul(t)).sub(x).len2() <= eps * eps)
 }
 
 pub fn split_nonmanifold(mut m: sculptis.mesh.Mesh) {
@@ -2107,7 +2449,8 @@ let _ = split_nonmanifold_clean(mut m)
 }
 
 @overflow(wrap)
-pub fn split_fans(mut m: sculptis.mesh.Mesh, radial: bool, mut orig: Option<sculptis.mesh.Mesh>) -> bool {
+/// False when it closed edges of next to no length, and has to go over the part again.
+pub fn split_fans(mut m: sculptis.mesh.Mesh, radial: bool, eps: f64, mut orig: Option<sculptis.mesh.Mesh>) -> bool {
 let cv: Vec<u32> = []
 let cnext: Vec<u64> = []
 let corners: Vec<(u64, u64)> = Vec.new<(u64, u64)>()
@@ -2136,6 +2479,7 @@ let ord = sculptis.math.sort_order(keys)
 let dcount = sculptis.math.filled(nc, 0u64)
 let joins: Vec<(u64, u64)> = Vec.new<(u64, u64)>()
 let nonman = false
+let short: Vec<u64> = []
 let i_2 = 0u64
 while i_2 < nc {
 let key = keys[ord[i_2]]
@@ -2164,7 +2508,7 @@ cf = c
 j_2 += 1
 }
 let bw = (e - i_2) - fw
-if fw != bw { return false }
+if fw != bw { return true }
 let j_3 = i_2
 while j_3 < e {
 dcount[ord[j_3]] = fw
@@ -2173,9 +2517,37 @@ j_3 += 1
 if fw == 1 {
 joins.push((cf, cnext[cb]))
 joins.push((cb, cnext[cf]))
-} else { nonman = true }
+} else {
+nonman = true
+if radial && next_to(m, (key >> 32).to_u32(), (key & 4294967295).to_u32(), eps * eps * 64.0) { short.push(key) }
+}
 }
 i_2 = e
+}
+if !short.is_empty() {
+let to_ = sculptis.math.iota32(m.verts.len().to_u32())
+for si in 0..short.len() {
+// In turn: each edge as those before it left it.
+let a = short[si] >> 32
+let b = short[si] & 4294967295
+for vi in 0..to_.len() { if to_[vi].to_u64() == b { to_[vi] = a.to_u32() } }
+}
+let faces = sculptis.mesh.Faces.with_capacity(m.faces.len())
+let nf: Vec<u32> = []
+for fi in 0..m.faces.len() {
+let f = m.faces.at(fi)
+nf.clear()
+for i in 0..f.len() {
+let v = to_[f[i].to_u64()]
+// Corners that were two already stay so.
+let same = (!nf.is_empty()) && (nf[nf.len() - 1] == v)
+if !same { nf.push(v) }
+}
+while (nf.len() > 1) && (nf[0] == nf[nf.len() - 1]) { let _ = nf.try_pop() }
+if nf.len() >= 3 { faces.push(nf[..]) }
+}
+m.faces = faces
+return false
 }
 if nonman && radial {
 orig = Option<sculptis.mesh.Mesh>.Some(m.dup())
@@ -2221,7 +2593,7 @@ copy_[j_4] = nv.to_u64()
 let (fi_2, i_4) = corners[ci_2]
 m.faces.set_vert(fi_2, i_4, nv)
 }
-nonman
+true
 }
 
 pub fn split_fans_unite(mut p: Vec<u64>, a: u64, b: u64) {
@@ -2522,7 +2894,10 @@ let p_2 = verts[vi_3.to_u64()]
 let t = p_2.sub(a_2).dot(d) / l2
 if (t > 1e-9) && (t < (1.0 - 1e-9)) {
 let proj = a_2.add(d.mul(t))
-if proj.sub(p_2).len2() <= ((eps * eps) * 4.0) { hits.push((t, vi_3)) }
+// Of a triangle as small as that only the longest side gets a corner: with one in each it
+// would go round twice, and twice as often in the next step.
+let h2 = proj.sub(p_2).len2()
+if (h2 <= ((eps * eps) * 4.0)) && (h2 < l2 * sculptis.math.fmin(t * (2.0 - t), 1.0 - t * t)) { hits.push((t, vi_3)) }
 }
 }
 if hits.len() > 1 {
@@ -3528,7 +3903,7 @@ if all_chords && caps.is_empty() && along.is_empty() && k == 4 && !keep_outside 
     }
 }
 if segs.is_empty() {
-let keep_3: bool = if sides {
+let keep_3: bool = if (!sides) && cover.is_some() { cover ?? false } else {
 {
 let c_2 = centroid(p)
 match {
@@ -3548,7 +3923,7 @@ keep_same
 .None => (RayGrid.inside(ray, c_2.add(np.mul((eps * 2.0)))) != keep_outside)
 }
 }
-} else { cover ?? RayGrid.inside(ray, centroid(p)) != keep_outside }
+}
 return Option<Vec<Vec<sculptis.math.V3>>>.Some(if keep_3 {
 [p.v.clone()]
 } else {
@@ -3648,7 +4023,7 @@ prev = nxt
 }
 e_3 += 1
 }
-chain_region(move edges, np, eps, tol, sides)
+chain_region(move edges, np, eps, tol, true)
 }
 
 @overflow(wrap)

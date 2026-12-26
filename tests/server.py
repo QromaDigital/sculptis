@@ -28,8 +28,9 @@ try:
     r = ev(code='a = box(2,1,1)'); check('eval', (r[0], json.loads(r[2])['parts']['a']['volume']), (200, 2))
     r = ev(code='new a box 2 1 1', dialect='compact', format='text'); check('compact text', (r[0], b'vol=2 ' in r[2]), (200, True))
     r = ev(code='a = box(2,1,1)', format='glb', unit='mm'); check('glb', (r[0], r[2][:4], r[1]['X-Sculptis-Watertight'], r[1]['X-Sculptis-Faces']), (200, b'glTF', 'true', '6'))
-    for f, w in (('stl', b''), ('obj', b'# sc'), ('3mf', b'PK'), ('step', b'ISO'), ('svg', b'<svg'), ('png', b'\x89PNG'), ('usdz', b'PK')):
+    for f, w in (('stl', b''), ('obj', b'# sc'), ('3mf', b'PK'), ('step', b'ISO'), ('svg', b'<svg'), ('png', b'\x89PNG'), ('usdz', b'PK'), ('html', b'<!DOCTYPE html>')):
         r = ev(code='a = box(2,1,1)', format=f, size=64); check(f, (r[0], r[2][:len(w)], len(r[2]) > 80), (200, w, True))
+    r = ev(code='a = box(2,1,1)', format='png', size=64, fast=True); check('fast', (r[0], r[2][:4], r[2] != ev(code='a = box(2,1,1)', format='png', size=64)[2]), (200, b'\x89PNG', True))
     glb = ev(code='a = box(2,1,1,at=(5,0,0))', format='glb')[2]; b64 = base64.b64encode(glb).decode()
     r = ev(code='a = load("m.glb")', assets={'m.glb': b64}); check('asset', json.loads(r[2])['parts']['a']['volume'], 2)
     r = ask('POST', '/v1/process', {'asset_base64': b64, 'output_format': 'json', 'scale': [1, 2, 3], 'center_z0': True, 'yup': True}); p = json.loads(r[2])['parts']['asset']

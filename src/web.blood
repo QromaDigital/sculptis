@@ -2,7 +2,7 @@ namespace sculptis.web
 
 // The HTTP server: each request is read, run and answered on its own, with files in memory only.
 
-const FORMATS: str = "json text glb gltf obj stl 3mf step stp ply off dxf svg png usda usdz dae amf x3d wrl vox"
+const FORMATS: str = "json text glb gltf obj stl 3mf step stp ply off dxf svg png usda usdz dae amf x3d wrl vox html"
 
 fn answer(status: str, kind: str, more: str, body: [u8]) needs { sculptis.host.Sys } {
     sculptis.host.reply("HTTP/1.1 $status\r\nContent-Type: $kind\r\nContent-Length: ${body.len()}\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n$more\r\n", body)
@@ -78,6 +78,7 @@ pub fn handle(r: Vec<u8>) needs { sculptis.host.Sys, std.tasks.Tasks } {
 fn kind_of(fmt: str) -> str {
     match fmt { "png" => "image/png"
         "svg" => "image/svg+xml"
+        "html" => "text/html; charset=utf-8"
         "glb" => "model/gltf-binary"
         "gltf" => "model/gltf+json"
         "stl" => "model/stl"
@@ -117,6 +118,7 @@ fn make(j: sculptis.forms.J, move code: str, other: str, key: str) needs { sculp
     o.scene = sculptis.mcp.on(j, "scene", false)
     o.preview = sculptis.mcp.on(j, "preview", false)
     o.draft = sculptis.mcp.on(j, "draft", false)
+    o.fast = sculptis.mcp.on(j, "fast", false)
     o.compact = j.text("dialect") == "compact"
     o.only = j.text("part")
     o.full = true

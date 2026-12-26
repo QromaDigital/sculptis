@@ -800,8 +800,8 @@ Script: chord_tol(d) checkpoint(\"a\") rollback(\"a\") group(\"path\", pivot=\"b
 Colour: vcolor((r, g, b), faces=) or vcolor(ramp=[(h, (r, g, b)), ..], axis=z); mat(\"gold\", faces=top); tangents(mode=\"mikk\" or \"radial\")
 More shapes: bevel_gear(teeth, module, cone=45, face_width=, bore=) worm(r=, m=, len=) conform(profile, onto, t=0.05, dir=, offset=0) imprint(curves, tag=, faces=top) load_scene(\"f.glb\") bevel(.., shape=) sweep(.., cap=\"round\")
 Notes: intent(\"seated\" or \"reveal\" or \"display\" or \"sheet\" or \"open\") decal_anchor(\"name\", size=(w, h), at=, normal=, up=).
-Files: out .glb .gltf .step .3mf .stl .obj .ply .off .dxf .svg .usda .usdz .dae .amf .x3d .wrl .vox, and .fbx .blend with Blender installed; load reads .glb .gltf .3mf .stl .obj .ply .off .dxf .svg .usda .usdz .dae .amf .x3d .wrl .vox .fbx
-Programs: sculptis draw|lint|convert|mcp|serve|doctor|ledger; --draft makes a picture at once, without shadows
+Files: out .glb .gltf .step .3mf .stl .obj .ply .off .dxf .svg .usda .usdz .dae .amf .x3d .wrl .vox .html, and .fbx .blend with Blender installed; load reads .glb .gltf .3mf .stl .obj .ply .off .dxf .svg .usda .usdz .dae .amf .x3d .wrl .vox .fbx
+Programs: sculptis draw|lint|convert|mcp|serve|doctor|ledger; --draft makes a picture at once, without shadows; --fast draws one with shadows and glass
 
 @compact
 One command a line, for --dialect compact. The last part changed is the one written.
@@ -820,8 +820,7 @@ line ::= stmt (\";\" ws stmt)*
 stmt ::= def | \"assert \" expr (\",\" ws string)? | (name ws \"=\" ws)? expr
 def ::= \"def \" name \"(\" (param (\",\" ws param)*)? \")\" ws \"=\" ws expr
 param ::= name (\"=\" expr)?
-expr ::= cond (ws nl? ws \"|\" ws call)*
-cond ::= or (\" if \" or \" else \" cond)?
+expr ::= or (ws nl? ws \"|\" ws call)* (\" if \" or \" else \" expr)?
 or ::= and (\" or \" and)*
 and ::= not (\" and \" not)*
 not ::= \"not \" not | cmp
@@ -829,7 +828,7 @@ cmp ::= sum (ws (\"==\" | \"!=\" | \"<=\" | \">=\" | \"<\" | \">\") ws sum)*
 sum ::= term (ws [-+] ws term)*
 term ::= unary (ws (\"*\" | \"//\" | \"/\" | \"%\") ws unary)*
 unary ::= \"-\" unary | atom (\"**\" unary)?
-atom ::= (number | string | call | name | \"(\" ws items ws \")\" | \"[\" ws (items | comp)? ws \"]\") (\"[\" expr \"]\")*
+atom ::= (number | string | call | name | \"(\" ws items ws \")\" | \"[\" ws (items | comp)? ws \"]\") (\"[\" (expr | expr? \":\" expr?) \"]\")*
 comp ::= expr (\" for \" name (\",\" name)* \" in \" or (\" if \" or)?)+
 items ::= expr (\",\" ws nl? ws expr)* \",\"?
 call ::= name \"(\" (arg (\",\" ws nl? ws arg)*)? \")\"

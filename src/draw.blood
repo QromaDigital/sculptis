@@ -1,0 +1,1181 @@
+namespace sculptis.render
+
+// Pictures for --fast, drawn as games do it: no rays, no samples, no noise. Triangles go onto the picture with a depth for
+// each of eight points of a pixel; lamps have shadow maps, the sky and the room are a few dozen soft lamps all round, with
+// maps of their own; what shines mirrors the sky; and glass is seen through.
+
+/// Where things are seen from: `f` is ahead, `r` and `u` are right and up, as many pixels to a metre (1 m ahead if in
+/// perspective) long. The depth of a point is 1 / its way ahead; with `far` above 0, where nothing gets smaller, 1 - `far`
+/// times that. It is flat in the picture, and more is nearer. What is farther off than `reach` does not matter.
+@derive(Copy)
+pub struct Eye {
+    pub o: sculptis.math.V3
+    pub f: sculptis.math.V3
+    pub r: sculptis.math.V3
+    pub u: sculptis.math.V3
+    pub far: f64
+    pub w: u64
+    pub h: u64
+    pub reach: f64
+}
+
+/// x, but at least 0 and at most 1.
+pub fn share01(x: f64) -> f64 { sculptis.math.clamp(x, 0.0, 1.0) }
+
+/// Pixel and way ahead.
+pub fn Eye.see(v: Eye, p: sculptis.math.V3) -> sculptis.math.V3 {
+    let q = p.sub(v.o)
+    sculptis.math.v3(q.dot(v.r), q.dot(v.u), q.dot(v.f))
+}
+
+/// Where a point is in the picture, and how deep.
+pub fn Eye.place(v: Eye, p: sculptis.math.V3) -> sculptis.math.V3 {
+    let q = Eye.see(v, p)
+    let k: f64 = if v.far > 0.0 { 1.0 } else { 1.0 / q.z }
+    sculptis.math.v3(v.w.to_f64() * 0.5 + q.x * k, v.h.to_f64() * 0.5 - q.y * k, (1.0 - q.z * v.far) * k)
+}
+
+/// The corners c as x, y and 1 times how far off each is, 1 if nothing gets smaller, and then their depths times that. The
+/// least and the most of x, y and how far off: of a triangle that is partly behind, all.
+pub fn Eye.shape(v: Eye, c: [sculptis.math.V3; 3]) -> ([sculptis.math.V3; 4], sculptis.math.V3, sculptis.math.V3) {
+    let q: [sculptis.math.V3; 4] = [sculptis.math.V3.zero(); 4]
+    let (lo, hi) = (sculptis.math.V3.splat(1e9), sculptis.math.V3.splat(-1e9))
+    let deep: [f64; 3] = [0.0; 3]
+    let (cx, cy) = (v.w.to_f64() * 0.5, v.h.to_f64() * 0.5)
+    for i in 0..3 {
+        let p = Eye.see(v, c[i])
+        deep[i] = 1.0 - p.z * v.far
+        let w: f64 = if v.far > 0.0 { 1.0 } else { p.z }
+        q[i] = sculptis.math.v3(cx * w + p.x, cy * w - p.y, w)
+        if w > 1e-3 {
+            let a = q[i].mul(1.0 / w)
+            lo = lo.min(sculptis.math.v3(a.x, a.y, w))
+            hi = hi.max(sculptis.math.v3(a.x, a.y, w)) }
+        else {
+            lo = sculptis.math.V3.splat(-1e9)
+            hi = sculptis.math.v3(1e9, 1e9, hi.z) } }
+    q[3] = sculptis.math.v3(deep[0], deep[1], deep[2])
+    (q, lo, hi)
+}
+
+/// The ray through a point of the picture, 1 m ahead long.
+pub fn Eye.ray(v: Eye, x: f64, y: f64) -> (sculptis.math.V3, sculptis.math.V3) {
+    let off = v.r.mul((x - v.w.to_f64() * 0.5) / v.r.len2()).sub(v.u.mul((y - v.h.to_f64() * 0.5) / v.u.len2()))
+    if v.far > 0.0 { (v.o.add(off), v.f) } else { (v.o, v.f.add(off)) }
+}
+
+/// The depth of the plane through p that faces n: how it grows with x and y, and what it is at (0, 0).
+pub fn Eye.plane(v: Eye, p: sculptis.math.V3, n: sculptis.math.V3) -> sculptis.math.V3 {
+    let k = n.dot(p.sub(v.o))
+    let c = n.dot(v.f) / k
+    if v.far > 0.0 {
+        let q = n.dot(v.f) / v.far
+        c = 1.0 - k / q
+        k = q }
+    let x = n.dot(v.r) / v.r.len2() / k
+    let y = -n.dot(v.u) / v.u.len2() / k
+    sculptis.math.v3(x, y, c - x * v.w.to_f64() * 0.5 - y * v.h.to_f64() * 0.5)
+}
+
+/// A square of n by n pixels along f, `size` to each side of its middle, 1 m ahead or, up to `deep` ahead, everywhere.
+pub fn Eye.square(o: sculptis.math.V3, f: sculptis.math.V3, size: f64, n: u64, deep: f64) -> Eye {
+    let (r, u) = onb(f)
+    let k = n.to_f64() * 0.5 / size
+    let far: f64 = if deep > 0.0 { 1.0 / deep } else { 0.0 }
+    Eye { o: o, f: f, r: r.mul(k), u: u.mul(k), far: far, w: n, h: n, reach: 1e300 }
+}
+
+/// What has been drawn: rows of `per` points a pixel, from row `y0` on. The depth, 0 where there is nothing, and what it is
+/// of (see `GROUND`), as the bits of a number. If `limit` is not empty, only what is behind that is drawn.
+pub struct Sheet {
+    pub w: u64
+    pub y0: u64
+    pub y1: u64
+    pub per: u64
+    pub d: Vec<f32>
+    pub id: Vec<f32>
+    pub limit: view Vec<f32>
+}
+
+/// Triangle i is number i + 1. Pieces of strands count from `HAIR`.
+pub const GROUND: u32 = 0x80000000u32
+pub const HAIR: u32 = 0x40000000u32
+
+/// Where in a pixel its points are.
+pub const PER: u64 = 8
+pub const ACROSS: [f32; 8] = [0.5625f32, 0.4375f32, 0.8125f32, 0.3125f32, 0.1875f32, 0.0625f32, 0.6875f32, 0.9375f32]
+pub const DOWN: [f32; 8] = [0.3125f32, 0.6875f32, 0.5625f32, 0.1875f32, 0.8125f32, 0.4375f32, 0.9375f32, 0.0625f32]
+pub const LANES: [f32; 8] = [0.5f32, 1.5f32, 2.5f32, 3.5f32, 4.5f32, 5.5f32, 6.5f32, 7.5f32]
+
+/// x as a whole number up to `most`.
+pub fn upto(x: f64, most: u64) -> u64 { sculptis.math.fmin(sculptis.math.fmax(x, 0.0), most.to_f64()).to_u64() }
+
+pub fn all8(x: f64) -> simd<f32, 8> { std.simd.f32x8.splat(x.to_f32()) }
+
+/// Draws `id` where the first three of `l`, each a x + b y + c, are above 0, with the last as its depth.
+@overflow(wrap)
+pub fn Sheet.fill(mut s: Sheet, l: [sculptis.math.V3; 4], lo: sculptis.math.V3, hi: sculptis.math.V3, id: u32) {
+    let (x0, x1) = (upto(lo.x, s.w), upto(hi.x + 1.0, s.w))
+    let y = sculptis.rt.max(upto(lo.y, s.y1), s.y0)
+    let y1 = upto(hi.y + 1.0, s.y1)
+    let step = 8 / s.per
+    let ox = std.simd.f32x8.from_array(if step == 1 { ACROSS } else { LANES })
+    let oy = if step == 1 { std.simd.f32x8.from_array(DOWN) } else { std.simd.f32x8.splat(0.5f32) }
+    let a0 = all8(l[0].x) * ox + all8(l[0].y) * oy
+    let a1 = all8(l[1].x) * ox + all8(l[1].y) * oy
+    let a2 = all8(l[2].x) * ox + all8(l[2].y) * oy
+    let a3 = all8(l[3].x) * ox + all8(l[3].y) * oy
+    let zero = std.simd.f32x8.splat(0.0f32)
+    let what = std.simd.f32x8.splat(sculptis.rt.f32_from_bits(id))
+    let near_ = std.simd.f32x8.splat(0.99999f32)
+    let held = !s.limit.is_empty()
+    while y < y1 {
+        let v = y.to_f64()
+        let row = (y - s.y0) * s.w
+        // Where the row starts and ends.
+        let (a, b): (f64, f64) = (x0.to_f64(), x1.to_f64())
+        let at: [f64; 4] = [l[0].y * v + l[0].z, l[1].y * v + l[1].z, l[2].y * v + l[2].z, l[3].y * v + l[3].z]
+        // Of a narrow one it does not matter.
+        if x1 > x0 + step * 2 { for k in 0..3 {
+                let g = l[k].x
+                let e = -(at[k] + sculptis.math.fmax(l[k].y, 0.0)) / g
+                if g > 0.0 { a = sculptis.math.fmax(a, e) } else if g < 0.0 { b = sculptis.math.fmin(b, e + 1.0) } } }
+        y += 1
+        if a >= b { continue }
+        let x = upto(a, x1)
+        x -= x % step
+        let end = upto(b, x1)
+        while x < end {
+            let i = (row + x) * s.per
+            let xx = x.to_f64()
+            let e0 = all8(l[0].x * xx + at[0]) + a0
+            let e1 = all8(l[1].x * xx + at[1]) + a1
+            let e2 = all8(l[2].x * xx + at[2]) + a2
+            let d = all8(l[3].x * xx + at[3]) + a3
+            let old = load(s.d, i)
+            if held { d = std.simd.f32x8.select(d < load(s.limit, i) * near_, d, zero) }
+            let m = (e0 >= zero) & (e1 >= zero) & (e2 >= zero) & (d > old)
+            if std.simd.boolx8.bitmask(m) != 0 {
+                store(mut s.d, i, std.simd.f32x8.select(m, d, old))
+                let was = load(s.id, i)
+                store(mut s.id, i, std.simd.f32x8.select(m, what, was)) }
+            x += step } }
+}
+
+/// Draws a triangle.
+@overflow(wrap)
+pub fn Sheet.tri(mut s: Sheet, v: Eye, c: [sculptis.math.V3; 3], id: u32) {
+    let (q, lo, hi) = Eye.shape(v, c)
+    let (y0, y1, w) = (s.y0.to_f64(), s.y1.to_f64(), s.w.to_f64())
+    if hi.z <= 0.0 || lo.z > v.reach || hi.x <= 0.0 || hi.y <= y0 || lo.y >= y1 || lo.x >= w { return }
+    // Many of a map are too small to be seen.
+    if s.per == 1 && ((hi.x + 0.5).floor() == (lo.x + 0.5).floor() || (hi.y + 0.5).floor() == (lo.y + 0.5).floor()) { return }
+    // How far inside of each side a point is, over how far off: 1 there at the other corner. That holds for what is partly
+    // behind too.
+    let l: [sculptis.math.V3; 4] = [q[1].cross(q[2]), q[2].cross(q[0]), q[0].cross(q[1]), sculptis.math.V3.zero()]
+    let k = 1.0 / q[0].dot(l[0])
+    if !(k.abs() < 1e12) { return }
+    let deep: [f64; 3] = [q[3].x, q[3].y, q[3].z]
+    for i in 0..3 {
+        let e = l[i].mul(k)
+        l[3] = l[3].add(e.mul(deep[i]))
+        let z = e.z + (e.x.abs() + e.y.abs()) * 5e-4
+        l[i] = sculptis.math.v3(e.x, e.y, z)
+        if z + sculptis.math.fmax(e.x * w, 0.0) + sculptis.math.fmax(e.y * y0, e.y * y1) < 0.0 { return } }
+    Sheet.fill(mut s, l, lo, hi, id)
+}
+
+/// A map of w points each way with a quarter as many, each the nearest of the 16 it is for; nothing of a small one.
+@overflow(wrap)
+pub fn coarser(d: Vec<f32>, w: u64) -> Vec<f32> {
+    let n = w / 4
+    if n < 32 { return Vec.new<f32>() }
+    let out = sculptis.math.filled(n * n, 0.0f32)
+    for y in 0..n { for k in 0..4 { let from_ = (y * 4 + k) * w
+            for x in 0..n { let at = from_ + x * 4
+                let m = out[y * n + x]
+                for j in 0..4 { if d[at + j] > m { m = d[at + j] } }
+                out[y * n + x] = m } } }
+    out
+}
+
+/// What each material is to the drawing, and with 8 the ground too.
+pub const SOLID: u8 = 1u8
+pub const CLEAR: u8 = 2u8
+pub const GLOWS: u8 = 4u8
+
+/// All that lights a point.
+pub struct Stage {
+    pub c: view Ctx
+    pub v: Eye
+    /// What each material is.
+    pub kind: Vec<u8>
+    /// Of each material six times what it fills and twice how much surface that has, and then the middle of that surface,
+    /// times six times how much.
+    pub bulk: Vec<sculptis.math.V3>
+    /// All that is solid.
+    pub solid: Vec<u32>
+    /// Where all is.
+    pub mid: sculptis.math.V3
+    pub ball: f64
+    /// The maps of the lamps; of each three, the second and third smaller ones, which have no points if they are not needed.
+    pub views: Vec<Eye>
+    pub maps: Vec<Vec<f32>>
+    /// The first map and how many of each lamp, and then those of `dirs`.
+    pub of: Vec<(u64, u64)>
+    pub lamps: Vec<RLight>
+    /// Ways all round, then the light of the sky from each, then that of what stands there, times the part of the sphere it
+    /// stands for; and the ways that `table` has, with as the last lane the part that each stands for.
+    pub dirs: Vec<simd<f32, 4>>
+    /// What the sky looks like in small, out of focus, three times, and what stands about the camera.
+    pub table: Vec<simd<f32, 4>>
+    /// For every GRID-th pixel what `around` gives.
+    pub net: Vec<Vec<f32>>
+    /// How little of a lamp's light is not worth a look.
+    pub dim: f64
+}
+
+pub const LONG: u64 = 32
+pub const TABLE: u64 = 512
+pub const GRID: u64 = 4
+pub const WAYS: u64 = 32
+/// The first lamps have maps.
+pub const LAMPS: u64 = 12
+/// Points of a side of the box that what stands about the camera is drawn on.
+pub const SIDE: u64 = 16
+
+// How the sky and the things about light a point, as 64 numbers from these places on: how it faces, where it is, the light
+// of the sky, how much of what is about is things, and for how many ways that isn't known; how much gets there of each of
+// `dirs` and of the lamps.
+pub const AT: u64 = 4
+pub const SKY: u64 = 8
+pub const SHUT: u64 = 12
+pub const OFF: u64 = 14
+pub const FREE: u64 = 16
+pub const LIT: u64 = 48
+
+/// Four numbers from i on.
+@overflow(wrap)
+pub fn get4(a: Vec<f32>, i: u64) -> simd<f32, 4> {
+    if i + 4 <= a.len() { std.simd.f32x4.from_array([a[i], a[i + 1], a[i + 2], a[i + 3]]) } else { std.simd.f32x4.splat(0.0f32) }
+}
+
+@overflow(wrap)
+pub fn set4(mut a: Vec<f32>, i: u64, x: simd<f32, 4>) {
+    let q = std.simd.f32x4.to_array(x)
+    for k in 0..4 { a[i + k] = q[k] }
+}
+
+/// A colour or a way as lanes, and back.
+pub fn lanes4(p: sculptis.math.V3) -> simd<f32, 4> { std.simd.f32x4.from_array([p.x.to_f32(), p.y.to_f32(), p.z.to_f32(), 0.0f32]) }
+
+pub fn back3(x: simd<f32, 4>) -> sculptis.math.V3 {
+    let q = std.simd.f32x4.to_array(x)
+    sculptis.math.v3(q[0].to_f64(), q[1].to_f64(), q[2].to_f64())
+}
+
+pub fn last4(a: simd<f32, 4>) -> f64 { std.simd.f32x4.to_array(a)[3].to_f64() }
+
+pub fn all4(x: f64) -> simd<f32, 4> { std.simd.f32x4.splat(x.to_f32()) }
+
+/// From a to b by t.
+pub fn mix4(a: simd<f32, 4>, b: simd<f32, 4>, t: f64) -> simd<f32, 4> { a + (b - a) * all4(t) }
+
+pub fn dot4(a: simd<f32, 4>, b: simd<f32, 4>) -> f64 {
+    let q = std.simd.f32x4.to_array(a * b)
+    q[0].to_f64() + q[1].to_f64() + q[2].to_f64()
+}
+
+/// How much of a box `w` to each side of x is within -1 to 1.
+pub fn overlap(x: f64, w: f64) -> f64 { sculptis.math.fmax(sculptis.math.fmin(x + w, 1.0) - sculptis.math.fmax(x - w, -1.0), 0.0) / (2.0 * w) }
+
+/// The way from p to a lamp, and how far that is.
+pub fn toward(m: RLight, p: sculptis.math.V3) -> (sculptis.math.V3, f64) {
+    if m.kind == sculptis.lang.L_SUN { return (m.dir.neg(), 1.0) }
+    let q = m.pos.sub(p)
+    (q.norm(), sculptis.math.fmax(q.len(), 1e-4))
+}
+
+/// The way to side i of a box.
+pub fn side_of(i: u64) -> sculptis.math.V3 { sculptis.math.AXES[i / 2].mul(if i % 2 > 0 { -1.0f64 } else { 1.0f64 }) }
+
+/// The way to a place in piece i of the table, and how much of the sphere that is.
+pub fn way(i: u64, x: f64, y: f64) -> simd<f32, 4> {
+    let pi = sculptis.math.PI
+    let (z, s) = round(pi * (y + (i / LONG).to_f64()) / 16.0)
+    let (a, b) = round(pi * (x + (i % LONG).to_f64() - 16.0) / 16.0)
+    std.simd.f32x4.from_array([(s * a).to_f32(), (s * b).to_f32(), z.to_f32(), (s * pi * pi / 256.0).to_f32()])
+}
+
+/// Triangle or piece of a strand i, its material, and its id.
+@overflow(wrap)
+pub fn Stage.piece(st: Stage, i: u32) -> (Tri, u64, u32) {
+    let n = st.c.bvh.tris.len()
+    let k = i.to_u64()
+    if k < n { return (st.c.bvh.tris[k], st.c.bvh.attrs[k].mat.to_u64(), i + 1) }
+    (st.c.hair.tris[k - n], st.c.hair.attrs[k - n].mat.to_u64(), (k - n).to_u32() + HAIR)
+}
+
+/// Rows y0 to y1 of what v sees of those in `list` that are of `kinds`, `per` points a pixel: their depths and ids. If `d`
+/// isn't empty, only what is before that, and the same for `limit`, what is behind.
+@overflow(wrap)
+pub fn Stage.sheet(st: Stage, v: Eye, y0: u64, y1: u64, per: u64, list: Vec<u32>, kinds: u8, move d: Vec<f32>, limit: Vec<f32>) -> Vec<Vec<f32>> {
+    // Room for whole lanes.
+    let w = (v.w + 7) / 8 * 8
+    let n = w * (y1 - y0) * per
+    let s = Sheet { w: w, y0: y0, y1: y1, per: per, d: if d.is_empty() { sculptis.math.filled(n, 0.0f32) } else { d }, id: sculptis.math.filled(n, 0.0f32), limit: limit }
+    if kinds >= 8 { if st.c.ground is .Some(g) {
+            let z = sculptis.math.v3(0.0, 0.0, 1.0)
+            Sheet.fill(mut s, [z, z, z, Eye.plane(v, z.mul(g.0), z)], sculptis.math.V3.zero(), sculptis.math.V3.splat(1e6), GROUND) } }
+    for k in 0..list.len() {
+        let (t, m, id) = Stage.piece(st, list[k])
+        if (st.kind[m] & kinds) == 0 { continue }
+        let q = t.p0.add(t.e1)
+        let c: [sculptis.math.V3; 3] = [t.p0, q, t.p0.add(t.e2)]
+        if id >= HAIR {
+            // It turns its flat side here.
+            let side = t.e1.cross(if v.far > 0.0 { v.f } else { t.p0.sub(v.o) }).norm_in()
+            let (a, b) = (side.mul(t.e2.x), side.mul(t.e2.x + t.e2.y))
+            c = [t.p0.sub(a), t.p0.add(a), q.sub(b)]
+            Sheet.tri(mut s, v, [c[1], q.add(b), c[2]], id) }
+        Sheet.tri(mut s, v, c, id) }
+    let out: Vec<Vec<f32>> = []
+    out.push(std.mem.take(mut s.d))
+    out.push(std.mem.take(mut s.id))
+    out
+}
+
+/// Which things each band of rows has; and `solid` and `bulk`.
+@overflow(wrap)
+pub fn Stage.sort(mut st: Stage) -> Vec<Vec<u32>> {
+    let v = st.v
+    let out = sculptis.math.lists((v.h + BAND - 1) / BAND)
+    for k in 0..st.c.bvh.tris.len() + st.c.hair.tris.len() {
+        let i = k.to_u32()
+        let (t, m, id) = Stage.piece(st, i)
+        let strand = id >= HAIR
+        let x = if strand { sculptis.math.V3.zero() } else { t.e1.cross(t.e2) }
+        let r: f64 = if strand { sculptis.math.fmax(t.e2.x, t.e2.x + t.e2.y) } else { 0.0 }
+        let much = x.len()
+        let (_, lo, hi) = Eye.shape(v, [t.p0, t.p0.add(t.e1), if strand { t.p0 } else { t.p0.add(t.e2) }])
+        r = r * v.u.len() / sculptis.math.fmax(lo.z, 1e-3)
+        st.bulk[m * 2] = st.bulk[m * 2].add(sculptis.math.v3(t.p0.sub(v.o).dot(x), much, 0.0))
+        st.bulk[m * 2 + 1] = st.bulk[m * 2 + 1].add(t.p0.mul(3.0).add(t.e1).add(t.e2).mul(much))
+        if st.kind[m] == SOLID { st.solid.push(i) }
+        let end: f64 = if hi.z > 0.0 { hi.y + r } else { 0.0 }
+        if end > 0.0 {
+            let j = sculptis.math.fmax(lo.y - r, 0.0).to_u64() / BAND
+            while j < out.len() && (j * BAND).to_f64() <= end {
+                out[j].push(i)
+                j += 1 } } }
+    out
+}
+
+/// Part 0, the depth, or 1, the id, of point k of the pixel (x, y), or of the last one there is.
+@overflow(wrap)
+pub fn Stage.point(st: Stage, of: Vec<Vec<f32>>, part: u64, x: u64, y: u64, k: u64) -> f32 {
+    let i = sculptis.rt.min(x, st.v.w - 1)
+    let j = sculptis.rt.min(y, st.v.h - 1)
+    of[j / BAND * 2 + part][((j % BAND) * ((st.v.w + 7) / 8 * 8) + i) * PER + k]
+}
+
+pub fn Stage.id(st: Stage, of: Vec<Vec<f32>>, x: u64, y: u64, k: u64) -> u32 { Stage.point(st, of, 1u64, x, y, k).to_bits() }
+
+/// How much of the light from a map gets to p, on a surface that faces ng; -1 outside the map. Each point of the map that is
+/// nearer to the lamp takes its part of a square as wide as its shadow is soft there, `soft` for each metre that it is off.
+/// What is far off, and so has a wide shadow, the coarser maps tell.
+@overflow(wrap)
+pub fn Stage.lit(st: Stage, map: u64, p: sculptis.math.V3, ng: sculptis.math.V3, soft: f64) -> f64 {
+    let v = st.views[map]
+    let z = Eye.place(v, p).z
+    // Pixels to a metre there, and how much deeper a metre on is, for a metre off.
+    let one: f64 = if v.far > 0.0 { 1.0 } else { z }
+    let e: f64 = if v.far > 0.0 { v.far } else { z }
+    let size = v.r.len()
+    // From a little off the surface, as a curved one is flat between its corners.
+    let a = Eye.place(v, p.add(ng.mul(1.5 / (size * one))))
+    // The depth that the surface itself has at each point round about.
+    let s = Eye.plane(v, p, ng)
+    let dark: f64 = 0.0
+    let had = false
+    let ox = std.simd.f32x8.from_array(LANES)
+    let zero = std.simd.f32x8.splat(0.0f32)
+    let half = std.simd.f32x8.splat(0.5f32)
+    let whole = std.simd.f32x8.splat(1.0f32)
+    // From the coarsest on. `had` is whether a coarser one had what has a wide shadow.
+    for turn in 0..3 {
+        let last = turn == 2
+        let n = 2 - turn
+        let m: view Vec<f32> = st.maps[map * 3 + n]
+        if m.is_empty() { continue }
+        // How much coarser it is.
+        let c: f64 = if n == 0 { 1.0 } else if n == 1 { 0.25 } else { 0.0625 }
+        let row = v.w >> (n * 2)
+        let (x, y) = (a.x * c, a.y * c)
+        if !(sculptis.math.fmax(a.z, v.far) > 0.0 && sculptis.math.fmin(x, y) >= 4.5 && sculptis.math.fmax(x, y) <= row.to_f64() - 4.5) {
+            if last { return -1.0 }
+            continue }
+        let k0 = 0.7 / (size * c) * e
+        let sx = sculptis.math.clamp(s.x / c, k0 * -40.0, k0 * 40.0)
+        let sy = sculptis.math.clamp(s.y / c, k0 * -40.0, k0 * 40.0)
+        let k = all8(if last { k0 * 0.5 } else { k0 + (sx.abs() + sy.abs()) * 0.6 })
+        let (x0, y0) = ((x - 3.5).floor(), (y - 3.5).floor())
+        let base = all8(a.z + (x0 - x) * sx + (y0 - y) * sy) + ox * all8(sx)
+        let from_ = y0.to_u64() * row + x0.to_u64()
+        let dx = std.simd.f32x8.abs(all8(x - x0) - ox)
+        // How wide, in points, the shadow of what is one step of depth off is; and for which that is for this map.
+        let wide_ = all8(soft * size * c * one / e)
+        let near_ = all8(one)
+        let least = all8(if last { 0.0f64 } else { 1.6f64 })
+        let most = all8(if had { 7.5f64 } else { 1e9f64 })
+        // What only stands before the surface as that goes on into the ground, casts no shadow on it.
+        let floor = all8(if last { sculptis.math.fmax(a.z, 0.0) } else { 0.0f64 })
+        let (sum, any) = (zero, zero)
+        for r in 0..8 {
+            let i = r.to_f64() + 0.5
+            let d = load(m, from_ + r * row)
+            let over = d - std.simd.f32x8.max(base + all8(sy * i), floor)
+            any = std.simd.f32x8.max(any, over)
+            let w = over * wide_ / std.simd.f32x8.max(d, near_)
+            let hit = (over > k) & (w >= least) & (w < most)
+            if std.simd.boolx8.bitmask(hit) != 0 {
+                let h = std.simd.f32x8.min(std.simd.f32x8.max(w, std.simd.f32x8.splat(1.5f32)), std.simd.f32x8.splat(7.0f32)) * half
+                let px = std.simd.f32x8.max(std.simd.f32x8.min(h + half - dx, whole), zero) / (h + h)
+                let py = std.simd.f32x8.max(std.simd.f32x8.min(h + half - all8((y - y0 - i).abs()), whole), zero) / (h + h)
+                sum = sum + std.simd.f32x8.select(hit, px * py, zero) } }
+        dark += std.simd.f32x8.reduce_add(sum).to_f64()
+        if dark >= 0.999 { return 0.0 }
+        if std.simd.boolx8.bitmask(any > zero) == 0 { break }
+        had = true }
+    // All of it is only said where nothing is near.
+    if had { sculptis.math.fmin(1.0 - dark, 0.999) } else { 1.0 }
+}
+
+/// Table k at d, between the ways it has.
+@overflow(wrap)
+pub fn Stage.far(st: Stage, d: sculptis.math.V3, k: u64) -> simd<f32, 4> {
+    let pi = sculptis.math.PI
+    let y = sculptis.math.clamp(sculptis.elementary.arc_of_acos(sculptis.math.clamp(d.z, -1.0, 1.0)) / pi * 16.0 - 0.5, 0.0, 14.999)
+    let x = sculptis.elementary.arc_of_atan2(d.y, d.x) / pi * 16.0 + 47.5
+    let sum = std.simd.f32x4.splat(0.0f32)
+    for i in 0..4 {
+        let (a, b) = (y.to_u64() + i / 2, x.to_u64() + i % 2)
+        let w = (1.0 - (y - a.to_f64()).abs()) * (1.0 - (x - b.to_f64()).abs())
+        let at = k * TABLE + a * LONG + b % LONG
+        if at < st.table.len() { sum = sum + st.table[at] * all4(w) } }
+    sum
+}
+
+/// The sky or the picture around, as a surface that is `rough` mirrors it.
+@overflow(wrap)
+pub fn Stage.sky(st: Stage, d: sculptis.math.V3, rough: f64) -> simd<f32, 4> {
+    let l: f64 = if rough < 0.05 { 0.0 } else { sculptis.math.fmin(rough * 4.0, 2.999) }
+    let sum = std.simd.f32x4.splat(0.0f32)
+    for i in 0..2 {
+        let k = l.to_u64() + i
+        let w = 1.0 - (l - k.to_f64()).abs()
+        if w > 0.0 {
+            let q = if k > 0 { Stage.far(st, d, k) } else { lanes4(if st.c.env.img.is_empty() { sky(st.c.world, d) } else { Env.le(st.c.env, Env.pix(st.c.env, d)) }) }
+            sum = sum + all4(w) * q } }
+    sum
+}
+
+/// What lights p, which faces n, from all round.
+@overflow(wrap)
+pub fn Stage.around(st: Stage, p: sculptis.math.V3, n: sculptis.math.V3, ng: sculptis.math.V3, mut a: Vec<f32>) {
+    let (n4, g4) = (lanes4(n), lanes4(ng))
+    let (shut, off): (f64, f64) = (0.0, 0.0)
+    let e = std.simd.f32x4.splat(0.0f32)
+    let hid = e
+    for k in 0..WAYS {
+        let w = st.dirs[k]
+        let c = dot4(w, n4)
+        let of = st.of[st.lamps.len() + k]
+        let free: f64 = if of.1 > 0 { 1.0 } else { 0.0 }
+        if of.1 > 0 && (c > 0.0 || dot4(w, g4) > 0.0) {
+            free = Stage.lit(st, of.0, p, ng, 0.5)
+            if free < 0.0 { free = 1.0
+                off += 1.0 } }
+        // What is hidden for the most part is so altogether.
+        free = smooth_t(free)
+        a[FREE + k] = free.to_f32()
+        if c > 0.0 {
+            e = e + st.dirs[k + WAYS] * all4(c * free)
+            hid = hid + st.dirs[k + WAYS * 2] * all4(c * (1.0 - free))
+            shut += (1.0 - free) * c / 8.0 } }
+    for k in 0..sculptis.rt.min(st.lamps.len(), LAMPS) { a[LIT + k] = Stage.free(st, k, p, ng).to_f32() }
+    // Where things are all round, little light gets to them as well.
+    let s: f64 = if st.table.len() > TABLE * 4 { share01((0.95 - shut) * 6.0) } else { 1.0 }
+    set4(mut a, SKY, e * all4(s) + hid * all4(1.0 - 0.5 * shut * shut) + all4(dot4(hid, all4(0.12)) * (1.0 - s)))
+    a[SHUT] = shut.to_f32()
+    a[OFF] = off.to_f32()
+}
+
+/// The same from the points of the net about the pixel (x, y), where p faces n and is d off: from those that are about in its
+/// plane and face about the same way. Where a lamp's shadow begins, how much it gives is -1. Whether there are such points.
+@overflow(wrap)
+pub fn Stage.between(st: Stage, x_: f64, y_: f64, p: sculptis.math.V3, n: sculptis.math.V3, ng: sculptis.math.V3, d: f64, mut a: Vec<f32>) -> bool {
+    let (p4, n4, g4) = (lanes4(p), lanes4(n), lanes4(ng))
+    let (x, y) = (x_.floor() * 0.25, y_.floor() * 0.25)
+    let (i, j) = (x.to_u64(), y.to_u64())
+    let w: [f64; 4] = [0.0; 4]
+    let sum: f64 = 1e-9
+    for k in 0..4 {
+        let (at, up) = (i + k % 2, j + k / 2)
+        if up >= st.net.len() { continue }
+        let row: view Vec<f32> = st.net[up]
+        let near_ = share01(1.0 - dot4(get4(row, at * 64 + AT) - p4, g4).abs() / (d * 0.02))
+        let same = share01(dot4(get4(row, at * 64), n4) * 4.0 - 3.0)
+        w[k] = ((1.0 - (at.to_f64() - x).abs()) * (1.0 - (up.to_f64() - y).abs()) + 1e-3) * near_ * same
+        sum += w[k] }
+    if sum < 0.02 { return false }
+    for b in 0..8 {
+        let mean = std.simd.f32x8.splat(0.0f32)
+        let (lo, hi) = (std.simd.f32x8.splat(1.0f32), mean)
+        for k in 0..4 { if w[k] > 0.0 {
+                let q = load(st.net[j + k / 2], (i + k % 2) * 64 + b * 8)
+                mean = mean + q * all8(w[k] / sum)
+                lo = std.simd.f32x8.select(q < lo, q, lo)
+                hi = std.simd.f32x8.select(q > hi, q, hi) }
+            // Near an edge the lamps are looked at again.
+            else { hi = std.simd.f32x8.splat(1e6f32) } }
+        store(mut a, b * 8, std.simd.f32x8.select((hi - lo) > std.simd.f32x8.splat(if b >= 6 { 0.12f32 } else { 1e9f32 }), std.simd.f32x8.splat(-1.0f32), mean)) }
+    true
+}
+
+/// `around`, if there is one from the net, at the point (x, y) of s, which faces n and is seen along d. A strand faces the
+/// viewer.
+pub fn Stage.about(st: Stage, x: f64, y: f64, s: Surf, n: sculptis.math.V3, d: sculptis.math.V3, t: f64, mut a: Vec<f32>) {
+    let strand = s.on.0 >= STRAND
+    let n1 = if strand { d.neg() } else { n }
+    let g1 = if strand { d.neg() } else { s.ng }
+    if !Stage.between(st, x, y, s.p, n1, g1, t, mut a) { Stage.around(st, s.p, n1, g1, mut a) }
+    set4(mut a, 0u64, lanes4(n1))
+    set4(mut a, AT, lanes4(s.p))
+}
+
+/// Band b of what pass 0 to 2 draws: its depths and ids.
+@overflow(wrap)
+pub fn Stage.band(st: Stage, lists: Vec<Vec<u32>>, front: Vec<Vec<f32>>, pass: u64, b: u64) -> Vec<Vec<f32>> {
+    let (y0, y1) = (b * BAND, sculptis.rt.min(b * BAND + BAND, st.v.h))
+    let none: Vec<f32> = []
+    if pass == 0 { return Stage.sheet(st, st.v, y0, y1, PER, lists[b], SOLID | GLOWS | 8u8, Vec.new<f32>(), none) }
+    let g = Stage.sheet(st, st.v, y0, y1, PER, lists[b], CLEAR, front[b * 2].clone(), none)
+    // The farther of two layers is what is behind the nearer.
+    if pass == 1 { Stage.sheet(st, st.v, y0, y1, PER, lists[b], CLEAR, front[b * 2].clone(), g[0]) } else { g }
+}
+
+/// The three maps of view i.
+@overflow(wrap)
+pub fn Stage.map(st: Stage, i: u64) -> Vec<Vec<f32>> {
+    let v = st.views[i]
+    let none: Vec<f32> = []
+    let m = Stage.sheet(st, v, 0u64, v.h, 1u64, st.solid, SOLID, Vec.new<f32>(), none)
+    m[1] = coarser(m[0], v.w)
+    let c = coarser(m[1], v.w / 4)
+    m.push(move c)
+    m
+}
+
+/// Row j of the net for a picture of `of`.
+@overflow(wrap)
+pub fn Stage.knots(st: Stage, of: Vec<Vec<f32>>, j: u64) -> Vec<f32> {
+    let v = st.v
+    let n = (v.w + GRID - 1) / GRID + 5
+    let row = Vec.with_capacity<f32>(n * 64)
+    let y = sculptis.rt.min(j * GRID, v.h - 1)
+    let a = sculptis.math.filled(64u64, 0.0f32)
+    for i in 0..n {
+        let x = sculptis.rt.min(i * GRID, v.w - 1)
+        let id = Stage.id(st, of, x, y, 0u64)
+        if id > 0 {
+            let (px, py) = (x.to_f64() + 0.5, y.to_f64() + 0.5)
+            let (d, t, f) = Stage.hit(st, v, px, py, id)
+            for k in 0..64 { a[k] = 0.0f32 }
+            Stage.about(st, px, py, f, f.n, d, t, mut a)
+            for k in 0..64 { row.push(a[k]) } }
+        else { for _ in 0..64 { row.push(0.0f32) } } }
+    row
+}
+
+/// What stands about the camera along way i of the table: its light, whether it is seen by the light, and how much of the
+/// light on it comes from other such things.
+@overflow(wrap)
+pub fn Stage.spot(st: Stage, sides: Vec<Eye>, ids: Vec<Vec<f32>>, i: u64) -> Vec<f32> {
+    let row = sculptis.math.filled(12u64, 0.0f32)
+    let w = back3(st.dirs[i + WAYS * 3])
+    let none: Vec<Vec<f32>> = []
+    for k in 0..sides.len() {
+        let v = sides[k]
+        let p = Eye.place(v, v.o.add(w))
+        if p.z > 0.0 && sculptis.math.fmax((p.x - 8.0).abs(), (p.y - 8.0).abs()) < 8.0 {
+            let id = ids[k * 2 + 1][p.y.to_u64() * SIDE + p.x.to_u64()].to_bits()
+            let a = sculptis.math.filled(64u64, 0.0f32)
+            let l = Stage.look(st, v, p.x, p.y, id, false, none, none, true, mut row, mut a)
+            set4(mut row, 0u64, l)
+            break } }
+    row
+}
+
+/// What a mirror facing ng at p shows along r.
+@overflow(wrap)
+pub fn Stage.mirror(st: Stage, a: Vec<f32>, p: sculptis.math.V3, ng: sculptis.math.V3, r: sculptis.math.V3, rough: f64) -> simd<f32, 4> {
+    let r4 = lanes4(r)
+    let (sum, n): (f64, f64) = (0.0, 1e-9)
+    for k in 0..WAYS {
+        let c = dot4(r4, st.dirs[k]) - 0.8
+        if c > 0.0 {
+            sum += c * c * a[FREE + k].to_f64()
+            n += c * c } }
+    // Little of a window gets to what is shut in, and what is seen of it is for the most part something else.
+    let open = sculptis.mesh.smooth_step(0.4, 0.9, sum / n) * sculptis.mesh.smooth_step(0.95, 0.75, a[SHUT].to_f64())
+    if st.c.ground is .Some(_) { open *= sculptis.mesh.smooth_step(-0.3 * rough - 0.01, 0.3 * rough + 0.01, r.z) }
+    // The rougher it is, the more it mirrors just what lights it.
+    let dull = sculptis.mesh.smooth_step(0.3, 0.6, rough)
+    let l = get4(a, SKY) * all4(1.0 / sculptis.math.PI)
+    if dull < 1.0 { l = mix4(mix4(Stage.far(st, r, 4u64), Stage.sky(st, r, rough), open), l, dull) }
+    l + Stage.glow(st, a, true, p, ng, r, rough)
+}
+
+/// What is seen along r of the lamps themselves, by a mirror at p that faces ng, or, if not a `mirror`, by the camera.
+@overflow(wrap)
+pub fn Stage.glow(st: Stage, a: Vec<f32>, mirror: bool, p: sculptis.math.V3, ng: sculptis.math.V3, r: sculptis.math.V3, rough: f64) -> simd<f32, 4> {
+    let l = std.simd.f32x4.splat(0.0f32)
+    // Of what is rough `direct` has them.
+    let much = sculptis.mesh.smooth_step(0.45, 0.25, rough)
+    for k in 0..st.lamps.len() {
+        let m: view RLight = st.lamps[k]
+        if !(m.camera || mirror) { continue }
+        let dn = r.dot(m.dir)
+        let k2: f64 = if m.kind == sculptis.lang.L_SUN && !mirror && -dn > m.cos_max { 1.0 } else { 0.0 }
+        let t = m.pos.sub(p).dot(m.dir) / dn
+        if m.kind == sculptis.lang.L_AREA && dn < -1e-3 && t > 0.0 {
+            let q = p.add(r.mul(t)).sub(m.pos)
+            let w = t * sculptis.math.fmax(rough * rough * 2.0, 0.003)
+            let (su, sv) = (m.size * 0.5, m.size2 * 0.5)
+            let (u, v) = (q.dot(m.t) / su, q.dot(m.b) / sv)
+            k2 = overlap(u, w / su) * overlap(v, w / sv) * much
+            k2 *= glare(m, sculptis.math.fmin(u.abs(), 1.0), sculptis.math.fmin(v.abs(), 1.0)) }
+        if k2 > 0.0 { l = l + lanes4(m.le) * all4(k2 * if mirror { Stage.lamp(st, a, k, p, ng) } else { 1.0f64 }) } }
+    l
+}
+
+/// How much of lamp k gets to p, near which `a` is.
+pub fn Stage.lamp(st: Stage, a: Vec<f32>, k: u64, p: sculptis.math.V3, ng: sculptis.math.V3) -> f64 {
+    let near_: f64 = if k < LAMPS { a[LIT + k].to_f64() } else { 1.0 }
+    // Of a wide lamp the shadow is soft enough to know it from around.
+    if near_ > 0.9999 || near_ >= 0.0 && (near_ < 1e-5 || st.lamps[k].kind == sculptis.lang.L_AREA) { near_ } else { Stage.free(st, k, p, ng) }
+}
+
+/// How much of lamp k gets to p.
+@overflow(wrap)
+pub fn Stage.free(st: Stage, k: u64, p: sculptis.math.V3, ng: sculptis.math.V3) -> f64 {
+    let m: view RLight = st.lamps[k]
+    let of = st.of[k]
+    // Of a lamp the shadow widens as its size to its distance from what is in the way.
+    let size: f64 = if m.kind == sculptis.lang.L_SUN { (2.0 * (1.0 - m.cos_max)).sqrt() * 2.0 } else if m.kind == sculptis.lang.L_AREA { (m.size * m.size2).sqrt() } else { sculptis.math.fmax(m.radius * 2.0, 0.02 / st.c.air.unit) }
+    let soft = size / toward(m, p).1
+    for i in of.0..of.0 + of.1 {
+        let s = Stage.lit(st, i, p, ng, soft)
+        // Where one thing hides another in the map a little gets through, which shows if the lamp is small.
+        if s >= 0.0 { return if m.kind == sculptis.lang.L_AREA { s } else { sculptis.math.fmax(s * 1.2 - 0.2, 0.0) } } }
+    1.0
+}
+
+/// The light of the lamps that the surface s of m, seen along -wo, sends there; `dull` of it in all ways.
+@overflow(wrap)
+pub fn Stage.direct(st: Stage, s: Surf, m: Mat, n: sculptis.math.V3, wo: sculptis.math.V3, a: Vec<f32>, dull: simd<f32, 4>) -> simd<f32, 4> {
+    let pi = sculptis.math.PI
+    let l = std.simd.f32x4.splat(0.0f32)
+    let strand = m.lam > 1
+    for k in 0..st.lamps.len() {
+        let lt: view RLight = st.lamps[k]
+        let (wi, t) = toward(lt, s.p)
+        let (color, much) = (lt.color, lt.power)
+        let (wrap, sharp): (f64, f64) = (0.0, 1.0)
+        if lt.kind == sculptis.lang.L_AREA {
+            let area_ = lt.size * lt.size2
+            color = lt.le
+            much = sculptis.math.fmax(-wi.dot(lt.dir), 0.0) * area_ / (t * t + area_ / pi)
+            wrap = sculptis.math.fmin((area_ / (t * t * pi)).sqrt(), 0.5)
+            sharp = sculptis.mesh.smooth_step(0.25, 0.45, m.rough) }
+        else if lt.kind != sculptis.lang.L_SUN {
+            much = much / (4.0 * pi * t * t)
+            if lt.kind == sculptis.lang.L_SPOT { much *= sculptis.mesh.smooth_step(lt.cos_out, lt.cos_in, -wi.dot(lt.dir)) } }
+        // Of a wide lamp a part is still up where its middle is not.
+        let c = n.dot(wi)
+        let hid: f64 = if strand { 1.0 } else { share01((c + wrap) / (2.0 * wrap + 0.02)) }
+        if strand { c = 1.0 } else if c < wrap { c = sculptis.math.fmax(c + wrap, 0.0) * (c + wrap) / (4.0 * wrap) }
+        if much * color.max_comp() >= st.dim && c > 0.0 {
+            let f = mix4(dull * all4(c / pi), lanes4(eval_opaque(m, n, wo, wi).0), if strand { 1.0f64 } else { sharp })
+            let free = Stage.lamp(st, a, k, s.p, if strand { wi } else { s.ng })
+            l = l + f * lanes4(color) * all4(much * (1.0 - (1.0 - free) * hid)) } }
+    l
+}
+
+/// The light that the surface s of m, seen along -wo, sends there.
+@overflow(wrap)
+pub fn Stage.shade(st: Stage, s: Surf, m: Mat, n: sculptis.math.V3, wo: sculptis.math.V3, a: Vec<f32>) -> simd<f32, 4> {
+    // Not all of an edge is seen as flat as its last point.
+    let shut = a[SHUT].to_f64()
+    let nv = sculptis.math.fmax(n.dot(wo), shut * shut * 0.4 + 0.2)
+    let f1 = 1.0 - nv
+    let fw = f1 * f1 * f1 * f1 * f1
+    let (base, one) = (lanes4(m.base), std.simd.f32x4.splat(1.0f32))
+    // Lazarov's fit of what a rough mirror sends back in all.
+    let r = 1.0 - m.rough
+    let q = sculptis.math.fmin(r * r, sculptis.elementary.power_of_powf(2.0, -9.28 * nv)) * r + 0.0425 - 0.0275 * m.rough
+    let most = m.f0 + (m.base.max_comp() - m.f0) * m.metallic
+    let shine = mix4(all4(m.f0), base, m.metallic) * all4(-1.04 * q + 1.04 - 0.572 * m.rough) + all4(sculptis.math.fmax(1.04 * q + 0.022 * m.rough - 0.04, 0.0) * sculptis.math.fmin(most * 50.0, 1.0))
+    let coat = m.clearcoat * (0.04 + 0.96 * fw)
+    let dull = base * all4((1.0 - m.metallic) * (1.0 - coat)) * (one - shine)
+    // From all round.
+    let e = get4(a, SKY) * all4(1.0 / sculptis.math.PI)
+    // From strand to strand the light takes on more of their colour.
+    let l = base * base * e * all4(0.7 / (m.base.max_comp() + 0.01))
+    if m.lam <= 1 {
+        let to = n.mul(2.0 * nv).sub(wo).norm_in()
+        l = dull * e + (e * all4(m.sheen * 0.25 * fw) + shine * Stage.mirror(st, a, s.p, s.ng, to, m.rough)) * all4(1.0 - coat)
+        if m.clearcoat > 0.0 { l = l + Stage.mirror(st, a, s.p, s.ng, to, 0.05) * all4(coat) } }
+    if s.front || m.lam > 0 { l = l + lanes4(m.emit) * all4(1.0 - coat) }
+    l + Stage.direct(st, s, m, n, wo, a, dull)
+}
+
+/// Whether two things in a pixel are parts of one smooth surface.
+@overflow(wrap)
+pub fn Stage.alike(st: Stage, a: u32, b: u32) -> bool {
+    if a == 0 || b == 0 || a >= HAIR || b >= HAIR { return a == b }
+    let p = st.c.bvh.attrs[a.to_u64() - 1]
+    let q = st.c.bvh.attrs[b.to_u64() - 1]
+    // Of windows each point is looked at.
+    p.mat == q.mat && p.n0.dot(q.n0) > 0.96 && st.c.mats[p.mat.to_u64()].sk != sculptis.mesh.SH_WINDOWS
+}
+
+/// The way to the point (x, y) of the picture v, how far off what is there is, and that, if it is of `id`. For nothing it has
+/// the place that is looked from.
+@overflow(wrap)
+pub fn Stage.hit(st: Stage, v: Eye, x: f64, y: f64, id: u32) -> (sculptis.math.V3, f64, Surf) {
+    let c: view Ctx = st.c
+    let (o, d_) = Eye.ray(v, x, y)
+    let d = d_.norm()
+    if id == 0 || id == GROUND {
+        let g: (f64, u64) = match c.ground {
+            .Some(g) => (g.0, g.1)
+            .None => (0.0, 0u64)
+        }
+        let t: f64 = if id == 0 { 1e30 } else { (g.0 - o.z) / d.z }
+        let front = d.z < 0.0
+        let n = sculptis.math.v3(0.0, 0.0, if front { 1.0 } else { -1.0 })
+        return (d, t, Surf { p: if id == 0 { o } else { o.add(d.mul(t)) }, n: n, ng: n, front: front, mat: g.1, on: (0u64, 0.0, 0.0) }) }
+    let hair = id >= HAIR
+    let i = if hair { (id - HAIR).to_u64() } else { id.to_u64() - 1 }
+    let t = if hair { c.hair.tris[i] } else { c.bvh.tris[i] }
+    // Where the ray meets its plane, for a strand the one that turns its flat side here.
+    let s = o.sub(t.p0)
+    let e2 = if hair { s.cross(t.e1).norm() } else { t.e2 }
+    let h = d.cross(e2)
+    let k = 1.0 / t.e1.dot(h)
+    let (a, b) = (s.dot(h) * k, d.dot(s.cross(t.e1)) * k)
+    if hair {
+        a = share01(a)
+        b = sculptis.math.clamp(b / sculptis.math.fmax(t.e2.x + t.e2.y * a, 1e-12), -1.0, 1.0) }
+    // Seen from its edge.
+    else if !(a.abs() + b.abs() < 3.0) { a = 0.33
+        b = 0.33 }
+    let p = t.p0.add(t.e1.mul(a))
+    if !hair {
+        p = p.add(e2.mul(b))
+        // Beyond an edge it faces as on the edge.
+        a = share01(a)
+        b = sculptis.math.clamp(b, 0.0, 1.0 - a) }
+    let far = p.sub(o).dot(d)
+    let f = Ctx.met(c, Hit { t: far, u: a, v: b, tri: i }, o, d, hair, far * c.pix * 6.0)
+    f.p = p
+    (d, far, f)
+}
+
+/// The colour of `id` at the point (x, y) of v, if `over`, over the picture that shows through: its depths `front` and
+/// colours `pic`. To `probe` is to get just what is dull there, and in `row` how light it is by what stands about. `a` is
+/// room for 64 numbers.
+@overflow(wrap)
+pub fn Stage.look(st: Stage, v: Eye, x: f64, y: f64, id: u32, over: bool, front: Vec<Vec<f32>>, pic: Vec<Vec<f32>>, probe: bool, mut row: Vec<f32>, mut a: Vec<f32>) -> simd<f32, 4> {
+    let c: view Ctx = st.c
+    let w: view sculptis.lang.World = c.world
+    let (d, t, s) = Stage.hit(st, v, x, y, id)
+    let o = s.p
+    let l = std.simd.f32x4.splat(0.0f32)
+    if id == 0 {
+        l = Stage.sky(st, d, 0.0)
+        if probe { set4(mut row, 4u64, std.simd.f32x4.splat(1.0f32)) } else { l = l + Stage.glow(st, a, false, o, o, d, 0.0) } }
+    else {
+        o = o.sub(d.mul(t))
+        let (m, n) = Stage.stuff(st, s, d, t)
+        for k in 0..64 { a[k] = 0.0f32 }
+        Stage.about(st, x, y, s, n, d, t, mut a)
+        let shut = a[SHUT].to_f64()
+        if probe {
+            m.clearcoat = 0.0
+            m.f0 = 0.0
+            m.emit = sculptis.math.V3.zero()
+            set4(mut row, 8u64, lanes4(m.base) * all4(shut * (1.0 - m.metallic)))
+            set4(mut row, 4u64, std.simd.f32x4.splat(if a[OFF] > 4.0f32 { 0.0f32 } else { 1.0f32 })) }
+        // Dirt, where little of the sky gets.
+        let k = share01(c.mats[s.mat].fx.z * shut)
+        m.base = m.base.hadamard(sculptis.math.v3(1.0, 1.0, 1.0).sub(sculptis.math.v3(0.7, 0.74, 0.8).mul(k)))
+        m.rough += (1.0 - m.rough) * k
+        l = Stage.shade(st, s, m, n, d.neg(), a)
+        if over { l = Stage.through(st, x, y, s, mut m, n, d, t, l, front, pic, a) }
+        if w.sweep.z > 0.0 && id == GROUND {
+            let (glow, k2) = backdrop(w, s.p)
+            l = mix4(l, lanes4(glow.mul(w.strength)), k2) } }
+    if w.fog > 0.0 && !probe { l = mix4(lanes4(haze(c, d)), l, sculptis.elementary.exp_of_exp(-murk(w.fog, w.fog_height, o, d, t))) }
+    l
+}
+
+/// What s is made of.
+@overflow(wrap)
+pub fn Stage.stuff(st: Stage, s: Surf, d: sculptis.math.V3, t: f64) -> (Mat, sculptis.math.V3) {
+    let c: view Ctx = st.c
+    if s.on.0 >= STRAND { return (Ctx.hair(c, s), s.n) }
+    // A level or a steep way off takes in more of it.
+    let wide_ = t * c.pix / sculptis.math.fmax(s.ng.dot(d).abs(), 0.1)
+    let (m, n) = Ctx.material(c, s.mat, s.p, s.n, s.on, d, wide_ * 2.5, t * c.pix)
+    if c.air.wet > 0.0 { n = wet(c.air, mut m, s.p, n) }
+    // Bumps finer than a pixel would only be noise.
+    let raw: view sculptis.mesh.Material = c.mats[s.mat]
+    let far: f64 = if raw.bump > 0.0 && raw.sk != 0 { share01(t * c.pix * raw.shader_scale * 4.0 - 0.3) } else { 0.0 }
+    n = n.lerp(s.n, far).norm_in()
+    m.rough += (1.0 - m.rough) * far * 0.3 * raw.bump
+    // The squares far off are one grey.
+    if raw.sk == sculptis.mesh.SH_CHECKER { m.base = m.base.lerp(raw.color.lerp(raw.color2, 0.5), sculptis.mesh.smooth_step(0.35, 1.0, wide_ * raw.shader_scale)) }
+    (m, if n.dot(s.ng) < 0.0 { s.n } else { n })
+}
+
+/// The colour of glass, water or what is thin, where the picture `pic` with the depths `front` shows through.
+@overflow(wrap)
+pub fn Stage.through(st: Stage, x: f64, y: f64, s: Surf, mut m: Mat, n: sculptis.math.V3, d: sculptis.math.V3, t: f64, l_: simd<f32, 4>, front: Vec<Vec<f32>>, pic: Vec<Vec<f32>>, a: Vec<f32>) -> simd<f32, 4> {
+    let raw: view sculptis.mesh.Material = st.c.mats[s.mat]
+    let v = st.v
+    let (i, j) = (x.to_u64(), y.to_u64())
+    let l = l_
+    if m.transmission > 0.0 {
+        let z = Stage.point(st, front, 0u64, i, j, 0u64).to_f64()
+        let deep: f64 = if v.far > 0.0 { (1.0 - z) / v.far } else { 1.0 / sculptis.math.fmax(z, 1e-6) }
+        let b = st.bulk[s.mat * 2]
+        let thick = sculptis.math.clamp(deep / v.f.dot(d) - t, 0.0, b.x.abs() * 2.0 / sculptis.math.fmax(b.y, 1e-30))
+        let c = n.dot(d)
+        // What is behind is moved by as much as the light is bent.
+        let q = Eye.see(v, v.o.add(n.mul(thick * (1.0 - 1.0 / m.ior) / sculptis.math.fmax(deep, 1e-6) * 0.5)))
+        let (px, py) = (sculptis.math.fmax(x.floor() - q.x, 0.0), sculptis.math.fmax(y.floor() + q.y, 0.0))
+        let g = std.simd.f32x4.splat(0.0f32)
+        for k in 0..4 {
+            let (i2, j2) = (px.to_u64() + k % 2, py.to_u64() + k / 2)
+            let w = (1.0 - (i2.to_f64() - px).abs()) * (1.0 - (j2.to_f64() - py).abs())
+            g = g + Stage.behind(st, pic, i2, j2, d) * all4(w) }
+        let md = medium(raw)
+        let f = fresnel_dielectric(c.abs(), m.ior)
+        g = mix4(g * lanes4(if md.1 > 0.0 { absorb(md, thick) } else { m.base }), Stage.mirror(st, a, s.p, s.ng, d.sub(n.mul(2.0 * c)).norm(), m.rough), f)
+        // Of the lamps only the glint.
+        m.base = sculptis.math.V3.zero()
+        m.rough = sculptis.math.fmax(m.rough, 0.08)
+        l = mix4(l, g + Stage.direct(st, s, m, n, d.neg(), a, std.simd.f32x4.splat(0.0f32)) + lanes4(m.emit), m.transmission * (1.0 - m.metallic)) }
+    mix4(Stage.behind(st, pic, i, j, d), l, share01(raw.alpha))
+}
+
+/// The colour of a pixel, or of the last one there is, seen along d: where a transparent picture has nothing, that of the sky.
+@overflow(wrap)
+pub fn Stage.behind(st: Stage, of: Vec<Vec<f32>>, x_: u64, y: u64, d: sculptis.math.V3) -> simd<f32, 4> {
+    let row: view Vec<f32> = of[sculptis.rt.min(y, st.v.h - 1)]
+    let x = sculptis.rt.min(x_, st.v.w - 1)
+    let l = lanes4(pixel(row, x, st.v.w))
+    if st.c.clear { mix4(Stage.sky(st, d, 0.0), l, row[st.v.w * 12 + x].to_f64()) } else { l }
+}
+
+/// Row y of the picture of the things `of`, if `over`, over `pic` with the depths `front`: planes as `pixel` reads them, and
+/// if it is to be transparent how much of each pixel is covered as plane 12.
+@overflow(wrap)
+pub fn Stage.paint(st: Stage, y: u64, of: Vec<Vec<f32>>, over: bool, front: Vec<Vec<f32>>, pic: Vec<Vec<f32>>) -> Vec<f32> {
+    let (w, clear) = (st.v.w, st.c.clear)
+    let row: Vec<f32> = if over { pic[y].clone() } else { sculptis.math.filled(w * (if clear { 13u64 } else { 4u64 }) + 7, 0.0f32) }
+    let zero = std.simd.f32x4.splat(0.0f32)
+    let a = sculptis.math.filled(64u64, 0.0f32)
+    let none: Vec<f32> = []
+    for x in 0..w {
+        let ids: [u32; 8] = [0u32; 8]
+        for k in 0..PER { ids[k] = Stage.id(st, of, x, y, k) }
+        let l = zero
+        let cover: f64 = 0.0
+        // Each thing once, in the middle of the points that it has.
+        let done: [bool; 8] = [false; 8]
+        for k in 0..PER {
+            let sum = sculptis.math.V3.zero()
+            for j in k..PER { if !done[j] && (j == k || Stage.alike(st, ids[j], ids[k])) {
+                    done[j] = true
+                    sum = sum.add(sculptis.math.v3(ACROSS[j].to_f64(), DOWN[j].to_f64(), 1.0)) } }
+            if sum.z <= 0.0 { continue }
+            let n = sum.z * 0.125
+            let c = if ids[k] == 0 && over { lanes4(pixel(pic[y], x, w)) }
+                else if ids[k] == 0 && clear { zero }
+                else { Stage.look(st, st.v, x.to_f64() + sum.x / sum.z, y.to_f64() + sum.y / sum.z, ids[k], over, front, pic, false, mut none, mut a) }
+            // What is no number is black.
+            l = l + std.simd.f32x4.select((c - c) >= zero, c * all4(n), zero)
+            if ids[k] > 0 { cover += n } }
+        if clear {
+            if !over { l = l * all4(1.0 / sculptis.math.fmax(cover, 0.125)) }
+            if cover.to_f32() > row[w * 12 + x] { row[w * 12 + x] = cover.to_f32() } }
+        set_pixel(mut row, x, w, back3(l), cover) }
+    row
+}
+
+/// The lamps of the scene, and the brightest of the things that glow as lamps.
+@overflow(wrap)
+pub fn Stage.lights(mut st: Stage) {
+    for k in 0..st.c.lights.len() { let l = st.c.lights[k]
+        st.lamps.push(l) }
+    let prev: (f64, u64) = (1e300, 0u64)
+    for _ in 0..12 {
+        let best: (f64, u64) = (0.0, 0u64)
+        for k in 0..st.c.mats.len() {
+            let m: view sculptis.mesh.Material = st.c.mats[k]
+            let p = m.emissive.lum() * m.emission_strength * st.bulk[k * 2].y
+            if p > best.0 && m.sk != sculptis.mesh.SH_WINDOWS && (p < prev.0 || p == prev.0 && k > prev.1) { best = (p, k) } }
+        prev = best
+        if best.0 > 0.0 {
+            let m: view sculptis.mesh.Material = st.c.mats[best.1]
+            let (z, pi) = (sculptis.math.V3.zero(), sculptis.math.PI)
+            let twice = st.bulk[best.1 * 2].y
+            let pos = st.bulk[best.1 * 2 + 1].mul(1.0 / (twice * 3.0))
+            st.lamps.push(RLight { kind: sculptis.lang.L_POINT, pos: pos, dir: z, t: z, b: z, color: m.emissive.mul(m.emission_strength), power: twice * 0.5 * pi, radius: (twice / (8.0 * pi)).sqrt(), size: 0.0, size2: 0.0, cos_out: 0.0, cos_in: 0.0, cos_max: 0.0, le: z, camera: false, soft: 0u8 }) } }
+}
+
+/// The sky in small, sharp and out of focus, and how much light comes from it along each of `dirs`.
+@overflow(wrap)
+pub fn Stage.skies(mut st: Stage) {
+    let zero = std.simd.f32x4.splat(0.0f32)
+    for k in 0..WAYS * 3 {
+        let z = 1.0 - (k.to_f64() * 2.0 + 1.0) / 32.0
+        if k < WAYS {
+            let (x, y) = circle(k.to_f64() * 0.6180339887 + 0.13, (1.0 - z * z).sqrt())
+            st.dirs.push(lanes4(sculptis.math.v3(x, y, z))) }
+        else { st.dirs.push(zero) } }
+    for i in 0..TABLE {
+        let sum = zero
+        for k in 0..64 { sum = sum + Stage.sky(st, back3(way(i, (k % 8 * 2 + 1).to_f64() / 16.0, (k / 8 * 2 + 1).to_f64() / 16.0)), 0.0) }
+        let w = way(i, 0.5, 0.5)
+        sum = sum * all4(1.0 / 64.0)
+        st.table.push(sum)
+        st.dirs.push(w)
+        Stage.gather(mut st, w, sum, 1u64) }
+    for i in 0..TABLE * 3 {
+        let k = (i / TABLE + 1).to_f64() / 4.0
+        let k4 = k * k * k * k - 1.0
+        let w = st.dirs[i % TABLE + WAYS * 3]
+        let sum = zero
+        let part: f64 = 1e-9
+        for j in 0..TABLE {
+            let q = st.dirs[j + WAYS * 3]
+            let h = (1.0 + dot4(w, q)) * 0.5 * k4 + 1.0
+            let e = last4(q) / (h * h * h * h)
+            sum = sum + st.table[j] * all4(e)
+            part += e }
+        st.table.push(sum * all4(1.0 / part)) }
+    for k in 0..st.lamps.len() { if st.lamps[k].kind == sculptis.lang.L_SUN { st.dim += st.lamps[k].power * st.lamps[k].color.max_comp() * 0.003 } }
+}
+
+/// Adds light c from w to that of the nearest of `dirs`.
+@overflow(wrap)
+pub fn Stage.gather(mut st: Stage, w: simd<f32, 4>, c: simd<f32, 4>, kind: u64) {
+    let best: (f64, u64) = (-2.0, 0u64)
+    for k in 0..WAYS { let q = dot4(st.dirs[k], w)
+        if q > best.0 { best = (q, k) } }
+    let at = best.1 + kind * WAYS
+    st.dirs[at] = st.dirs[at] + c * all4(last4(w))
+}
+
+/// Makes v, which sees all, just large enough for those of `seen` up to `most` off. Whether it stays as it is.
+@overflow(wrap)
+pub fn fit_eye(mut v: Eye, seen: Vec<simd<f32, 4>>, most: u64) -> bool {
+    let (a, b) = (sculptis.math.V3.splat(1e300), sculptis.math.V3.splat(-1e300))
+    for s in seen { if sculptis.math.fkey(last4(s)) <= most {
+            let q = Eye.see(v, back3(s))
+            a = a.min(q)
+            b = b.max(q) } }
+    // Steps in size and place, so that nothing swims as the camera moves.
+    let half = (sculptis.math.fmax(b.x - a.x, b.y - a.y) + 24.0) / v.w.to_f64()
+    if !(half < 1.0 && half > 0.0) { return true }
+    let k: f64 = 1.0
+    while k * 0.8 > half { k *= 0.8 }
+    let sx = ((a.x + b.x) * 0.5 / (k * 16.0) + 0.5).floor() * (k * 16.0)
+    let sy = ((a.y + b.y) * 0.5 / (k * 16.0) + 0.5).floor() * (k * 16.0)
+    v.o = v.o.add(v.r.mul(sx / v.r.len2())).add(v.u.mul(sy / v.u.len2()))
+    v.r = v.r.mul(1.0 / k)
+    v.u = v.u.mul(1.0 / k)
+    false
+}
+
+/// Finds the maps that the lamps need. `seen` are places in the picture and how far off they are.
+@overflow(wrap)
+pub fn Stage.aim(mut st: Stage, seen: Vec<simd<f32, 4>>) {
+    let (mid, ball) = (st.mid, st.ball)
+    let far: Vec<u64> = []
+    for s in seen { far.push(sculptis.math.fkey(last4(s))) }
+    sculptis.math.sort_keys(mut far)
+    let many = st.lamps.len()
+    for k in 0..many + WAYS {
+        let from_ = st.views.len()
+        // The ways are as suns, but with one map.
+        let turned_ = k >= many
+        let kind: u8 = sculptis.lang.L_SUN
+        let pos = mid
+        let dir = sculptis.math.V3.zero()
+        let (cone, much): (f64, f64) = (-1.0, 0.0)
+        if turned_ { dir = back3(st.dirs[k - many]).neg() }
+        else { let l: view RLight = st.lamps[k]
+            kind = l.kind
+            pos = l.pos
+            dir = l.dir
+            cone = l.cos_out
+            much = l.color.max_comp() * l.power }
+        let to = mid.sub(pos)
+        let off = to.len()
+        let sun = kind == sculptis.lang.L_SUN
+        let ground = st.c.ground is .Some(_)
+        let i: u64 = if turned_ { if ground && dir.z >= 0.0 { 6 } else { 5 } } else if k >= LAMPS { 6 } else { 0 }
+        while i < 6 {
+            let a = side_of(i)
+            let (o, size): (sculptis.math.V3, f64) = (pos, 1.05)
+            let n: u64 = if turned_ { 256 } else { 1024 }
+            let end = true
+            if sun {
+                // Of the nearest third of what is seen, of two thirds and of all.
+                o = mid.sub(dir.mul(ball))
+                a = dir
+                size = ball * 1.08 }
+            else if off > ball * 1.05 {
+                let c = (1.0 - ball * ball / (off * off)).sqrt()
+                a = to.mul(1.0 / off)
+                size = (1.0 / (c * c) - 1.0).sqrt() * 1.05 }
+            else if kind == sculptis.lang.L_SPOT && cone >= 0.4 {
+                a = dir
+                size = (1.0 / (cone * cone) - 1.0).sqrt() * 1.05 }
+            else { n = 512
+                end = false }
+            i += 1
+            if end || kind == sculptis.lang.L_POINT || a.dot(dir) > -0.8 {
+                let v = Eye.square(o, a, size, n, if sun { ball * 2.0 } else { 0.0f64 })
+                if kind == sculptis.lang.L_POINT || kind == sculptis.lang.L_SPOT { v.reach = (much / (4.0 * sculptis.math.PI * sculptis.math.fmax(st.dim, 1e-30))).sqrt() }
+                if sun && (turned_ || i < 3) {
+                    let at = far.len() * i / 3
+                    let stays = fit_eye(mut v, seen, if at < far.len() { far[at] } else { std.u64.MAX })
+                    end = stays || turned_ }
+                st.views.push(v) }
+            if end { break } }
+        st.of.push((from_, st.views.len() - from_)) }
+}
+
+/// What is at the point (x, y) of v, and if it is a thing, puts it into `seen`. How far off that is.
+@overflow(wrap)
+pub fn Stage.note(st: Stage, v: Eye, x: u64, y: u64, id: u32, mut seen: Vec<simd<f32, 4>>) -> f64 {
+    let (_, t, s) = Stage.hit(st, v, x.to_f64() + 0.5, y.to_f64() + 0.5, id)
+    if t < 1e29 && s.p.to(st.mid) < st.ball * 1.05 {
+        seen.push(std.simd.f32x4.from_array([s.p.x.to_f32(), s.p.y.to_f32(), s.p.z.to_f32(), t.to_f32()]))
+        return t }
+    1e30
+}
+
+/// Finds out all that lights the picture of the things `front`.
+@overflow(wrap)
+pub fn Stage.light(mut st: Stage, front: Vec<Vec<f32>>, threads: u64) needs { sculptis.host.Sys, std.tasks.Tasks } {
+    Stage.lights(mut st)
+    Stage.skies(mut st)
+    let v = st.v
+    let seen: Vec<simd<f32, 4>> = []
+    let n = sculptis.rt.max(v.w / 16, 1u64)
+    let near_: f64 = 1e30
+    for i in 0..v.w * v.h / 256 {
+        let (x, y) = ((i % n) * 16 + 8, (i / n) * 16 + 8)
+        near_ = sculptis.math.fmin(near_, Stage.note(st, v, x, y, Stage.id(st, front, x, y, 0u64), mut seen)) }
+    // What stands about a place before the camera, as far on as nothing is in the way, on the sides of a box around it.
+    let from_ = v.o.add(v.f.mul(if seen.is_empty() { 0.0f64 } else { near_ * 0.8 }))
+    let sides: Vec<Eye> = []
+    for k in 0..6 { sides.push(Eye.square(from_, side_of(k), 1.0, SIDE, 0.0)) }
+    let ids = Stage.boxes(st, sides, threads)
+    for i in 0..SIDE * SIDE * 6 {
+        let k = i % (SIDE * SIDE)
+        let side = i / (SIDE * SIDE)
+        let _ = Stage.note(st, sides[side], k % SIDE, k / SIDE, ids[side * 2 + 1][k].to_bits(), mut seen) }
+    Stage.aim(mut st, seen)
+    let maps = Stage.all_maps(st, threads)
+    st.maps = move maps
+    // How light that is, and how much of the light on it comes from other such things.
+    let rows = Stage.spots(st, sides, ids, threads)
+    let zero = std.simd.f32x4.splat(0.0f32)
+    let (sum, much, all_) = (zero, zero, all4(1e-9))
+    for i in 0..rows.len() {
+        let ok = all4(rows[i][7].to_f64() * last4(st.dirs[i + WAYS * 3]))
+        sum = sum + get4(rows[i], 0u64) * ok
+        much = much + get4(rows[i], 8u64) * ok
+        all_ = all_ + ok }
+    let mean = sum / (all_ - much * all4(0.8))
+    for i in 0..rows.len() {
+        let c = if rows[i][7] > 0.0f32 { get4(rows[i], 0u64) + get4(rows[i], 8u64) * mean } else { mean }
+        st.table.push(c)
+        Stage.gather(mut st, st.dirs[i + WAYS * 3], c, 2u64) }
+}
+
+// What the threads do for a drawing: what stands about the camera, on the sides of a box; the maps; how light each point of
+// that box is; the bands of a layer, its net and its rows.
+pub fn Stage.boxes(st: Stage, sides: Vec<Eye>, threads: u64) -> Vec<Vec<f32>> needs { sculptis.host.Sys, std.tasks.Tasks } {
+    par_rows(12u64, 2u64, threads, { i => { Stage.sheet(st, sides[i / 2], 0u64, SIDE, 1u64, st.solid, SOLID | 8u8, Vec.new<f32>(), Vec.new<f32>()) } })
+}
+
+pub fn Stage.all_maps(st: Stage, threads: u64) -> Vec<Vec<f32>> needs { sculptis.host.Sys, std.tasks.Tasks } {
+    par_rows(st.views.len() * 3, 3u64, threads, { i => { Stage.map(st, i / 3) } })
+}
+
+pub fn Stage.spots(st: Stage, sides: Vec<Eye>, ids: Vec<Vec<f32>>, threads: u64) -> Vec<Vec<f32>> needs { sculptis.host.Sys, std.tasks.Tasks } {
+    par_rows(TABLE, 1u64, threads, { i => { [Stage.spot(st, sides, ids, i)] } })
+}
+
+pub fn Stage.bands(st: Stage, lists: Vec<Vec<u32>>, front: Vec<Vec<f32>>, pass: u64, threads: u64) -> Vec<Vec<f32>> needs { sculptis.host.Sys, std.tasks.Tasks } {
+    par_rows(lists.len() * 2, 2u64, threads, { i => { Stage.band(st, lists, front, pass, i / 2) } })
+}
+
+pub fn Stage.weave(st: Stage, layer_: Vec<Vec<f32>>, threads: u64) -> Vec<Vec<f32>> needs { sculptis.host.Sys, std.tasks.Tasks } {
+    par_rows((st.v.h + GRID - 1) / GRID + 5, 1u64, threads, { j => { [Stage.knots(st, layer_, j)] } })
+}
+
+pub fn Stage.painted(st: Stage, layer_: Vec<Vec<f32>>, over: bool, front: Vec<Vec<f32>>, pic: Vec<Vec<f32>>, threads: u64) -> Vec<Vec<f32>> needs { sculptis.host.Sys, std.tasks.Tasks } {
+    par_rows(st.v.h, 1u64, threads, { y => { [Stage.paint(st, y, layer_, over, front, pic)] } })
+}
+
+/// The picture of the scene, in rows as `paint` makes them.
+pub fn drawn(c: Ctx, cam: Cam, w: u64, h: u64, lo: sculptis.math.V3, hi: sculptis.math.V3, threads: u64) -> Vec<Vec<f32>> needs { sculptis.host.Sys, std.tasks.Tasks } {
+    let k = h.to_f64() * 0.5 / if cam.ortho { cam.ortho_h } else { cam.tan_half }
+    let mid = lo.add(hi).mul(0.5)
+    let ball = hi.to(lo) * 0.5 + 1e-3
+    let far: f64 = if cam.ortho { 0.25 / (mid.to(cam.pos) + ball) } else { 0.0 }
+    let v = Eye { o: cam.pos, f: cam.fwd, r: cam.right.mul(k), u: cam.up.mul(k), far: far, w: w, h: h, reach: 1e300 }
+    let kind: Vec<u8> = []
+    let clear = false
+    for i in 0..c.mats.len() {
+        let m: view sculptis.mesh.Material = c.mats[i]
+        let thin_ = m.alpha < 1.0 || m.transmission > 0.0 && m.metallic < 1.0
+        clear = clear || thin_
+        kind.push(if thin_ { CLEAR } else if m.emissive.max_comp() * m.emission_strength > 0.0 { GLOWS } else { SOLID }) }
+    let bulk = sculptis.math.filled(kind.len() * 2, sculptis.math.V3.zero())
+    let st = Stage { c: c, v: v, kind: kind, bulk: bulk, solid: Vec.new<u32>(), mid: mid, ball: ball, views: Vec.new<Eye>(), maps: Vec.new<Vec<f32>>(), of: Vec.new<(u64, u64)>(), lamps: Vec.new<RLight>(), dirs: Vec.new<simd<f32, 4>>(), table: Vec.new<simd<f32, 4>>(), net: Vec.new<Vec<f32>>(), dim: 0.0 }
+    let lists = Stage.sort(mut st)
+    let front: Vec<Vec<f32>> = []
+    let pic: Vec<Vec<f32>> = []
+    // What is solid, and then of glass, water and what is thin the two nearest layers, the farther first.
+    for pass in 0..if clear { 3u64 } else { 1u64 } {
+        let one = Stage.bands(st, lists, front, pass, threads)
+        if pass == 0 { Stage.light(mut st, one, threads) }
+        let net = Stage.weave(st, one, threads)
+        st.net = move net
+        let rows = Stage.painted(st, one, pass > 0, front, pic, threads)
+        pic = move rows
+        if pass == 0 { front = move one } }
+    pic
+}

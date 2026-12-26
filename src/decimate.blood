@@ -130,12 +130,7 @@ pub fn decimate(mut m: sculptis.mesh.Mesh, ratio: f64, faces: f64, mut from_: Ve
         }
         (std.mem.take(mut m.verts), move out_ts)
     } else {
-        let r_tri = m.tri_mesh()
-        if !keep {
-            m.faces.clear()
-            m.verts = []
-        }
-        move r_tri
+        m.tri_mesh()
     }
     let goal = if faces.is_nan() { sculptis.rt.round(sculptis.math.fmax(ratio_2, 0.05) * ts.len().to_f64()) } else { faces }
     let goal_2 = sculptis.math.fmax(goal, 4.0).to_u64()
@@ -144,6 +139,9 @@ pub fn decimate(mut m: sculptis.mesh.Mesh, ratio: f64, faces: f64, mut from_: Ve
     let old_vol = if nt > goal_2 { sculptis.mesh.tri_volume(ps, ts) } else { 0.0 }
     let old_wt = if nt > goal_2 { sculptis.mesh.paired(ts, nv) } else { false }
     if nt <= goal_2 && !keep {
+        from_ = sculptis.math.iota32(nv.to_u32())
+        // Nothing to do: the part stays as it is, quads too.
+        if !m.faces.is_empty() { return .Ok((false, false)) }
         m.verts = move ps
         m.faces.reserve(nt)
         for ti in 0..nt {
@@ -151,6 +149,10 @@ pub fn decimate(mut m: sculptis.mesh.Mesh, ratio: f64, faces: f64, mut from_: Ve
             m.tri(t[0], t[1], t[2])
         }
         return .Ok((false, false))
+    }
+    if !keep {
+        m.faces.clear()
+        m.verts = []
     }
     let g = Work {
         from_: sculptis.math.iota32(nv.to_u32()),

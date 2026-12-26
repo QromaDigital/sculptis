@@ -13,8 +13,8 @@ Get `sculptis.exe` from the [latest release](https://github.com/QromaDigital/scu
    - `g`: holes through the part, shown if there are any. Compare it with what was asked for.
    - `vol` and `bbox`: check the size, in the script's units.
    - Warnings name the part they are about.
-4. Look at it: `sculptis eval part.pipe -q --draft --render look.png` is quickest. Use `--preview` for shadows.
-5. Save it: `sculptis eval part.pipe -q --out part.glb --out part.step`. Only the last part is saved; add `--scene` for all of them.
+4. Look at it: `sculptis eval part.pipe -q --draft --render look.png` is quickest. `--fast` draws shadows and glass too; `--preview` is a small path-traced one.
+5. Save it: `sculptis eval part.pipe -q --out part.glb --out part.step`. Only the last part is saved; add `--scene` for all of them. `--out part.html` is a web page to show the user.
 
 A failed script or `assert` exits with 1 and names the line.
 
@@ -40,8 +40,9 @@ The engine is written in [Blood](https://github.com/anomalyco/blood). `tools/` h
 | `src/shapes.blood`, `src/sketch.blood`, `src/flat.blood` | shapes and 2D outlines |
 | `src/csg.blood`, `src/ops.blood`, `src/blend.blood` | cuts and joins, bevels, smooth blends |
 | `src/mesh.blood`, `src/decimate.blood`, `src/unwrap.blood` | meshes, reducing them, texture coordinates |
-| `src/render.blood`, `src/draft.blood` | path-traced pictures and quick drafts |
+| `src/render.blood`, `src/draw.blood`, `src/draft.blood` | path-traced pictures, drawn ones (`--fast`) and quick drafts |
 | `src/export.blood`, `src/files.blood`, `src/formats.blood`, `src/forms.blood` | reading and writing files |
+| `src/sheet.blood`, `tools/viewer.html` | the web page of `--out f.html`; after a change to the viewer run `python tools/viewer.py` |
 | `src/cli.blood`, `src/mcp.blood`, `src/web.blood` | command line, MCP and HTTP |
 | `app/` | where the program and the browser build start |
 | `tests/cases.sh` | scripts with known answers; add a case here for every fix |

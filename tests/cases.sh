@@ -120,3 +120,28 @@ t 'p=loft([[(i+1,cos(j*pi/8),sin(j*pi/8)*(1+0.6*cos(j*pi/8))+0.6*cos(j*pi/8)**2)
 # A sketch is a list to the rest of the language.
 t 'r=rect2d(4,3)\nassert r==rect2d(4,3)\nassert r!=rect2d(4,2)\nassert len(r+[(9,9)])==5\nassert len(zip(r,r))==4\nassert [r][0][1][0]==2\na=box(1,1,1)' '"ok":true'
 t 'c=cut2d(rect2d(9,9),circle2d(1))\nassert c==c\na=extrude2d(c+[[(20,0),(21,0),(21,1)]],0,2)' '"components":2,"genus":1'
+# Conditions bind loosest: the | after else is only that side's. Lists can be sliced.
+t 'a=box(1) if 1 else box(2)|move(5,0,0)' '"bbox_min":[-0.5,'
+t 'a=box(1)|move(5,0,0) if 0 else box(2)' '"bbox_min":[-1,'
+t 'L=[0,1,2,3,4]\nassert L[-2:][0]==3\nassert len(L[3:1])==0\nassert L[1:][1:3]==[2,3]\na=box(1)' '"ok":true'
+t 'a=box(1).move(0,0,1)' 'use a | move(0,0,1)'
+# Cuts that leave corners, edges or triangles hardly longer than the weld distance stay closed.
+t 'a=cyl(1,2,segs=256)|cut([cone(0.098,0.033,0.197,segs=16,at=(0.0678,0.9949,-0.0746),rot=(56,22,30)),cone(0.123,0.041,0.246,segs=24,at=(-0.0117,0.9982,0.0587),rot=(40,31,47))])' '"watertight":true'
+t 'p=sphere(1,segs=48,rings=24)|cut([sphere(0.05,segs=16,at=(sqrt(1-(1-2*(i+0.5)/120)*(1-2*(i+0.5)/120))*cos(3.1495*i),sqrt(1-(1-2*(i+0.5)/120)*(1-2*(i+0.5)/120))*sin(3.1495*i),1-2*(i+0.5)/120)) for i in [100,102]])' '"watertight":true'
+t 'q=sphere(1,segs=96,rings=48)|cut([sphere(0.18,segs=12,at=(sqrt(1-(1-2*(i+0.5)/60)*(1-2*(i+0.5)/60))*cos(2.8959*i),sqrt(1-(1-2*(i+0.5)/60)*(1-2*(i+0.5)/60))*sin(2.8959*i),1-2*(i+0.5)/60)) for i in [14,25]])' '"watertight":true'
+t 's=sphere(1,segs=160,rings=80)|add(icosphere(0.084,2,at=(-0.47,0.0019,-0.8485)))' '"watertight":true'
+# The walls of a loft are quads that are not flat; copies that overlap join closed and keep their volume.
+t 'u=loft([(0,rect2d(1,1)),(1,circle2d(0.4))])|array(3,(0.2,0,0))' '"watertight":true'
+t '_l=loft([(0,rect2d(1,1)),(1,circle2d(0.4))])\nu=_l|add(_l,at=(0.2,0,0))' '"watertight":true,"volume":0.9082'
+# A tool made by join() may pass through itself.
+t 'a=box(4)|cut(join(sphere(1,at=(0,0,2)),sphere(1,at=(0.5,0,2))))' '"watertight":true'
+# Bevels: on the borders of recesses that slope, and past an edge that would open the part.
+t 'p=box(1,1,1,z0=0)|inset(sides,0.12,-0.05)|inset(top,0.12,-0.05)|bevel(all,0.02)' '"bbox_min":[-0.4971,-0.4971,0],"bbox_max":[0.4971,0.4971,0.9971]'
+t 'a=torus(0.931236,0.3724944,segs=24,rings=4,at=(0.177494,-0.015857,-0.551798))\nb=torus(0.536187,0.25,segs=6,rings=12,rot=(30,180,30),at=(0.345321,0.587744,0.074525))|mirror(z)\nc=cyl(0.564774,1.74194,segs=24,axis=x,at=(-0.693931,0.567618,0.57796))\nd=sphere(0.411453,segs=24,rings=3,rot=(52.115,-16.888,-49.474),at=(-0.74832,0.197643,-0.747334))\np=a|cut(b)|cut(c)|add(d)|bevel(all,0.02)\nassert volume(p)<1.647\nassert connected(p)\ndel("a")\ndel("b")\ndel("c")\ndel("d")' '"watertight":true'
+# A section in a face that cuts left level but for rounding, and an outline with a point a hair off its side.
+t 'a=box(6,6,1)|cut(cyl(0.5,3,segs=6,at=(1.5,1,0),rot=(0,0,21)))|cut(torus(1.5,0.12,segs=10,rings=6,at=(0.5,3,0),rot=(90,0,21)))\nassert abs(section_area(a,0.5)-section_area(a,0.4999999))<0.001' '"ok":true'
+t 'a=extrude2d([(0,0),(0.025,0.00001),(0.05,0),(0.05,1),(0,1)]|offset2d(0.13),0,1)\nb=extrude2d([(0,0),(0.05,0),(0.05,1),(0,1)]|offset2d(0.13),0,1)\nassert abs(volume(a)-volume(b))<0.001' '"ok":true'
+# Offsets of smooth parts, tapers, and a voxel size that is too fine.
+t 'a=sphere(1)|remesh(0.05)|offset(0.01)\nassert abs(size_x(a)-2.02)<0.02' '"watertight":true'
+t 'a=box(0.8,0.8,3)|deform("taper",axis=z,factor=0.6)' '"watertight":true,"volume":3.302'
+t 'a=box(1)|smooth_add(sphere(0.6),0.1,voxel_size=0.001,at=(0.5,0,0.5))' 'voxel_size is too fine'

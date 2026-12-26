@@ -18,8 +18,8 @@ pub struct TriAttr {
 
 @derive(Copy)
 pub struct Node {
-    pub lo: sculptis.math.V3
-    pub hi: sculptis.math.V3
+    /// The low corner of its box and the negative of the high one.
+    pub b: [f32; 6]
     pub start: u32
     pub count: u32
 }
@@ -37,12 +37,20 @@ pub struct Quad {
     pub was: [u32; 4]
 }
 
+/// Up to eight pieces of strands of a leaf as lanes, in single precision: p0 from that of the first of all, e1, the radius
+/// and how much that grows; and the index of the first. Unused lanes are 0, which no ray meets.
+@derive(Copy)
+pub struct Lock {
+    pub p: [simd<f32, 8>; 8]
+    pub base: u32
+}
+
 pub struct Bvh {
     pub wides: Vec<Wide>
     pub quads: Vec<Quad>
+    pub locks: Vec<Lock>
     pub tris: Vec<Tri>
     pub attrs: Vec<TriAttr>
-    pub hair: bool
 }
 
 pub struct Ray {
@@ -66,68 +74,52 @@ pub struct Hit {
 
 pub fn wide(p: sculptis.math.V3) -> simd<f64, 4> { std.simd.f64x4.from_array([p.x, p.y, p.z, 0.0]) }
 
-pub fn tri_bounds(t: Tri) -> (simd<f64, 4>, simd<f64, 4>) {
-let a = wide(t.p0)
-let b = wide(t.p0.add(t.e1))
-let c = wide(t.p0.add(t.e2))
-(low(low(a, b), c), high(high(a, b), c))
+/// A box in single precision, rounded outward: its low corner, with the number of the triangle as the bits of the fourth
+/// lane, and the negative of the high one, so that the box around two is the lower of each.
+@derive(Copy)
+pub struct Bin {
+    pub lo: simd<f32, 4>
+    pub up: simd<f32, 4>
 }
 
 pub fn low(a: simd<f64, 4>, b: simd<f64, 4>) -> simd<f64, 4> { std.simd.f64x4.select((a < b), a, b) }
 
-pub fn high(a: simd<f64, 4>, b: simd<f64, 4>) -> simd<f64, 4> { std.simd.f64x4.select((a > b), a, b) }
+pub fn lower(a: simd<f32, 4>, b: simd<f32, 4>) -> simd<f32, 4> { std.simd.f32x4.select((a < b), a, b) }
 
-pub fn none() -> (simd<f64, 4>, simd<f64, 4>) { (std.simd.f64x4.splat(1e300), std.simd.f64x4.splat(-1e300)) }
+/// No box.
+pub fn none() -> Bin { Bin { lo: std.simd.f32x4.splat(1e30f32), up: std.simd.f32x4.splat(1e30f32) } }
 
-pub fn middle(b: (simd<f64, 4>, simd<f64, 4>)) -> simd<f64, 4> { ((b.0 + b.1) * std.simd.f64x4.splat(0.5)) }
+/// The box around two boxes.
+pub fn both(a: Bin, b: Bin) -> Bin { Bin { lo: lower(a.lo, b.lo), up: lower(a.up, b.up) } }
 
-@overflow(wrap)
-pub fn around(boxes: Vec<(simd<f64, 4>, simd<f64, 4>)>, s: u64, e: u64) -> ((simd<f64, 4>, simd<f64, 4>), (simd<f64, 4>, simd<f64, 4>)) {
-let a = none()
-let m = none()
-for i_1 in 0..boxes[s..e].len() {
-let b = boxes[s..e][i_1]
-let c = middle(b)
-a = both(a, b)
-m = both(m, (c, c))
-}
-(a, m)
-}
+/// Twice the middle of a box, as the box around it.
+pub fn middle(b: Bin) -> Bin { Bin { lo: b.lo - b.up, up: b.up - b.lo } }
 
-pub fn both(a: (simd<f64, 4>, simd<f64, 4>), b: (simd<f64, 4>, simd<f64, 4>)) -> (simd<f64, 4>, simd<f64, 4>) {
-(low(a.0, b.0), high(a.1, b.1))
-}
-
-pub fn area(b: (simd<f64, 4>, simd<f64, 4>)) -> f64 {
-let t_1 = std.simd.f64x4.to_array((b.1 - b.0))
-let x = t_1[0]
-let y = t_1[1]
-let z = t_1[2]
-area_of(sculptis.math.V3.zero(), sculptis.math.v3(x, y, z))
+/// The box around a triangle, or around a piece of a strand, as number `i`.
+pub fn boxed(t: Tri, hair: bool, i: u32) -> Bin {
+    let a = wide(t.p0)
+    let b = wide(t.p0.add(t.e1))
+    let c = if hair { a } else { wide(t.p0.add(t.e2)) }
+    let r = std.simd.f64x4.splat(if hair { t.e2.x } else { 0.0 })
+    let zero = std.simd.f64x4.splat(0.0)
+    let l = std.simd.f64x4.to_array(low(low(a, b), c) - r)
+    let u = std.simd.f64x4.to_array(low(low(zero - a, zero - b), zero - c) - r)
+    // The number as the bits of a normal number, which cost no more than others.
+    let n = sculptis.rt.f32_from_bits(i ^ 0x40000000u32)
+    Bin { lo: std.simd.f32x4.from_array([below(l[0]), below(l[1]), below(l[2]), n]), up: std.simd.f32x4.from_array([below(u[0]), below(u[1]), below(u[2]), n]) }
 }
 
-pub fn area_of(lo: sculptis.math.V3, hi: sculptis.math.V3) -> f64 {
-let d = hi.sub(lo)
-if d.x < 0.0 { return 0.0 }
-(2.0 * (((d.x * d.y) + (d.y * d.z)) + (d.z * d.x)))
+pub fn ends(b: Bin) -> [f32; 6] {
+    let (l, u) = (std.simd.f32x4.to_array(b.lo), std.simd.f32x4.to_array(b.up))
+    [l[0], l[1], l[2], u[0], u[1], u[2]]
 }
 
-pub fn node(b: (simd<f64, 4>, simd<f64, 4>)) -> Node {
-Node { lo: {
-let a = b.0
-let t_1 = std.simd.f64x4.to_array(a)
-let x = t_1[0]
-let y = t_1[1]
-let z = t_1[2]
-sculptis.math.v3(x, y, z)
-}, hi: {
-let a = b.1
-let t_2 = std.simd.f64x4.to_array(a)
-let x = t_2[0]
-let y = t_2[1]
-let z = t_2[2]
-sculptis.math.v3(x, y, z)
-}, start: 0u32, count: 0u32 }
+/// Half the surface of a box.
+pub fn area(b: [f32; 6]) -> f64 {
+    let x = -(b[3].to_f64()) - b[0].to_f64()
+    let y = -(b[4].to_f64()) - b[1].to_f64()
+    let z = -(b[5].to_f64()) - b[2].to_f64()
+    if x < 0.0 { 0.0 } else { x * y + y * z + z * x }
 }
 
 @overflow(wrap)
@@ -159,34 +151,32 @@ bits
 }
 
 @overflow(wrap)
-pub fn touch(qd: Quad, o: sculptis.math.V3, d: sculptis.math.V3, tbest: f64, mut at: [simd<f64, 4>; 3]) -> u64 {
-let p: [simd<f64, 4>; 9] = qd.p
-let dx = std.simd.f64x4.splat(d.x)
-let dy = std.simd.f64x4.splat(d.y)
-let dz = std.simd.f64x4.splat(d.z)
-let zero = std.simd.f64x4.splat(0.0)
-let one = std.simd.f64x4.splat(1.0)
-let wx = std.simd.f64x4.splat(o.x) - p[0]
-let wy = std.simd.f64x4.splat(o.y) - p[1]
-let wz = std.simd.f64x4.splat(o.z) - p[2]
-let b = ((dx * p[3]) + (dy * p[4])) + (dz * p[5])
-let c = ((p[3] * p[3]) + (p[4] * p[4])) + (p[5] * p[5])
-let f = ((dx * wx) + (dy * wy)) + (dz * wz)
-let e = ((p[3] * wx) + (p[4] * wy)) + (p[5] * wz)
-let s = low(high(((e - (b * f)) / (c - (b * b))), zero), one)
-let tt = (s * b) - f
-let qx = (wx + (dx * tt)) - (p[3] * s)
-let qy = (wy + (dy * tt)) - (p[4] * s)
-let qz = (wz + (dz * tt)) - (p[5] * s)
-let r = p[6] + (p[7] * s)
-let q2 = ((qx * qx) + (qy * qy)) + (qz * qz)
-let ok = ((q2 < (r * r)) & (tt > (r + r))) & (tt < std.simd.f64x4.splat(tbest))
-let bits = std.simd.boolx4.bitmask(ok).to_u64()
+pub fn touch(p: [simd<f32, 8>; 8], o: [simd<f32, 8>; 3], d: [simd<f32, 8>; 3], tbest: f32, mut at: [simd<f32, 8>; 3]) -> u64 {
+let (dx, dy, dz) = (d[0], d[1], d[2])
+let zero = std.simd.f32x8.splat(0.0f32)
+let one = std.simd.f32x8.splat(1.0f32)
+let wx = o[0] - p[0]
+let wy = o[1] - p[1]
+let wz = o[2] - p[2]
+// Where the two lines are closest.
+let b = dx * p[3] + dy * p[4] + dz * p[5]
+let c = p[3] * p[3] + p[4] * p[4] + p[5] * p[5]
+let f = dx * wx + dy * wy + dz * wz
+let e = p[3] * wx + p[4] * wy + p[5] * wz
+let s0 = (e - b * f) / (c - b * b)
+let s1 = std.simd.f32x8.select(s0 > zero, s0, zero)
+let s = std.simd.f32x8.select(s1 < one, s1, one)
+let tt = s * b - f
+let qx = wx + dx * tt - p[3] * s
+let qy = wy + dy * tt - p[4] * s
+let qz = wz + dz * tt - p[5] * s
+let r = p[6] + p[7] * s
+let q2 = qx * qx + qy * qy + qz * qz
+let bits = std.simd.boolx8.bitmask(((q2 < r * r) & (tt > r + r)) & (tt < std.simd.f32x8.splat(tbest))).to_u64()
 if bits == 0 { return 0u64 }
-let side = ((((dy * p[5]) - (dz * p[4])) * qx) + (((dz * p[3]) - (dx * p[5])) * qy)) + (((dx * p[4]) - (dy * p[3])) * qz)
-let h = std.simd.f64x4.sqrt(q2) / r
-let h_2 = std.simd.f64x4.select((side > zero), (zero - h), h)
-at = [s, h_2, tt]
+let side = (dy * p[5] - dz * p[4]) * qx + (dz * p[3] - dx * p[5]) * qy + (dx * p[4] - dy * p[3]) * qz
+let h = std.simd.f32x8.sqrt(q2) / r
+at = [s, std.simd.f32x8.select(side > zero, zero - h, h), tt]
 bits
 }
 
@@ -263,6 +253,29 @@ qs.push(Quad { p: [std.simd.f64x4.splat(0.0); 9], base: 0u32, was: [0u32; 4] })
 (qs, first)
 }
 
+/// Each leaf's pieces of strands by eight, the first eight of each node, and at the end eight that no ray meets.
+@overflow(wrap)
+pub fn locks(nodes: Vec<Node>, tris: Vec<Tri>) -> (Vec<Lock>, Vec<u32>) {
+    let out = sculptis.math.room<Lock>(tris.len() / 4 + 1)
+    let first = sculptis.math.room<u32>(nodes.len())
+    let mid = if tris.is_empty() { sculptis.math.V3.zero() } else { tris[0].p0 }
+    for i in 0..nodes.len() { let nd = nodes[i]
+        first.push(sculptis.rt.u32_of(out.len().to_i64()))
+        let k = nd.start.to_u64()
+        let end = k + nd.count.to_u64()
+        while k < end { let a: [[f32; 8]; 8] = [[0.0f32; 8]; 8]
+            for j in 0..sculptis.rt.min(end - k, 8u64) { let t = tris[k + j]
+                let p = t.p0.sub(mid)
+                let row: [f64; 8] = [p.x, p.y, p.z, t.e1.x, t.e1.y, t.e1.z, t.e2.x, t.e2.y]
+                for c in 0..8 { a[c][j] = row[c].to_f32() } }
+            let l = Lock { p: [std.simd.f32x8.splat(0.0f32); 8], base: sculptis.rt.u32_of(k.to_i64()) }
+            for c in 0..8 { l.p[c] = std.simd.f32x8.from_array(a[c]) }
+            out.push(l)
+            k += 8 } }
+    out.push(Lock { p: [std.simd.f32x8.splat(0.0f32); 8], base: 0u32 })
+    (out, first)
+}
+
 pub fn below(x: f64) -> f32 { sculptis.rt.f32_next_down(x.to_f32()) }
 
 @overflow(wrap)
@@ -281,7 +294,7 @@ let k = 8u64
 let most: f64 = -1.0
 for j in 0..n {
 let nd = nodes[on[j % 8]]
-let a = area_of(nd.lo, nd.hi)
+let a = area(nd.b)
 if (nd.count == 0) && (nd.start > 0) && (a > most) {
 {
 let lhs = j
@@ -295,8 +308,8 @@ grow = (k < 8)
 if grow {
 let l = (nodes[on[k % 8]].start).to_u64()
 {
-let lhs_3 = l
-let lhs_4 = l + 1
+let lhs_3 = on[k % 8] + 1
+let lhs_4 = on[k % 8] + l
 on[k % 8] = lhs_3
 on[n % 8] = lhs_4
 }
@@ -313,8 +326,8 @@ let nd_2 = nodes[k_2]
 let a_2 = [0u64, 1u64, 2u64]
 for i_1 in 0..a_2.len() {
 let a_2 = a_2[i_1]
-lo[a_2 % 3][j_2 % 8] = below(nd_2.lo.axis(a_2))
-hi[a_2 % 3][j_2 % 8] = (-below((-nd_2.hi.axis(a_2))))
+lo[a_2 % 3][j_2 % 8] = nd_2.b[a_2 % 3]
+hi[a_2 % 3][j_2 % 8] = -nd_2.b[a_2 % 3 + 3]
 }
 }
 if nd_2.count > 0 {
@@ -339,7 +352,6 @@ i += 1
 wides
 }
 
-pub const Bvh.build_B: u64 = 12u64
 
 pub fn pass_through(m: sculptis.mesh.Material, ng: sculptis.math.V3, d: sculptis.math.V3, t: f64) -> sculptis.math.V3 {
 let alpha = sculptis.math.clamp(m.alpha, 0.0, 1.0)
@@ -536,14 +548,14 @@ pub fn value_noise_v(p: sculptis.math.V3) -> f64 {
 pub fn noise_v(p: sculptis.math.V3) -> f64 { value_noise_v(p) }
 
 @overflow(wrap)
-pub fn fbm_d(p: sculptis.math.V3, oct: u64) -> (f64, sculptis.math.V3) {
+pub fn fbm_d(p: sculptis.math.V3, oct: u64, fp: f64) -> (f64, sculptis.math.V3) {
 let s: f64 = 0.0
 let g = sculptis.math.V3.zero()
 let a: f64 = 0.5
 let f: f64 = 1.0
 let q = p
 for i in 0..oct {
-let (v, dv) = value_noise(q)
+let (v, dv): (f64, sculptis.math.V3) = if f * fp > 2.0 { (0.5, sculptis.math.V3.zero()) } else { value_noise(q) }
 s += (a * v)
 g = g.add(dv.mul((a * f)))
 q = q.mul(2.03).add(sculptis.math.v3(1.7, 9.2, 3.1))
@@ -567,22 +579,49 @@ pub fn fbm(p: sculptis.math.V3, oct: u64) -> f64 {
     s * (1.0 / (1.0 - 2.0 * a))
 }
 
+/// `fbm` as seen with the footprint `fp`: of what is finer only the mean counts.
+@overflow(wrap)
+pub fn fbm_far(p: sculptis.math.V3, oct: u64, fp: f64) -> f64 {
+    let s: f64 = 0.0
+    let a: f64 = 0.5
+    let f: f64 = 1.0
+    let q = p
+    for _ in 0..oct {
+        s += a * (if f * fp > 2.0 { 0.5 } else { value_noise_v(q) })
+        q = q.mul(2.03).add(sculptis.math.v3(1.7, 9.2, 3.1))
+        a *= 0.5
+        f *= 2.03
+    }
+    s * (1.0 / (1.0 - 2.0 * a))
+}
+
 /// Bit-exact 4-point simultaneous `fbm` for axis-aligned finite-difference bump mapping
 /// `(q0, qx, qy, qz)`: shares all 8 lattice corner hashes whenever perturbed points stay
 /// in the same integer lattice cell (cuts `hash_mix` calls by ~3.5x with zero pixel diff!).
 @overflow(wrap)
-fn fbm_fd4(q0_in: sculptis.math.V3, qx_in: sculptis.math.V3, qy_in: sculptis.math.V3, qz_in: sculptis.math.V3, oct: u64) -> [f64; 4] {
-    let s0 = 0.0
-    let sx = 0.0
-    let sy = 0.0
-    let sz = 0.0
-    let a = 0.5
+fn fbm_fd4(q0_in: sculptis.math.V3, qx_in: sculptis.math.V3, qy_in: sculptis.math.V3, qz_in: sculptis.math.V3, oct: u64, fp: f64) -> [f64; 4] {
+    let s0: f64 = 0.0
+    let sx: f64 = 0.0
+    let sy: f64 = 0.0
+    let sz: f64 = 0.0
+    let a: f64 = 0.5
+    let f: f64 = 1.0
     let q0 = q0_in
     let qx = qx_in
     let qy = qy_in
     let qz = qz_in
     let shift = sculptis.math.v3(1.7, 9.2, 3.1)
     for _ in 0..oct {
+        if f * fp > 2.0 {
+            // This octave and all after it are too fine to be seen.
+            let rest: f64 = 0.5 * a
+            s0 += rest
+            sx += rest
+            sy += rest
+            sz += rest
+            a *= 0.5
+            continue
+        }
         let xi = q0.x.floor()
         let yi = q0.y.floor()
         let zi = q0.z.floor()
@@ -645,20 +684,21 @@ fn fbm_fd4(q0_in: sculptis.math.V3, qx_in: sculptis.math.V3, qy_in: sculptis.mat
         qy = qy.mul(2.03).add(shift)
         qz = qz.mul(2.03).add(shift)
         a *= 0.5
+        f *= 2.03
     }
     let k = 1.0 / (1.0 - 2.0 * a)
     [s0 * k, sx * k, sy * k, sz * k]
 }
 
 @overflow(wrap)
-fn marble_fd4(p: sculptis.math.V3, scale: f64, e: f64) -> (f64, sculptis.math.V3) {
+fn marble_fd4(p: sculptis.math.V3, scale: f64, e: f64, fp: f64) -> (f64, sculptis.math.V3) {
     let eps_v = sculptis.math.V3.splat(1.234e-4)
     let q0 = p.mul(scale).add(eps_v)
     let qx = p.add(sculptis.math.v3(e, 0.0, 0.0)).mul(scale).add(eps_v)
     let qy = p.add(sculptis.math.v3(0.0, e, 0.0)).mul(scale).add(eps_v)
     let qz = p.add(sculptis.math.v3(0.0, 0.0, e)).mul(scale).add(eps_v)
-    let f6 = fbm_fd4(q0.mul(0.8), qx.mul(0.8), qy.mul(0.8), qz.mul(0.8), 6u64)
-    let f3 = fbm_fd4(q0.mul(3.0), qx.mul(3.0), qy.mul(3.0), qz.mul(3.0), 3u64)
+    let f6 = fbm_fd4(q0.mul(0.8), qx.mul(0.8), qy.mul(0.8), qz.mul(0.8), 6u64, fp * scale * 0.8)
+    let f3 = fbm_fd4(q0.mul(3.0), qx.mul(3.0), qy.mul(3.0), qz.mul(3.0), 3u64, fp * scale * 3.0)
     let qs: [sculptis.math.V3; 4] = [q0, qx, qy, qz]
     let vals: [f64; 4] = [0.0; 4]
     for i in 0..4u64 {
@@ -716,33 +756,34 @@ if brick && (n_2.abs() > 0.99999) && ((x - (x).floor()) < 2.5e-4) { (x + 0.5) } 
 }
 
 @overflow(wrap)
-pub fn pattern(kind: u8, p: sculptis.math.V3, scale: f64, far: bool) -> f64 {
+pub fn pattern(kind: u8, p: sculptis.math.V3, scale: f64, fp: f64) -> f64 {
 let q = p.mul(scale).add(sculptis.math.V3.splat(1.234e-4))
+let fine = fp * scale
 match kind {
 sculptis.mesh.SH_CHECKER => {
 let s = sculptis.rt.to_i64((((q.x).floor() + (q.y).floor()) + (q.z).floor()))
 if sculptis.rt.num_rem_euclid(s, 2i64) == 0 { 0.0 } else { 1.0 }
 }
-sculptis.mesh.SH_NOISE => fbm(q, 5u64)
+sculptis.mesh.SH_NOISE => fbm_far(q, 5u64, fine)
 sculptis.mesh.SH_MARBLE => {
-let t = ((q.x * 0.6) + (q.z * 0.4)) + (6.0 * fbm(q.mul(0.8), 6u64))
-((sculptis.elementary.powi_powi((1.0 - (sculptis.elementary.trig_of_sin(t)).abs()), 6i32) * 0.85) + (0.15 * fbm(q.mul(3.0), 3u64)))
+let t = ((q.x * 0.6) + (q.z * 0.4)) + (6.0 * fbm_far(q.mul(0.8), 6u64, fine * 0.8))
+((sculptis.elementary.powi_powi((1.0 - (sculptis.elementary.trig_of_sin(t)).abs()), 6i32) * 0.85) + (0.15 * fbm_far(q.mul(3.0), 3u64, fine * 3.0)))
 }
 sculptis.mesh.SH_WOOD => {
-let r = ((((q.y + 3.7) * (q.y + 3.7)) + (((q.z * 1.6) + 2.3) * ((q.z * 1.6) + 2.3)))).sqrt() + (0.8 * fbm(q.hadamard(sculptis.math.v3(0.35, 0.7, 0.7)), 3u64))
+let r = ((((q.y + 3.7) * (q.y + 3.7)) + (((q.z * 1.6) + 2.3) * ((q.z * 1.6) + 2.3)))).sqrt() + (0.8 * fbm_far(q.hadamard(sculptis.math.v3(0.35, 0.7, 0.7)), 3u64, fine * 0.7))
 let f = r * 8.0
 let ring = f - (f).floor()
 let late = (((ring * ring) * ring) * sculptis.mesh.smooth_step(1.0, 0.9, ring)) * (0.4 + (0.6 * hash(sculptis.rt.to_i64((f).floor()), 5i64, 9i64)))
-if far { return (0.75 * late) + 0.16 }
+if fine > 0.08 { return (0.75 * late) + 0.16 }
 let fibre = (noise_v(q.hadamard(sculptis.math.v3(0.8, 24.0, 24.0))) * 0.6) + (noise_v(q.hadamard(sculptis.math.v3(2.0, 80.0, 80.0))) * 0.4)
 let pore = sculptis.mesh.smooth_step(0.7, 0.85, noise_v(q.hadamard(sculptis.math.v3(7.0, 130.0, 130.0))))
 sculptis.math.clamp((((0.75 * late) + (0.55 * (fibre - 0.25))) + (0.3 * pore)), 0.0, 1.0)
 }
 sculptis.mesh.SH_BRICK => if mortar(q) {
 1.0
-} else { (0.15 * fbm(q.mul(3.0), 3u64)) }
+} else { (0.15 * fbm_far(q.mul(3.0), 3u64, fine * 3.0)) }
 sculptis.mesh.SH_VORONOI => voronoi(q)
-sculptis.mesh.SH_WAVE => (0.5 + (0.5 * sculptis.elementary.trig_of_sin(((q.x * 2.0) + (2.0 * fbm(q.mul(0.5), 3u64))))))
+sculptis.mesh.SH_WAVE => (0.5 + (0.5 * sculptis.elementary.trig_of_sin(((q.x * 2.0) + (2.0 * fbm_far(q.mul(0.5), 3u64, fine * 0.5))))))
 sculptis.mesh.SH_STRIPES => {
 let s_2 = sculptis.rt.to_i64((q.z).floor())
 if sculptis.rt.num_rem_euclid(s_2, 2i64) == 0 { 0.0 } else { 1.0 }
@@ -829,28 +870,29 @@ let marble_grad_valid = false
 let t_4 = if (k == sculptis.mesh.SH_GRADIENT) {
 (sculptis.math.clamp((0.5 + ((0.5 * p.z) / sculptis.math.fmax(tex.1, 1e-9))), 0.0, 1.0), sculptis.math.V3.zero())
 } else if (k == sculptis.mesh.SH_NOISE) || (k == sculptis.mesh.SH_ALPINE) {
-fbm_d(q, 5u64)
+// Bumps too fine to see still spread what a surface mirrors.
+fbm_d(q, 5u64, if m.bump > 0.0 { 0.0 } else { fp * m.shader_scale })
 } else if k == sculptis.mesh.SH_MARBLE && m.bump > 0.0 {
 marble_grad_valid = true
 let e_m = (0.5 / sculptis.math.fmax(m.shader_scale, 1e-3)) * 0.05
-marble_fd4(p, m.shader_scale, e_m)
+marble_fd4(p, m.shader_scale, e_m, fp)
 } else if k == sculptis.mesh.SH_RIPPLE {
 if m.bump > 0.0 {
 let f = sculptis.math.v3(d.x, (d.y + 1e-9), 0.0).norm_in()
 let sd = sculptis.math.v3((-f.y), f.x, 0.0)
-let t_2 = fbm_d(sculptis.math.v3(q.dot(f), (q.dot(sd) * 0.25), q.z), 4u64)
+let t_2 = fbm_d(sculptis.math.v3(q.dot(f), (q.dot(sd) * 0.25), q.z), 4u64, 0.0)
 let g = t_2.1
 (0.0f64, f.mul(g.x).add(sd.mul((g.y * 0.25f64))).mul((n.z).abs()))
 } else { (0.0f64, sculptis.math.V3.zero()) }
 } else if k == sculptis.mesh.SH_BRICK {
-let (v, g_2) = fbm_d(q.mul(3.0), 3u64)
+let (v, g_2) = fbm_d(q.mul(3.0), 3u64, fp * m.shader_scale * 3.0)
 iv = (0.15 * v)
 (if mortar(q) {
 1.0
 } else {
 iv
 }, g_2.mul(0.45))
-} else { (pattern(k, p, m.shader_scale, ((fp * m.shader_scale) > 0.08)), sculptis.math.V3.zero()) }
+} else { (pattern(k, p, m.shader_scale, fp), sculptis.math.V3.zero()) }
 let (s, gn) = t_4
 base = m.color.lerp(m.color2, s).mul((pt * (1.0 - (0.8 * gap))))
 rough += ((0.9 - rough) * gap)
@@ -930,7 +972,7 @@ let qq = q.add(ax_2.mul(d_2))
 } - s) / e)
 })
 } else {
-sculptis.math.v3(((pattern(k, p.add(sculptis.math.v3(e, 0.0, 0.0)), m.shader_scale, false) - s) / e), ((pattern(k, p.add(sculptis.math.v3(0.0, e, 0.0)), m.shader_scale, false) - s) / e), ((pattern(k, p.add(sculptis.math.v3(0.0, 0.0, e)), m.shader_scale, false) - s) / e))
+sculptis.math.v3(((pattern(k, p.add(sculptis.math.v3(e, 0.0, 0.0)), m.shader_scale, fp) - s) / e), ((pattern(k, p.add(sculptis.math.v3(0.0, e, 0.0)), m.shader_scale, fp) - s) / e), ((pattern(k, p.add(sculptis.math.v3(0.0, 0.0, e)), m.shader_scale, fp) - s) / e))
 }
 let g_4 = ax[0].mul(g_3.x).add(ax[1].mul(g_3.y)).add(ax[2].mul(g_3.z))
 let gt = g_4.sub(n.mul(g_4.dot(n)))
@@ -954,7 +996,7 @@ nn = lhs_15
 }
 }
 if m.rough_var > 0.0 {
-rough += ((m.rough_var * 0.3) * sculptis.mesh.smooth_step(0.3, 0.85, fbm(turn(pw.sub(tex.0)).mul(30.0), 5u64)))
+rough += ((m.rough_var * 0.3) * sculptis.mesh.smooth_step(0.3, 0.85, if fp > 0.1 { 0.515 } else { fbm(turn(pw.sub(tex.0)).mul(30.0), 5u64) }))
 }
 let coat = m.clearcoat
 if m.ti != [0u8; 5] {
@@ -1189,7 +1231,13 @@ r
 pub fn tri(imgs: Vec<sculptis.mesh.Img>, i: u64, p: sculptis.math.V3, off: sculptis.math.V3, n: sculptis.math.V3, s: f64, uv: [sculptis.math.V3; 3]) -> sculptis.math.V3 {
 let im: view sculptis.mesh.Img = imgs[i - 1]
 if uv[0].z > 0.0 { return sculptis.uv.sheet(im, uv, off) }
-let p_2 = p.add(off.mul((s / (im.w).to_f64()))).mul((1.0 / s))
+let p_2 = p.mul(1.0 / s)
+if uv[0].z < 0.0 {
+// Scattered light sees each picture at 31 x 31 places only, which stay in the processor's cache.
+let q = p_2.mul(31.0)
+p_2 = sculptis.math.v3(q.x.floor(), q.y.floor(), q.z.floor()).mul(1.0 / 31.0)
+}
+p_2 = p_2.add(off.mul(1.0 / im.w.to_f64()))
 let a = n.hadamard(n)
 let a_2 = a.hadamard(a)
 let c = sculptis.math.V3.zero()
@@ -1231,7 +1279,7 @@ sculptis.math.v3(((-0.8 * g.y) - (0.6 * g.z)), (((0.8 * g.x) + (0.36 * g.y)) - (
 @overflow(wrap)
 pub fn finish(m: sculptis.mesh.Material, p: sculptis.math.V3, at: (sculptis.math.V3, f64, sculptis.math.V3, sculptis.math.V3), fp: f64, base: sculptis.math.V3, rough: f64, n: sculptis.math.V3) -> (sculptis.math.V3, f64, sculptis.math.V3) {
 let q = turn(p).mul(m.fin_k)
-let (v, g) = fbm_d(q, 3u64)
+let (v, g) = fbm_d(q, 3u64, fp * m.fin_k)
 let v_2 = v - 0.5
 if m.fin == sculptis.mesh.FN_SOLID {
 let gt = unturn(g).mul(0.02)
@@ -1276,12 +1324,13 @@ tone += (near * ((((0.5 * cc) * dd) - 0.3) + (0.3 * (hash(sculptis.rt.to_i64((id
 (base.mul(tone), rough, n.sub(g.sub(n.mul(g.dot(n)))).norm())
 }
 
+/// Use marks: smudges dull the gloss and tone in patches, and fine scratches tilt the normal a little. From afar, or in
+/// light scattered from it, neither can be told apart: the marks count with the noise that gives their mean roughness.
 pub fn wear(w: f64, q: sculptis.math.V3, fp: f64, base: sculptis.math.V3, rough: f64, n: sculptis.math.V3) -> (sculptis.math.V3, f64, sculptis.math.V3) {
-let sm = fbm(q.mul(25.0).add(sculptis.math.v3(3.1, 7.7, 1.3)), 4u64)
-let g = fbm_d(turn(q).mul(250.0), 3u64).1
-let g_2 = unturn(g)
-let gt = g_2.sub(n.mul(g_2.dot(n)))
-(base.mul((1.0 - ((0.12 * w) * sm))), (rough + ((w * 0.25) * sculptis.mesh.smooth_step(0.4, 0.8, sm))), n.sub(gt.mul(((w * 0.02) * sculptis.math.clamp((1.0 - (fp * 500.0)), 0.0, 1.0)))).norm())
+let sm = if fp > 0.1 { 0.534 } else { fbm_far(q.mul(25.0).add(sculptis.math.v3(3.1, 7.7, 1.3)), 4u64, fp * 25.0) }
+let near = w * 0.02 * (1.0 - fp * 500.0)
+let gt = if near > 0.0 { unturn(fbm_d(turn(q).mul(250.0), 3u64, 0.0).1).mul(near) } else { sculptis.math.V3.zero() }
+(base.mul((1.0 - ((0.12 * w) * sm))), (rough + ((w * 0.25) * sculptis.mesh.smooth_step(0.4, 0.8, sm))), n.sub(gt.sub(n.mul(gt.dot(n)))).norm())
 }
 
 pub fn onb(n: sculptis.math.V3) -> (sculptis.math.V3, sculptis.math.V3) {
@@ -1291,12 +1340,23 @@ let b = (n.x * n.y) * a
 (sculptis.math.v3((1.0 + (((sign * n.x) * n.x) * a)), (sign * b), ((-sign) * n.x)), sculptis.math.v3(b, (sign + ((n.y * n.y) * a)), (-n.y)))
 }
 
+/// The point `u` of the way round a circle of radius r: from the nearest quarter on, by the first terms of the series
+/// for sine and cosine.
+@overflow(wrap)
+pub fn circle(u: f64, r: f64) -> (f64, f64) {
+    let q = (u * 4.0 + 0.5).to_u64()
+    let x = (u * 4.0 - q.to_f64()) * (sculptis.math.PI * 0.5)
+    let s = x * x
+    let c = r * (1.0 - s * (0.5 - s * (1.0 / 24.0 - s * (1.0 / 720.0 - s * (1.0 / 40320.0)))))
+    let d = r * x * (1.0 - s * (1.0 / 6.0 - s * (1.0 / 120.0 - s * (1.0 / 5040.0 - s * (1.0 / 362880.0)))))
+    let (c, d) = if q & 1 == 0 { (c, d) } else { (-d, c) }
+    if q & 2 == 0 { (c, d) } else { (-c, -d) }
+}
+
 pub fn cosine_sample(n: sculptis.math.V3, r1: f64, r2: f64) -> sculptis.math.V3 {
-let phi = (2.0 * sculptis.math.PI) * r1
-let r = (r2).sqrt()
-let sc = sculptis.elementary.trig_sin_cos(phi)
+let (x, y) = circle(r1, r2.sqrt())
 let (t, b) = onb(n)
-t.mul((r * sc.1)).add(b.mul((r * sc.0))).add(n.mul((1.0 - r2).sqrt())).norm_in()
+t.mul(x).add(b.mul(y)).add(n.mul((1.0 - r2).sqrt())).norm_in()
 }
 
 pub fn ggx_d(nh: f64, a: f64) -> f64 {
@@ -1470,12 +1530,9 @@ let t1: sculptis.math.V3 = if (l2 > 0.0) {
 sculptis.math.v3((-vh.y), vh.x, 0.0).mul((1.0 / (l2).sqrt()))
 } else { sculptis.math.v3(1.0, 0.0, 0.0) }
 let t2 = vh.cross(t1)
-let r = (u1).sqrt()
-let phi = (2.0 * sculptis.math.PI) * u2
-let sc_g = sculptis.elementary.trig_sin_cos(phi)
-let p1 = r * sc_g.1
+let (p1, y) = circle(u2, u1.sqrt())
 let s = 0.5 * (1.0 + vh.z)
-let p2 = ((1.0 - s) * (sculptis.rt.max((1.0 - (p1 * p1)), 0.0)).sqrt()) + ((s * r) * sc_g.0)
+let p2 = ((1.0 - s) * (sculptis.rt.max((1.0 - (p1 * p1)), 0.0)).sqrt()) + (s * y)
 let nh = t1.mul(p1).add(t2.mul(p2)).add(vh.mul((sculptis.rt.max(((1.0 - (p1 * p1)) - (p2 * p2)), 0.0)).sqrt()))
 let ne = sculptis.math.v3((a * nh.x), (ay * nh.y), sculptis.math.fmax(nh.z, 0.0)).norm_in()
 t.mul(ne.x).add(b.mul(ne.y)).add(n.mul(ne.z)).norm_in()
@@ -1507,14 +1564,14 @@ if m.lam > 2 {
 if !pick { return (m.base.mul(ahead((-wi.dot(wo)), m.rough)), wi) }
 let u = sculptis.math.Rng.f(mut rng)
 let v = sculptis.math.Rng.f(mut rng)
-let turn = (2.0 * sculptis.math.PI) * sculptis.math.Rng.f(mut rng)
+let turn = sculptis.math.Rng.f(mut rng)
 let c: f64 = if (u < m.rough) {
 let s = (1.0 - (HG * HG)) / ((1.0 - HG) + ((2.0 * HG) * v))
 (((1.0 + (HG * HG)) - (s * s)) / (2.0 * HG))
 } else { ((2.0 * v) - 1.0) }
 let (t, b) = onb(wo)
-let r = (sculptis.math.fmax((1.0 - (c * c)), 0.0)).sqrt()
-return (sculptis.math.V3.splat(1.0), t.mul((r * sculptis.elementary.trig_of_cos(turn))).add(b.mul((r * sculptis.elementary.trig_of_sin(turn)))).sub(wo.mul(c)))
+let (x, y) = circle(turn, (sculptis.math.fmax((1.0 - (c * c)), 0.0)).sqrt())
+return (sculptis.math.V3.splat(1.0), t.mul(x).add(b.mul(y)).sub(wo.mul(c)))
 }
 let c_2 = m.base
 let one: f64 = 1.0
@@ -1537,7 +1594,7 @@ p += 1
 let u_3 = sculptis.math.Rng.f(mut rng)
 let v_2 = sculptis.math.Rng.f(mut rng)
 let t_3 = if (p > 2) {
-(((u_3).sqrt() * sculptis.elementary.trig_of_cos(((2.0 * sculptis.math.PI) * sculptis.math.Rng.f(mut rng)))), ((2.0 * sculptis.elementary.arc_of_asin(((2.0 * v_2) - 1.0))) - go))
+(circle(sculptis.math.Rng.f(mut rng), u_3.sqrt()).0, ((2.0 * sculptis.elementary.arc_of_asin(((2.0 * v_2) - 1.0))) - go))
 } else {
 let t_2 = {
 let p_2 = p
@@ -1601,6 +1658,7 @@ if (a2 + b2) <= 0.0 { return 1.0 }
 (a2 / (a2 + b2))
 }
 
+@derive(Copy)
 pub struct RLight {
     pub kind: u8
     pub pos: sculptis.math.V3
@@ -1673,9 +1731,8 @@ pub struct LightSample {
 pub fn sample_light(l: RLight, p: sculptis.math.V3, mut rng: sculptis.math.Rng) -> Option<LightSample> {
 if l.kind == sculptis.lang.L_SUN {
 let z = 1.0 - (sculptis.math.Rng.f(mut rng) * (1.0 - l.cos_max))
-let st = (sculptis.rt.max((1.0 - (z * z)), 0.0)).sqrt()
-let phi = (2.0 * sculptis.math.PI) * sculptis.math.Rng.f(mut rng)
-let wi = l.t.mul((st * sculptis.elementary.trig_of_cos(phi))).add(l.b.mul((st * sculptis.elementary.trig_of_sin(phi)))).sub(l.dir.mul(z)).norm_in()
+let (x, y) = circle(sculptis.math.Rng.f(mut rng), sculptis.math.fmax(1.0 - z * z, 0.0).sqrt())
+let wi = l.t.mul(x).add(l.b.mul(y)).sub(l.dir.mul(z)).norm_in()
 let omega = (2.0 * sculptis.math.PI) * (1.0 - l.cos_max)
 let pdf: f64 = if (omega > 1e-9) { (1.0 / omega) } else { 0.0 }
 return .Some(LightSample { wi: wi, dist: 1e30, radiance: l.color.mul(l.power), pdf: pdf })
@@ -1698,9 +1755,8 @@ return .Some(LightSample { wi: wi_2, dist: ((dist * (1.0 - 1e-6)) - 1e-6), radia
 let c = l.pos
 if l.radius > 0.0 {
 let u_2 = (sculptis.math.Rng.f(mut rng) * 2.0) - 1.0
-let phi_2 = (2.0 * sculptis.math.PI) * sculptis.math.Rng.f(mut rng)
-let st_2 = (sculptis.rt.max((1.0 - (u_2 * u_2)), 0.0)).sqrt()
-c = c.add(sculptis.math.v3((st_2 * sculptis.elementary.trig_of_cos(phi_2)), (st_2 * sculptis.elementary.trig_of_sin(phi_2)), u_2).mul(l.radius))
+let (x, y) = circle(sculptis.math.Rng.f(mut rng), sculptis.math.fmax(1.0 - u_2 * u_2, 0.0).sqrt())
+c = c.add(sculptis.math.v3(x, y, u_2).mul(l.radius))
 }
 let d_2 = c.sub(p)
 let dist2_2 = sculptis.math.fmax(d_2.len2(), 1e-8)
@@ -1820,7 +1876,7 @@ let sc = ray.mul((0.0597 * (1.0 + (cg * cg)))).add(sculptis.math.V3.splat(pm))
 let bt = ray.add(sculptis.math.V3.splat((mie * 1.1)))
 let tv = sky_tr(w, z, 1.0)
 let k = 1.0 - sculptis.math.clamp(z, 0.0, 1.0)
-let ts = sky_tr(w, s.z, (((k * k) * k) * k)).add(sky_tr(w, s.z, 0.15).mul(0.2))
+let ts = sky_tr(w, s.z, (((k * k) * k) * k)).add(w.dusk)
 let c = sculptis.math.v3((sc.x / bt.x), (sc.y / bt.y), (sc.z / bt.z)).hadamard(sculptis.math.V3.splat(1.0).sub(tv)).hadamard(ts).mul((((4.0 * w.sun_strength) * w.strength) * sculptis.mesh.smooth_step(-0.12, 0.0, s.z)))
 return c.lerp(w.bottom.mul(c.lum()), (sculptis.math.fmax((-z), 0.0)).sqrt()).add(glow)
 }
@@ -1845,6 +1901,7 @@ pub struct Env {
     pub k: f64
     pub rot: f64
     pub cdf: Vec<f64>
+    pub from_: Vec<u32>
 }
 
 pub struct Image {
@@ -1890,6 +1947,8 @@ pub struct Ctx {
     pub air: sculptis.lang.Air
     pub fall: Vec<Vec<f32>>
     pub draft: bool
+    /// The fewest samples of which some may be left out.
+    pub few: u64
 }
 
 pub const STRAND: u64 = (1u64 << 40u64)
@@ -1906,6 +1965,48 @@ let z = e1.cross(e2).norm()
 
 pub fn turned(v: sculptis.math.V3, from_: [sculptis.math.V3; 3], to: [sculptis.math.V3; 3]) -> sculptis.math.V3 {
 to[0].mul(v.dot(from_[0])).add(to[1].mul(v.dot(from_[1]))).add(to[2].mul(v.dot(from_[2])))
+}
+
+/// The surface that a ray from o along d met at h, or the strand. Rounded edges that are finer than `fine` are left out.
+@overflow(wrap)
+pub fn Ctx.met(c: Ctx, h: Hit, o: sculptis.math.V3, d: sculptis.math.V3, strand: bool, fine: f64) -> Surf {
+if strand {
+// The way of the strand is the normal ng, and n faces the ray.
+let t = c.hair.tris[h.tri]
+let at = c.hair.attrs[h.tri]
+let ng = at.n0.lerp(at.n1, h.u).norm()
+return Surf { p: t.p0.add(t.e1.mul(h.u)), n: ng.mul(ng.dot(d)).sub(d).norm_in(), ng: ng, front: false, mat: at.mat.to_u64(), on: (h.tri + STRAND, h.u, h.v) }
+}
+let t_2 = c.bvh.tris[h.tri]
+let at = c.bvh.attrs[h.tri]
+let p = o.add(d.mul(h.t))
+let w = (1.0 - h.u) - h.v
+let ng = t_2.e1.cross(t_2.e2).norm_in()
+let n = at.n0.mul(w).add(at.n1.mul(h.u)).add(at.n2.mul(h.v)).norm_in()
+if at.edge != std.u32.MAX {
+let r = c.mats[(at.mat).to_u64()].fx.x
+let a2 = t_2.e1.cross(t_2.e2).len()
+let bs: [f64; 3] = [w, h.u, h.v]
+let ls: [f64; 3] = [t_2.e2.sub(t_2.e1).len(), t_2.e2.len(), t_2.e1.len()]
+// Of what is finer than a pixel no side is seen more than the other.
+let least = sculptis.math.fmin(r, a2 / sculptis.math.fmax(ls[0], sculptis.math.fmax(ls[1], ls[2]))) * ng.dot(d).abs()
+let much = sculptis.math.clamp(1.5 - fine / sculptis.math.fmax(least, 1e-30), 0.0, 1.0)
+for k in 0..3 {
+let nb = c.edges[(((at.edge).to_u64() * 3) + k)]
+let dd = (bs[k] * a2) / sculptis.math.fmax(ls[k], 1e-30)
+if (dd < r) && (nb.len2() > 0.0) {
+let s = (0.5 - ((0.5 * dd) / r)) * much
+n = n.mul((1.0 - s)).add(nb.mul(s))
+}
+}
+n = n.norm_in()
+}
+let front = ng.dot(d) < 0.0
+let ngf: sculptis.math.V3 = if front { ng } else { ng.neg() }
+if n.dot(ngf) < 0.0 { n = n.neg() }
+let cv = -n.dot(d)
+if cv < 0.02 { n = n.sub(d.mul((0.02 - cv))).norm_in() }
+Surf { p: p, n: n, ng: ngf, front: front, mat: (at.mat).to_u64(), on: (h.tri, h.u, h.v) }
 }
 
 @overflow(wrap)
@@ -1931,45 +2032,16 @@ let best_t = tmax
 let surf: Option<Surf> = Option<Surf>.None
 let dummy = sculptis.math.V3.zero()
 if move hit is .Some(h) {
-let t_2 = c.bvh.tris[h.tri]
-let at = c.bvh.attrs[h.tri]
-let p = o.add(d.mul(h.t))
-let w = (1.0 - h.u) - h.v
-let ng = t_2.e1.cross(t_2.e2).norm_in()
-let n = at.n0.mul(w).add(at.n1.mul(h.u)).add(at.n2.mul(h.v)).norm_in()
-if at.edge != std.u32.MAX {
-let r = c.mats[(at.mat).to_u64()].fx.x
-let a2 = t_2.e1.cross(t_2.e2).len()
-let bs: [f64; 3] = [w, h.u, h.v]
-let ls: [f64; 3] = [t_2.e2.sub(t_2.e1).len(), t_2.e2.len(), t_2.e1.len()]
-for k in 0..3 {
-let nb = c.edges[(((at.edge).to_u64() * 3) + k)]
-let dd = (bs[k] * a2) / sculptis.math.fmax(ls[k], 1e-30)
-if (dd < r) && (nb.len2() > 0.0) {
-let s = 0.5 - ((0.5 * dd) / r)
-n = n.mul((1.0 - s)).add(nb.mul(s))
-}
-}
-n = n.norm_in()
-}
-let front = ng.dot(d) < 0.0
-let ngf: sculptis.math.V3 = if front { ng } else { ng.neg() }
-if n.dot(ngf) < 0.0 { n = n.neg() }
-let cv = -n.dot(d)
-if cv < 0.02 { n = n.sub(d.mul((0.02 - cv))).norm_in() }
 best_t = h.t
-surf = Option<Surf>.Some(Surf { p: p, n: n, ng: ngf, front: front, mat: (at.mat).to_u64(), on: (h.tri, h.u, h.v) })
+surf = Option<Surf>.Some(Ctx.met(c, h, o, d, false, 0.0))
 }
 if move if c.hair.tris.is_empty() {
 Option<Hit>.None
 } else {
-Bvh.traverse(c.hair, o, d, best_t, Option<(view Vec<bool>, view Vec<sculptis.mesh.Material>)>.None, mut dummy, mut st)
+Bvh.strands(c.hair, o, d, best_t, false, mut dummy, mut st)
 } is .Some(h_2) {
-let t_3 = c.hair.tris[h_2.tri]
-let at_2 = c.hair.attrs[h_2.tri]
-let ng_2 = at_2.n0.lerp(at_2.n1, h_2.u).norm()
 best_t = h_2.t
-surf = Option<Surf>.Some(Surf { p: t_3.p0.add(t_3.e1.mul(h_2.u)), n: ng_2.mul(ng_2.dot(d)).sub(d).norm_in(), ng: ng_2, front: false, mat: (at_2.mat).to_u64(), on: ((h_2.tri + STRAND), h_2.u, h_2.v) })
+surf = Option<Surf>.Some(Ctx.met(c, h_2, o, d, true, 0.0))
 }
 if c.ground is .Some((gz, gm)) {
 if (d.z).abs() > 1e-12 {
@@ -2000,6 +2072,15 @@ match move surf {
 }
 }
 
+/// Light that could add no more than `l` to the picture is looked for at random where that is hardly visible, and then
+/// counts for more: how much more, or 0 if it is not. At the first thing the camera sees, all light is looked for, but not
+/// in `fur`, where many strands share a pixel, which hides more.
+pub fn worth(c: Ctx, l: sculptis.math.V3, bounce: u64, fur: bool, mut rng: sculptis.math.Rng) -> f64 {
+    let much = l.max_comp() * c.exp * (if fur { 10.0 } else { 20.0 })
+    if (bounce == 0 && !fur) || much >= 1.0 || c.exp <= 0.0 { return 1.0 }
+    if sculptis.math.Rng.next_u32(mut rng).to_f64() * 2.3283064365386963e-10 < much { 1.0 / much } else { 0.0 }
+}
+
 pub fn shadow(c: Ctx, o: sculptis.math.V3, d: sculptis.math.V3, tmax: f64, mut st: [(u32, f32); 512]) -> sculptis.math.V3 {
 if c.ground is .Some((gz, gm)) {
 if (d.z).abs() > 1e-12 {
@@ -2008,7 +2089,7 @@ if (t > 1e-7) && (t < tmax) && c.opaque[gm] { return sculptis.math.V3.zero() }
 }
 }
 let tr = sculptis.math.V3.splat(1.0)
-if (Bvh.traverse(c.bvh, o, d, tmax, Option<(view Vec<bool>, view Vec<sculptis.mesh.Material>)>.Some((c.opaque, c.mats)), mut tr, mut st)).is_some() || ((!c.hair.tris.is_empty()) && (Bvh.traverse(c.hair, o, d, tmax, Option<(view Vec<bool>, view Vec<sculptis.mesh.Material>)>.Some((c.opaque, c.mats)), mut tr, mut st)).is_some()) {
+if (Bvh.traverse(c.bvh, o, d, tmax, Option<(view Vec<bool>, view Vec<sculptis.mesh.Material>)>.Some((c.opaque, c.mats)), mut tr, mut st)).is_some() || ((!c.hair.tris.is_empty()) && (Bvh.strands(c.hair, o, d, tmax, true, mut tr, mut st)).is_some()) {
 return sculptis.math.V3.zero()
 }
 tr
@@ -2016,11 +2097,7 @@ tr
 
 @overflow(wrap)
 pub fn sample_emitter(c: Ctx, p: sculptis.math.V3, mut rng: sculptis.math.Rng) -> Option<(sculptis.math.V3, f64, sculptis.math.V3, f64)> {
-let u = sculptis.math.Rng.f(mut rng) * c.emit_total
-let n = c.emit_cdf.len()
-let lo = (c.emit_near[sculptis.rt.min((((u / c.emit_total) * n.to_f64())).to_u64(), (n - 1))]).to_u64()
-while (lo > 0) && (c.emit_cdf[lo - 1] >= u) { lo -= 1 }
-while ((lo + 1) < n) && (c.emit_cdf[lo] < u) { lo += 1 }
+let lo = pick(c.emit_cdf, c.emit_near, sculptis.math.Rng.f(mut rng))
 let k = (c.emit_tri[lo]).to_u64()
 let t = c.bvh.tris[k]
 let le = c.emit_le[lo]
@@ -2101,16 +2178,30 @@ let pd = sig_t.hadamard(tr)
 w = w.hadamard(sig_s.hadamard(tr)).mul((3.0 / (((pd.x + pd.y) + pd.z) + 1e-300)))
 o = o.add(d.mul(t_2))
 let z = 1.0 - (2.0 * sculptis.math.Rng.f(mut rng))
-let r = (sculptis.math.fmax((1.0 - (z * z)), 0.0)).sqrt()
-let phi = (2.0 * sculptis.math.PI) * sculptis.math.Rng.f(mut rng)
-d = sculptis.math.v3((r * sculptis.elementary.trig_of_cos(phi)), (r * sculptis.elementary.trig_of_sin(phi)), z)
+let (x, y) = circle(sculptis.math.Rng.f(mut rng), sculptis.math.fmax(1.0 - z * z, 0.0).sqrt())
+d = sculptis.math.v3(x, y, z)
 i += 1
 }
 Option<(sculptis.math.V3, sculptis.math.V3, sculptis.math.V3, sculptis.math.V3)>.None
 }
 
+/// The colour of fog along d.
+pub fn haze(c: Ctx, d: sculptis.math.V3) -> sculptis.math.V3 {
+    let w: view sculptis.lang.World = c.world
+    if w.physical > 0.0 || c.air.lit { sky(w, sculptis.math.v3(d.x, d.y, sculptis.math.fmax(d.z, 0.03)).norm_in()) } else { w.fog_color.mul(w.strength) }
+}
+
+/// A soft glow behind the part, which falls off to the horizon, and how much of it the ground shows at p.
+pub fn backdrop(w: sculptis.lang.World, at: sculptis.math.V3) -> (sculptis.math.V3, f64) {
+    let p = at.sub(w.sweep)
+    let r = (p.x * p.x + p.y * p.y).sqrt() / w.sweep.z
+    let far = sculptis.mesh.smooth_step(2.5, 12.0, r)
+    let glow = if w.room == sculptis.math.V3.zero() { sculptis.math.V3.splat(0.55).lerp(w.horizon, far) } else { sky(w, sculptis.math.v3(p.x, p.y, 0.0).norm()) }
+    (glow, sculptis.mesh.smooth_step(0.5, 3.25, r))
+}
+
 @overflow(wrap)
-pub fn trace(c: Ctx, o: sculptis.math.V3, d: sculptis.math.V3, mut rng: sculptis.math.Rng, mut st: [(u32, f32); 512]) -> (sculptis.math.V3, sculptis.math.V3, sculptis.math.V3, bool, f64) {
+pub fn trace(c: Ctx, o: sculptis.math.V3, d: sculptis.math.V3, mut rng: sculptis.math.Rng, mut st: [(u32, f32); 512]) -> (sculptis.math.V3, sculptis.math.V3, sculptis.math.V3, f64) {
 let o = o
 let d = d
 let l = sculptis.math.V3.zero()
@@ -2128,7 +2219,6 @@ let pend: [Branch; 4] = [Branch { o: sculptis.math.V3.zero(), d: sculptis.math.V
 let sig = (sculptis.math.V3.zero(), 0.0f64)
 let most: u64 = if (st[STACK - 1].0 == FLAKE) { sculptis.rt.min(c.bounces, 1u64) } else { c.bounces }
 let fur = false
-let coat = false
 let np = 0u64
 let splits = 0u64
 let far: f64 = -1.0
@@ -2148,10 +2238,7 @@ let od = murk(wd.fog, wd.fog_height, o, d, tmax)
 if c.air.low > 0.0 { od += sweep(c, o, d, tmax) }
 let tr = sculptis.elementary.exp_of_exp((-od))
 if c.air.lit && (bounce == 0) { l = l.add(beta.hadamard(halo(c, o, d, tmax, mut rng, mut st))) }
-let fc: sculptis.math.V3 = if ((wd.physical > 0.0) || c.air.lit) {
-sky(wd, sculptis.math.v3(d.x, d.y, sculptis.math.fmax(d.z, 0.03)).norm_in())
-} else { wd.fog_color.mul(wd.strength) }
-l = l.add(beta.hadamard(fc.mul((1.0 - tr))))
+l = l.add(beta.hadamard(haze(c, d).mul((1.0 - tr))))
 beta = beta.mul(tr)
 if tr < 1e-4 { break }
 }
@@ -2161,13 +2248,7 @@ if ((match c.ground {
 .Some(g) => (g.1 == s.mat)
 .None => false
 })) {
-let p = o.add(d.mul(t_2)).sub(wd.sweep)
-let r = (((p.x * p.x) + (p.y * p.y))).sqrt() / wd.sweep.z
-let k = sculptis.mesh.smooth_step(0.5, 3.25, r)
-let far_2 = sculptis.mesh.smooth_step(2.5, 12.0, r)
-let glow: sculptis.math.V3 = if (wd.room == sculptis.math.V3.zero()) {
-sculptis.math.V3.splat(0.55).lerp(wd.horizon, far_2)
-} else { sky(wd, sculptis.math.v3(p.x, p.y, 0.0).norm()) }
+let (glow, k) = backdrop(wd, o.add(d.mul(t_2)))
 let k2: f64 = if (blur > 0.0) { (0.5 * k) } else { k }
 l = l.add(beta.hadamard(glow).mul((k2 * wd.strength)))
 beta = beta.mul((1.0 - k))
@@ -2255,9 +2336,9 @@ m.rough += ((1.0 - m.rough) * k_2)
 let mirror = (((m.transmission > 0.5) || (m.metallic > 0.5)) || (m.base.max_comp() < 0.03)) && (m.rough < 0.15)
 if guide && ((!mirror) || (bounce >= 3)) {
 albedo = tint.hadamard(m.base)
-normal = n_3
+// Of a strand, how far off it is: that tells one lock of fur from the next.
+normal = if fur { sculptis.math.V3.splat((sculptis.elementary.log_of_ln(travel) + 50.0) / c.pix) } else { n_3 }
 guide = false
-coat = fur
 }
 if (m.emit.max_comp() > 0.0) && s_2.front && (!((prev_pdf == 0.0) && after_opaque)) {
 let w_3: f64 = 1.0
@@ -2415,13 +2496,16 @@ if move sample_light(lt_3, sp, mut rng) is .Some(ls) {
 if ls.wi.dot(sng) <= back { continue }
 let (f_2, of) = eval_opaque(m_2, n_4, wo_2, ls.wi)
 if f_2.max_comp() <= 0.0 { continue }
-let tr_2 = shadow(c, po, ls.wi, ls.dist, mut st)
+let v = beta.hadamard(f_2).hadamard(ls.radiance)
+let more = worth(c, v.mul(many), bounce, fur, mut rng)
+if more <= 0.0 { continue }
+let tr_2 = shadow(c, po, ls.wi, ls.dist, mut st).mul(more)
 if tr_2.max_comp() > 0.0 {
 let w_5: f64 = if (ls.pdf > 0.0) {
 power_heuristic(ls.pdf, pdf_opaque(m_2, n_4, wo_2, ls.wi, lp, of))
 } else { 1.0 }
 let w_6: f64 = if few { (w_5 * many) } else { w_5 }
-let v = beta.hadamard(f_2).hadamard(ls.radiance).hadamard(tr_2).mul(w_6)
+v = v.hadamard(tr_2).mul(w_6)
 l = if (picks < all_) {
 l.add(acc(sculptis.math.V3.zero(), v, (bounce >= 1), c.clamp).mul(many))
 } else { acc(l, v, (bounce >= 1), c.clamp) }
@@ -2450,10 +2534,12 @@ eval_opaque(m_2, n_4, wo_2, wi_2)
 } else { (sculptis.math.V3.zero(), (n_4, 0.0f64)) }
 let (f_4, of_3) = t_8
 if f_4.max_comp() > 0.0 {
-let tr_4 = shadow(c, po, wi_2, dist, mut st)
+let v = beta.hadamard(f_4).hadamard(le_2).mul(1.0 / lpdf_3)
+let more = worth(c, v, bounce, fur, mut rng)
+let tr_4: sculptis.math.V3 = if more > 0.0 { shadow(c, po, wi_2, dist, mut st).mul(more) } else { sculptis.math.V3.zero() }
 if tr_4.max_comp() > 0.0 {
 let w_8 = power_heuristic(lpdf_3, pdf_opaque(m_2, n_4, wo_2, wi_2, lp, of_3))
-l = acc(l, beta.hadamard(f_4).hadamard(le_2).hadamard(tr_4).mul((w_8 / lpdf_3)), (bounce >= 1), c.clamp)
+l = acc(l, v.hadamard(tr_4).mul(w_8), (bounce >= 1), c.clamp)
 }
 }
 }
@@ -2519,7 +2605,7 @@ after_opaque = false
 blur = 0.0
 guide = false
 }
-(l, albedo, normal, coat, far)
+(l, albedo, normal, far)
 }
 
 @overflow(wrap)
@@ -3096,25 +3182,25 @@ if x <= 0.0031308 { (12.92 * x) } else { ((1.055 * sculptis.elementary.power_of_
 @overflow(wrap)
 pub fn trace_rows(ctx: Ctx, cam: Cam, seed: u64, w: u64, h: u64, spp: u64, aspect: f64, threads: u64) -> Vec<Vec<f32>> needs { sculptis.host.Sys, std.tasks.Tasks } {
 par_rows(h, 1u64, threads, { y => {
-[render_row(ctx, cam, seed, w, h, spp, aspect, y)]
+[render_row(ctx, cam, seed, w, h, spp, aspect, y, Vec.new<Vec<f32>>(), Vec.new<Vec<f32>>(), 0.0)]
 } })
 }
 
 @overflow(wrap)
-pub fn meter(ctx: Ctx, cam: Cam, seed: u64, aspect: f64, threads: u64) -> f64 needs { sculptis.host.Sys, std.tasks.Tasks } {
-let h = 30u64
-let w = sculptis.rt.cmp_clamp((30.0 * aspect).to_u64(), 8u64, 80u64)
-let sum: f64 = 0.0
-let n: f64 = 1e-9
-let rows = trace_rows(ctx, cam, seed, w, h, 4u64, aspect, threads)
-for i in 0..(w * h) {
-let v = pixel(rows[i / w], (i % w), w).lum()
-if (!ctx.clear) || (v > 0.0) {
-sum += sculptis.math.fmin(v, 4.0)
-n += 1.0
-}
-}
-(sum / n)
+/// The light of the picture, the mean luminance of the rows `drawn`, w wide, or if there are none of a small quick render of it
+/// (a white wall in the open is about 1). That is the same whatever size and samples are asked for.
+@overflow(wrap)
+pub fn meter(ctx: Ctx, cam: Cam, seed: u64, aspect: f64, threads: u64, drawn: Vec<Vec<f32>>, wide_: u64) -> f64 needs { sculptis.host.Sys, std.tasks.Tasks } {
+    let small = sculptis.rt.cmp_clamp((30.0 * aspect).to_u64(), 8u64, 80u64)
+    let traced: Vec<Vec<f32>> = if drawn.is_empty() { trace_rows(ctx, cam, seed, small, 30u64, 4u64, aspect, threads) } else { Vec.new<Vec<f32>>() }
+    let w = if drawn.is_empty() { small } else { wide_ }
+    let rows: view Vec<Vec<f32>> = if drawn.is_empty() { traced } else { drawn }
+    let (sum, n): (f64, f64) = (0.0, 1e-9)
+    for y in 0..rows.len() { for x in 0..w { let v = pixel(rows[y], x, w).lum()
+            // Transparent: only where there is something.
+            if !ctx.clear || v > 0.0 { sum += sculptis.math.fmin(v, 4.0)
+                n += 1.0 } } }
+    sum / n
 }
 
 pub fn studio_rig(lo: sculptis.math.V3, hi: sculptis.math.V3, view_: Option<sculptis.math.V3>) -> Vec<sculptis.lang.Light> {
@@ -3220,11 +3306,11 @@ let k = slot[at_3] - 1
 attrs[from_ + i_2].mat = sculptis.rt.u32_of(k.to_i64())
 let at_4 = k
 like[at_4] = like[at_4].wrapping_add(1u64)
-let b = tri_bounds(tris[first + i_2])
-let b_2 = node(b)
+let t_b = tris[first + i_2]
 {
-let lhs = tex[k].0.min(b_2.lo)
-let lhs_2 = tex[k].3.max(b_2.hi)
+let (p1, p2) = (t_b.p0.add(t_b.e1), t_b.p0.add(t_b.e2))
+let lhs = tex[k].0.min(t_b.p0.min(p1).min(p2))
+let lhs_2 = tex[k].3.max(t_b.p0.max(p1).max(p2))
 tex[k].0 = lhs
 tex[k].3 = lhs_2
 }
@@ -3533,7 +3619,7 @@ low(((y * (std.simd.f64x4.splat(0.87) + ((std.simd.f64x4.splat(0.13) * y) * y)))
 }
 
 @overflow(wrap)
-pub fn grow(mut c: Ctx, cam: Cam) {
+pub fn grow(mut c: Ctx, cam: Cam, fast: bool, threads: u64) needs { std.tasks.Tasks } {
 let tris: Vec<Tri> = []
 let attrs: Vec<TriAttr> = []
 let air = c.air.wind != sculptis.math.V3.zero()
@@ -3685,7 +3771,7 @@ x_3 = lhs_3
 }
 i += 1
 }
-c.hair = Bvh.build(move tris, move attrs, true)
+c.hair = if fast { Bvh.plain(move tris, move attrs) } else { Bvh.build(move tris, move attrs, true, threads) }
 }
 
 @overflow(wrap)
@@ -3808,7 +3894,7 @@ lo = lhs_3
 hi = lhs_4
 }
 let ntris = tris.len()
-let bvh = Bvh.build(move tris, move attrs, false)
+let bvh = if rs.fast { Bvh.plain(move tris, move attrs) } else { Bvh.build(move tris, move attrs, false, rs.threads) }
 let t_bvh = clock(start) - t_start
 let ground: Option<(f64, u64)> = if rs.ground && (!rs.transparent) {
 mats.push(rs.ground_mat.clone_clone())
@@ -3821,8 +3907,9 @@ mats.push(sculptis.mesh.Material.default_mat())
 tex.push((sculptis.math.V3.zero(), 1.0, sculptis.math.AXES[0], sculptis.math.AXES[2]))
 }
 let cam = frame_camera(sc, bvh.tris, lo, hi, (w.to_f64() / h.to_f64()))
-if rs.photo { photograph(mut cam, sc, bvh, (w.to_f64() / h.to_f64()), unit) }
+if rs.photo && !rs.fast { photograph(mut cam, sc, bvh, (w.to_f64() / h.to_f64()), unit) }
 let world = sc.world.clone()
+world.dusk = sky_tr(world, world.sun_dir.z, 0.15).mul(0.2)
 let own = !sc.lights.is_empty()
 let sun: bool = ((sc.world.sun_strength > 0.0) || {
 let r_7 = false
@@ -3931,8 +4018,8 @@ r_13
 }) {
 12u64
 } else { rs.bounces }
-let ctx: Ctx = Ctx { draft: rs.draft, bvh: bvh, mats: mats, lights: rlights, world: world, ground: ground, bounces: bounces, clamp: rs.clamp, opaque: opaque, tex: tex, emit_tri: Vec.new<u32>(), emit_le: Vec.new<sculptis.math.V3>(), emit_ng: Vec.new<sculptis.math.V3>(), emit_lum: Vec.new<f64>(), emit_cdf: Vec.new<f64>(), emit_near: Vec.new<u32>(), exp: 1.0, emit_total: 0.0, pix: ((cam.tan_half * 2.0) / h.to_f64()), env: env, edges: edges, imgs: sc.images, clear: rs.transparent, part: false, hair: Bvh.build(Vec.new<Tri>(), Vec.new<TriAttr>(), true), air: sculptis.lang.Air { unit: unit, ..sc.air }, fall: Vec.new<Vec<f32>>() }
-if sculptis.lang.Scene.furry(sc) { grow(mut ctx, cam) }
+let ctx: Ctx = Ctx { draft: rs.draft, few: if rs.frames > 1.0 { 16 } else { 8 }, bvh: bvh, mats: mats, lights: rlights, world: world, ground: ground, bounces: bounces, clamp: rs.clamp, opaque: opaque, tex: tex, emit_tri: Vec.new<u32>(), emit_le: Vec.new<sculptis.math.V3>(), emit_ng: Vec.new<sculptis.math.V3>(), emit_lum: Vec.new<f64>(), emit_cdf: Vec.new<f64>(), emit_near: Vec.new<u32>(), exp: 1.0, emit_total: 0.0, pix: ((cam.tan_half * 2.0) / h.to_f64()), env: env, edges: edges, imgs: sc.images, clear: rs.transparent, part: false, hair: Bvh.build(Vec.new<Tri>(), Vec.new<TriAttr>(), true, 1u64), air: sculptis.lang.Air { unit: unit, ..sc.air }, fall: Vec.new<Vec<f32>>() }
+if sculptis.lang.Scene.furry(sc) { grow(mut ctx, cam, rs.fast, rs.threads) }
 for k in 0..bvh.tris.len() {
 let m_5: view sculptis.mesh.Material = mats[(bvh.attrs[k].mat).to_u64()]
 let le = m_5.emissive.mul(m_5.emission_strength)
@@ -3955,21 +4042,15 @@ ctx.emit_cdf.push(ctx.emit_total)
 }
 }
 }
-let k_2 = 0u64
-let n = ctx.emit_cdf.len()
-while k_2 < n {
-let i_3 = ctx.emit_near.len()
-if (i_3 < n) && ((ctx.emit_cdf[k_2] * n.to_f64()) >= (i_3.to_f64() * ctx.emit_total)) {
-ctx.emit_near.push(sculptis.rt.u32_of(k_2.to_i64()))
-} else { k_2 += 1 }
-}
+ctx.emit_near = near(ctx.emit_cdf)
 let spp: u64 = if (rs.spp < 1) { 1u64 } else { rs.spp }
 let threads: u64 = if (rs.threads > 0) { rs.threads } else { 1u64 }
 let aspect = w.to_f64() / h.to_f64()
+let rows: Vec<Vec<f32>> = if rs.fast { drawn(ctx, cam, w, h, lo, hi, threads) } else { Vec.new<Vec<f32>>() }
 if (!rs.meter) || ((rs.tonemap > 2) && (rs.tonemap < 6)) {
 held.gain = 1.0
 } else if held.gain <= 0.0 {
-let lev = meter(ctx, cam, rs.seed, aspect, threads)
+let lev = meter(ctx, cam, rs.seed, aspect, threads, rows, w)
 let t_15 = if (!studio) {
 (0.0f64, 0.4f64)
 } else if own {
@@ -3988,7 +4069,7 @@ let rgb = draft(ctx, cam, flat, w, h, aspect, exp, threads)
 return Image { w: w, h: h, rgb: rgb, a: Vec.new<u8>(), stats: "render ${w}x$h draft tris=$ntris threads=$threads" }
 }
 }
-if sc.air.much > 0.0 {
+if (sc.air.much > 0.0) && !rs.fast {
 let open: f64 = (if (rs.shutter > 0.0) {
 rs.shutter
 } else {
@@ -4015,11 +4096,14 @@ ctx.clamp = rs.clamp
 ctx.exp = if rs.denoise && (spp < 4096) {
 exp
 } else { 0.0 }
-let rows: Vec<Vec<f32>> = {
+if !rs.fast {
 let ctx_ref_2: view Ctx = ctx
 let cam_ref_2: view Cam = cam
 let seed = sc.render.seed.wrapping_add(moment.wrapping_mul(6364136223846793005u64))
-trace_rows(ctx_ref_2, cam_ref_2, seed, w, h, spp, aspect, threads)
+// A third of fewer than 32 tells a lone picture too little.
+rows = if ctx.exp > 0.0 && spp > (if held.film { SOME } else { 31u64 }) && (!rs.transparent) && moment == 0 && last && ctx.fall.is_empty() {
+two_passes(ctx_ref_2, cam_ref_2, seed, w, h, spp, aspect, threads, held.film)
+} else { trace_rows(ctx_ref_2, cam_ref_2, seed, w, h, spp, aspect, threads) }
 }
 {
 let z_17: u64 = 0
@@ -4053,7 +4137,7 @@ a_2.push((sculptis.rt.min((((v.to_f64() * 255.0) + 0.5)).to_u64(), 255u64)).to_u
 }
 }
 let fall_2: Vec<Vec<f32>> = Vec.new<Vec<f32>>()
-if (h_2 > 0) && (sc.air.much > 0.0) {
+if (h_2 > 0) && (sc.air.much > 0.0) && !rs.fast {
 for i_21 in 0..rows.len() {
 let r_2: view Vec<f32> = rows[i_21]
 let q = sculptis.math.filled((w * 5), 0.0f32)
@@ -4062,7 +4146,7 @@ copy_(mut q, (w * 4), r_2, (w * 13), w)
 fall_2.push(move q)
 }
 }
-if (h_2 > 0) && rs.denoise && (spp_2 < 4096) { rows = denoise(move rows, w, h_2, threads) }
+if (h_2 > 0) && rs.denoise && (spp_2 < 4096) && !rs.fast { rows = denoise(move rows, w, h_2, spp_2, threads) }
 let color = sculptis.math.room<sculptis.math.V3>(w * h_2)
 for i_22 in 0..rows.len() {
 let y = i_22
@@ -4112,7 +4196,8 @@ rgb.push((sculptis.rt.min((c_2.to_f64()).to_u64(), 255u64)).to_u8())
 }
 let stats: str = {
 let out = ""
-out.push("render ${w}x$h_2 spp=$spp_2 bounces=$bounces tris=$ntris lights=$nlights threads=$threads bvh=")
+let how: str = if rs.fast { " drawn (--fast)" } else { "" }
+out.push("render ${w}x$h_2$how spp=$spp_2 bounces=$bounces tris=$ntris lights=$nlights threads=$threads bvh=")
 sculptis.num.put_fixed(t_bvh, 1u64, mut out)
 out.push("ms trace=")
 sculptis.num.put_fixed((t_trace - t_bvh), 1u64, mut out)
@@ -4121,11 +4206,12 @@ sculptis.num.put_fixed((t_dn - t_trace), 1u64, mut out)
 out.push("ms")
 out
 }
+held.shared += (t_dn - t_bvh) * 0.001
 Image { w: w, h: h_2, rgb: rgb, a: a_2, stats: stats }
 }
 
 @overflow(wrap)
-pub fn visibility(sc: sculptis.lang.Scene) -> Visibility {
+pub fn visibility(sc: sculptis.lang.Scene) -> Visibility needs { std.tasks.Tasks } {
 let rs: view sculptis.lang.RenderSettings = sc.render
 let w: u64 = if (rs.width < 8) { 8u64 } else { rs.width }
 let h: u64 = if (rs.height < 8) { 8u64 } else { rs.height }
@@ -4163,7 +4249,7 @@ if tris.is_empty() {
 lo = sculptis.math.V3.splat(-1.0)
 hi = sculptis.math.V3.splat(1.0)
 }
-let bvh = Bvh.build(move tris, move attrs, false)
+let bvh = Bvh.build(move tris, move attrs, false, rs.threads)
 let cam = frame_camera(sc, bvh.tris, lo, hi, (w.to_f64() / h.to_f64()))
 let ground_z: Option<f64> = if rs.ground && (!rs.transparent) { Option<f64>.Some(lo.z) } else { Option<f64>.None }
 let found = sculptis.math.filled(n, (0u64, [std.u64.MAX, std.u64.MAX, 0u64, 0u64]))
@@ -4379,21 +4465,10 @@ k += 1
 }
 
 @overflow(wrap)
-pub fn load(v: Vec<f32>, i: u64) -> simd<f32, 8> {
-if (i + 8) <= v.len() {
-std.simd.f32x8.from_array([v[i], v[i + 1], v[i + 2], v[i + 3], v[i + 4], v[i + 5], v[i + 6], v[i + 7]])
-} else { std.simd.f32x8.splat(0.0f32) }
-}
+pub fn load(v: Vec<f32>, i: u64) -> simd<f32, 8> { if (i + 8) <= v.len() { std.simd.f32x8.load_slice(v[..], i) } else { std.simd.f32x8.splat(0.0f32) } }
 
 @overflow(wrap)
-pub fn load3(v: Vec<f32>, i: u64, n: u64) -> [simd<f32, 8>; 3] {
-[load(v, i), load(v, (i + n)), load(v, (i + (n * 2)))]
-}
-
-@overflow(wrap)
-pub fn store(mut v: Vec<f32>, i: u64, x: simd<f32, 8>) {
-if (i + 8) <= v.len() { sculptis.rt.slice_copy_from_slice(mut v[i..(i + 8)], std.simd.f32x8.to_array(x)) }
-}
+pub fn store(mut v: Vec<f32>, i: u64, x: simd<f32, 8>) { if (i + 8) <= v.len() { std.simd.f32x8.store_slice(x, mut v[..], i) } }
 
 @overflow(wrap)
 pub fn denoise_prep(t: Vec<Vec<f32>>, w: u64, h: u64, y: u64) -> Vec<f32> {
@@ -4447,7 +4522,10 @@ out
 }
 
 @overflow(wrap)
-pub fn denoise(move t: Vec<Vec<f32>>, w: u64, h: u64, threads: u64) -> Vec<Vec<f32>> needs { sculptis.host.Sys, std.tasks.Tasks } {
+pub fn denoise(move t: Vec<Vec<f32>>, w: u64, h: u64, spp: u64, threads: u64) -> Vec<Vec<f32>> needs { sculptis.host.Sys, std.tasks.Tasks } {
+// Half of what the samples differ by in fur is the hairs, which should stay, and not noise.
+let hair = sculptis.math.fmin(0.5 + 1.0 / sculptis.rt.max(spp, 1u64).to_f64(), 1.0)
+for y in 0..t.len() { for x in 0..w { if t[y][w * 8 + x] > 9.0f32 { t[y][w * 3 + x] = (t[y][w * 3 + x].to_f64() * hair).to_f32() } } }
 let tr: view Vec<Vec<f32>> = t
 let from_: Vec<Vec<f32>> = par_rows(h, 1u64, threads, { y => {
 [denoise_prep(tr, w, h, y)]
@@ -4558,184 +4636,167 @@ denoise_band(cur, (base * w), t, w, h, y, step)
 } })
 }
 
-pub const BAND: u64 = 8u64
+/// Rows filtered together. Two pixels are as far from each other as the other way round, so that is worked out once where a
+/// band has both.
+pub const BAND: u64 = 32u64
 
-pub fn apart(p: [simd<f32, 8>; 3], q: [simd<f32, 8>; 3], vp: simd<f32, 8>, vq: simd<f32, 8>, k: f32, rel: f32, least: f32) -> simd<f32, 8> {
-let e: [simd<f32, 8>; 3] = [(p[0] - q[0]), (p[1] - q[1]), (p[2] - q[2])]
-let v = vp + vq
-((({
-let a: [simd<f32, 8>; 3] = e
-let b: [simd<f32, 8>; 3] = e
-(((a[0] * b[0]) + (a[1] * b[1])) + (a[2] * b[2]))
-} - vp) - std.simd.f32x8.select((vp < vq), vp, vq)) / (((std.simd.f32x8.splat(k) * v) + (std.simd.f32x8.splat(rel) * ({
-let a: [simd<f32, 8>; 3] = p
-let b: [simd<f32, 8>; 3] = p
-(((a[0] * b[0]) + (a[1] * b[1])) + (a[2] * b[2]))
-} + {
-let a: [simd<f32, 8>; 3] = q
-let b: [simd<f32, 8>; 3] = q
-(((a[0] * b[0]) + (a[1] * b[1])) + (a[2] * b[2]))
-}))) + std.simd.f32x8.splat(least)))
+/// How much farther apart than their noise explains the `n` values are that `p` has from `i` and `q` from `j` on: each in
+/// three planes `w` apart, with the variance in a fourth. It is the squared distance less the noise's share of it, over `k`
+/// times the noise, plus `rel` times the values' size and `least`. More of that share is the noise of the one that asks, so
+/// with `rel`, `to` has it as `p` sees it and `other` as `q` does, both from `o` on. Without, `to` takes the mean, or
+/// `keep` times what it has if that is more.
+@overflow(wrap)
+pub fn apart(mut to: Vec<f32>, mut other: Vec<f32>, o: u64, n: u64, p: Vec<f32>, i: u64, q: Vec<f32>, j: u64, w: u64, k: f32, rel: f32, least: f32, keep: f32) {
+    let half = std.simd.f32x8.splat(0.5f32)
+    let (kk, rr, ll, was) = (std.simd.f32x8.splat(k), std.simd.f32x8.splat(rel), std.simd.f32x8.splat(least), std.simd.f32x8.splat(keep))
+    let one = std.simd.f32x8.splat(1.0f32)
+    let x = 0u64
+    while x < n {
+        let (a, b) = (i + x, j + x)
+        let vp = load(p, a + w * 3)
+        let vq = load(q, b + w * 3)
+        let v = vp + vq
+        let (p0, p1, p2) = (load(p, a), load(p, a + w), load(p, a + w * 2))
+        let (q0, q1, q2) = (load(q, b), load(q, b + w), load(q, b + w * 2))
+        let (e0, e1, e2) = (p0 - q0, p1 - q1, p2 - q2)
+        let d = e0 * e0 + e1 * e1 + e2 * e2 - std.simd.f32x8.select(vp < vq, vp, vq)
+        if rel > 0.0f32 {
+            let size = p0 * p0 + q0 * q0 + p1 * p1 + q1 * q1 + p2 * p2 + q2 * q2
+            let much = one / (kk * v + rr * size + ll)
+            store(mut to, o + x, (d - vp) * much)
+            store(mut other, o + x, (d - vq) * much) }
+        else {
+            let old = load(to, o + x) * was
+            let e = (d - half * v) / (kk * v + ll)
+            store(mut to, o + x, std.simd.f32x8.select(e > old, e, old)) }
+        x += 8 }
+}
+
+/// Adds to a row of `sums`, from `o` on in each of its planes, `part` apart, what `count` pixels take from as many others:
+/// the four planes `v` has from `i` on, `w` apart, and the weights. Those are both `most` times exp(-distance), nearly, but
+/// 0 from 4 on and never more. The distance is the mean of three by three in `d`, where the rows start at `rows`, or as
+/// surfaces, `far`, if that is more. Where the colour, which `p` has from `j` on, is still mostly noise, surfaces count for
+/// less: a lone pixel on a corner would find none like it.
+@overflow(wrap)
+pub fn take(mut sums: Vec<f32>, o: u64, part: u64, count: u64, d: Vec<f32>, rows: [u64; 3], far: Vec<f32>, p: Vec<f32>, j: u64, v: Vec<f32>, i: u64, w: u64, most: f32) {
+    let zero = std.simd.f32x8.splat(0.0f32)
+    let one = std.simd.f32x8.splat(1.0f32)
+    let two = std.simd.f32x8.splat(2.0f32)
+    let five = std.simd.f32x8.splat(5.0f32)
+    let quarter = std.simd.f32x8.splat(0.25f32)
+    let ninth = std.simd.f32x8.splat(1.0f32 / 9.0f32)
+    let ky = std.simd.f32x8.splat(most)
+    let lanes = std.simd.f32x8.from_array([0.0f32, 1.0f32, 2.0f32, 3.0f32, 4.0f32, 5.0f32, 6.0f32, 7.0f32])
+    let x = 0u64
+    while x < count {
+        let (a, b, c) = (rows[0] + x, rows[1] + x, rows[2] + x)
+        let m = (load(d, a) + load(d, a + 1) + load(d, a + 2) + load(d, b) + load(d, b + 1) + load(d, b + 2) + load(d, c) + load(d, c + 1) + load(d, c + 2)) * ninth
+        let (c0, c1, c2) = (load(p, j + x), load(p, j + x + w), load(p, j + x + w * 2))
+        let size = std.simd.f32x8.splat(1e-4f32) + c0 * c0 + c1 * c1 + c2 * c2
+        let noise = load(p, j + x + w * 3)
+        let off = load(far, x) * ((size + two * noise) / (size + five * noise))
+        let f0 = one - quarter * std.simd.f32x8.select(off > m, off, m)
+        let f1 = std.simd.f32x8.select(f0 > zero, f0, zero)
+        let f = f1 * f1
+        // Lanes past the last count for nothing.
+        let left = std.simd.f32x8.splat((count - x).to_f64().to_f32())
+        let g = std.simd.f32x8.select(left > lanes, f * f * ky, zero)
+        let (s, r) = (o + x, i + x)
+        let s0 = load(sums, s) + load(v, r) * g
+        store(mut sums, s, s0)
+        let s1 = load(sums, s + part) + load(v, r + w) * g
+        store(mut sums, s + part, s1)
+        let s2 = load(sums, s + part * 2) + load(v, r + w * 2) * g
+        store(mut sums, s + part * 2, s2)
+        let s3 = load(sums, s + part * 3) + load(v, r + w * 3) * g * g
+        store(mut sums, s + part * 3, s3)
+        let s4 = load(sums, s + part * 4) + g
+        store(mut sums, s + part * 4, s4)
+        x += 8 }
 }
 
 @overflow(wrap)
+/// BAND rows from y0 of one pass.
+@overflow(wrap)
 pub fn denoise_band(cur: Vec<Vec<f32>>, base: u64, t: Vec<Vec<f32>>, w: u64, h: u64, y0: u64, step: u64) -> Vec<Vec<f32>> {
-let kernel: [f32; 5] = [0.0625f32, 0.25f32, 0.375f32, 0.25f32, 0.0625f32]
-let w3 = base + (w * 3)
-let w4 = w * 4
-let y1 = sculptis.rt.min((y0 + BAND), h)
-let wide = w + 10
-let part = (y1 - y0) * wide
-let sums = sculptis.math.filled(((part * 5) + 8), 0.0f32)
-let dist = sculptis.math.filled((part + (wide * 2)), 0.0f32)
-let col = sculptis.math.filled(wide, 0.0f32)
-let back = step * 2
-let zero = std.simd.f32x8.splat(0.0f32)
-let one = std.simd.f32x8.splat(1.0f32)
-let tap = 0u64
-while tap < 25 {
-let ox = (tap % 5) * step
-let oy = (tap / 5) * step
-let ky = std.simd.f32x8.splat(kernel[tap % 5]) * std.simd.f32x8.splat(kernel[tap / 5])
-let own = tap == 12
-tap += 1
-let lo = sculptis.rt.max(back, ox) - ox
-let hi = sculptis.rt.min((sculptis.rt.max((w + back), ox) - ox), w)
-let top = sculptis.rt.max(back, oy) - oy
-let end = sculptis.rt.min((sculptis.rt.max((h + back), oy) - oy), h)
-if lo >= hi { continue }
-let first = sculptis.rt.max((sculptis.rt.max(y0, 1u64) - 1), top)
-let last = sculptis.rt.min((y1 + 1), end)
-let y: u64 = if own { last } else { first }
-while y < last {
-let p: view Vec<f32> = cur[y]
-let q: view Vec<f32> = cur[((y + oy) - back)]
-let to = ((y + 1) - y0) * wide
-let x = lo
-while x < hi {
-let i = x
-let j = (x + ox) - back
-let d = apart(load3(p, (base + i), w), load3(q, (base + j), w), load(p, (w3 + i)), load(q, (w3 + j)), 0.5f32, 2e-4f32, 3e-6f32)
-store(mut dist, (to + x), d)
-x += 8
-}
-y += 1
-}
-y = sculptis.rt.max(y0, top)
-while y < sculptis.rt.min(y1, end) {
-let from_ = sculptis.rt.max(y, (first + 1)) - 1
-let to_2 = sculptis.rt.min((y + 2), last)
-let x_2 = lo
-while x_2 < hi {
-let s = zero
-let p_2 = from_
-while p_2 < to_2 {
-s = (s + load(dist, ((((p_2 + 1) - y0) * wide) + x_2)))
-p_2 += 1
-}
-store(mut col, (x_2 + 1), s)
-x_2 += 8
-}
-col[lo] = col[lo + 1]
-col[hi + 1] = col[hi]
-let z = (y + oy) - back
-let p_3: view Vec<f32> = cur[y]
-let q_2: view Vec<f32> = cur[z]
-let tp: view Vec<f32> = t[y]
-let tq: view Vec<f32> = t[z]
-let row = (y - y0) * wide
-let mean = one / std.simd.f32x8.splat(((((to_2 - from_) * 3)).to_f64()).to_f32())
-x_2 = lo
-while x_2 < hi {
-let i_2 = x_2
-let j_2 = (x_2 + ox) - back
-let m = ((load(col, x_2) + load(col, (x_2 + 1))) + load(col, (x_2 + 2))) * mean
-let g = ky
-if !own {
-let s_2 = zero
-{
-let a_2 = [(w4, 0.006f32), ((w4 * 2), 0.036f32)]
-for i_1 in 0..a_2.len() {
-let (k, least) = a_2[i_1]
-let i_3 = i_2 + k
-let j_3 = j_2 + k
-s_2 = {
-let a = s_2
-let b = apart(load3(tp, i_3, w), load3(tq, j_3, w), load(tp, (i_3 + (w * 3))), load(tq, (j_3 + (w * 3))), 1.2f32, 0.0f32, least)
-std.simd.f32x8.select((a > b), a, b)
-}
-}
-}
-let c: [simd<f32, 8>; 3] = load3(p_3, (base + i_2), w)
-let l = ((std.simd.f32x8.splat(1e-4f32) + (c[0] * c[0])) + (c[1] * c[1])) + (c[2] * c[2])
-let s_3 = s_2 * (l / (l + (std.simd.f32x8.splat(5.0f32) * load(p_3, (w3 + i_2)))))
-let f: simd<f32, 8> = {
-let a: simd<f32, 8> = (one - (std.simd.f32x8.splat(0.25f32) * {
-let a = s_3
-let b = m
-std.simd.f32x8.select((a > b), a, b)
-}))
-let b = zero
-std.simd.f32x8.select((a > b), a, b)
-}
-let f_2 = f * f
-g = ((f_2 * f_2) * ky)
-}
-let c_2: [simd<f32, 8>; 3] = load3(q_2, (base + j_2), w)
-let o = row + x_2
-{
-let a_4 = [(c_2[0] * g), (c_2[1] * g), (c_2[2] * g), ((load(q_2, (w3 + j_2)) * g) * g), g]
-for i_3 in 0..a_4.len() {
-let v = a_4[i_3]
-let t_2 = load(sums, o) + v
-store(mut sums, o, t_2)
-o += part
-}
-}
-x_2 += 8
-}
-y += 1
-}
-}
-let x_3 = 0u64
-while x_3 < part {
-let o_2 = x_3 + (part * 4)
-let r: simd<f32, 8> = (one / {
-let a = load(sums, o_2)
-let b = std.simd.f32x8.splat(1e-30f32)
-std.simd.f32x8.select((a > b), a, b)
-})
-store(mut sums, o_2, r)
-x_3 += 8
-}
-let out = sculptis.math.room<Vec<f32>>(BAND)
-let y_2 = y0
-while y_2 < y1 {
-let row_2 = sculptis.math.filled((w4 + 8), 0.0f32)
-let k_2 = 0u64
-while k_2 < 4 {
-let x_4 = 0u64
-while x_4 < w {
-let o_3 = ((y_2 - y0) * wide) + x_4
-let r_2 = load(sums, (o_3 + (part * 4)))
-let v_2 = load(sums, (o_3 + (part * k_2))) * r_2
-if k_2 == 3 {
-v_2 = (v_2 * r_2)
-v_2 = std.simd.f32x8.sqrt((v_2 * std.simd.f32x8.sqrt((v_2 * load(cur[y_2], (w3 + x_4))))))
-}
-store(mut row_2, ((w * k_2) + x_4), v_2)
-x_4 += 8
-}
-k_2 += 1
-}
-out.push(move row_2)
-y_2 += 1
-}
-out
+    let kernel: [f32; 3] = [0.375f32, 0.25f32, 0.0625f32]
+    let w4 = w * 4
+    let y1 = sculptis.rt.min(y0 + BAND, h)
+    // Rows of the band's own images are `wide` apart, so that lanes past a row's end stay off the next: weighted sums of
+    // three channels and of the variance, then of the weights.
+    let wide = w + 10
+    let part = (y1 - y0) * wide
+    let sums = sculptis.math.filled(part * 5 + 8, 0.0f32)
+    // Colour distances of three rows for each tap, each as both see them. The first and the last count twice.
+    let da = sculptis.math.filled(wide * 39 + 8, 0.0f32)
+    let db = sculptis.math.filled(wide * 39 + 8, 0.0f32)
+    // How far a row's pixels are from those they meet as surfaces.
+    let far = sculptis.math.filled(wide, 0.0f32)
+    let none: Vec<f32> = []
+    let back = step * 2
+    // The taps are 5 by 5 around the pixel, without the corners, which count next to nothing. Those before the middle one
+    // are the others the other way round. All of a row before the next, as its pixels are near at hand then.
+    let y = if y0 > back { y0 - back } else { 0u64 }
+    while y < y1 {
+        for tap in 12..25 {
+            // Pixel (x, y) meets (x + ox - back, y + down), for x from lo to hi, y up to end.
+            let ox = (tap % 5) * step
+            let down = (tap / 5) * step - back
+            let i = if tap % 5 > 2 { tap % 5 - 2 } else { 2 - tap % 5 }
+            let j = tap / 5 - 2
+            let lo = sculptis.rt.max(back, ox) - ox
+            let hi = sculptis.rt.min(sculptis.rt.max(w + back, ox) - ox, w)
+            let start = sculptis.rt.max(y0, down) - down
+            if i + j > 3 || lo >= hi || y < start || y + down >= h { continue }
+            let most = kernel[i] * kernel[j]
+            let end = h - down
+            // Whole lanes; a row has room for those past its end.
+            let count = hi - lo
+            let to = lo + ox - back
+            let n = (count + 7) / 8 * 8
+            let at = (tap - 12) * 3
+            let first = sculptis.rt.max(start, 1u64) - 1
+            let next = if y == start { first } else { y + 1 }
+            while next < sculptis.rt.min(y + 2, end) {
+                let o = (at + next % 3) * wide + 1
+                apart(mut da, mut db, o, n, cur[next], base + lo, cur[next + down], base + to, w, 0.5f32, 2e-4f32, 3e-6f32, 0.0f32)
+                da[o - 1] = da[o]
+                da[o + count] = da[o + count - 1]
+                db[o - 1] = db[o]
+                db[o + count] = db[o + count - 1]
+                next += 1 }
+            let z = y + down
+            // Albedo from plane 4, normal from 8, each before its variance. Normals may differ more, so that curved
+            // surfaces are averaged over enough pixels.
+            apart(mut far, mut none, 0u64, n, t[y], w4 + lo, t[z], w4 + to, w, 2.5f32, 0.0f32, 0.006f32, 0.0f32)
+            apart(mut far, mut none, 0u64, n, t[y], w4 * 2 + lo, t[z], w4 * 2 + to, w, 2.5f32, 0.0f32, 0.036f32, 1.0f32)
+            // Each takes from the other, by the mean distance of the 3x3 pixels around both; the middle one is its own
+            // other.
+            let rows: [u64; 3] = [(at + (sculptis.rt.max(y, first + 1) - 1) % 3) * wide, (at + y % 3) * wide, (at + sculptis.rt.min(y + 1, end - 1) % 3) * wide]
+            if tap > 12 && y >= y0 { take(mut sums, (y - y0) * wide + lo, part, count, da, rows, far, cur[y], base + lo, cur[z], base + to, w, most) }
+            if z >= y0 && z < y1 { take(mut sums, (z - y0) * wide + to, part, count, db, rows, far, cur[z], base + to, cur[y], base + lo, w, most) } }
+        y += 1 }
+    let one = std.simd.f32x8.splat(1.0f32)
+    let out = sculptis.math.room<Vec<f32>>(BAND)
+    for y in y0..y1 {
+        let row = sculptis.math.filled(w4 + 8, 0.0f32)
+        // In this order, as lanes past a plane's end reach into the next.
+        for k in 0..4 { let x = 0u64
+            while x < w {
+                let o = (y - y0) * wide + x
+                let r = one / (load(sums, o + part * 4) + std.simd.f32x8.splat(1e-30f32))
+                let v = load(sums, o + part * k) * r
+                if k == 3 {
+                    // Neighbours averaged before share noise, so less of it goes than the weights say.
+                    v = v * r
+                    v = std.simd.f32x8.sqrt(v * std.simd.f32x8.sqrt(v * load(cur[y], base + w * 3 + x))) }
+                store(mut row, w * k + x, v)
+                x += 8 } }
+        out.push(move row) }
+    out
 }
 
-pub const KEEP: f64 = 0.7
-
+/// How many pixels in a row get the same number of samples.
 pub const BLOCK: u64 = 8u64
 
 pub struct Sum {
@@ -4745,7 +4806,8 @@ pub struct Sum {
     pub an: sculptis.math.V3
     pub l2: sculptis.math.V3
     pub hits: u64
-    pub furry: u64
+    /// How many it gets that others do not.
+    pub more: u64
 }
 
 @overflow(wrap)
@@ -4758,14 +4820,14 @@ let (o, d) = Cam.ray(cam, px, py, aspect)
 if (cam.aperture > 0.0) && (!cam.ortho) {
 let fp = cam.pos.add(d.mul((cam.focus / d.dot(cam.fwd))))
 let r = (cam.aperture * 0.5) * (sculptis.math.Rng.f(mut p.rng)).sqrt()
-let phi = (2.0 * sculptis.math.PI) * sculptis.math.Rng.f(mut p.rng)
-o = cam.pos.add(cam.right.mul((r * sculptis.elementary.trig_of_cos(phi)))).add(cam.up.mul((r * sculptis.elementary.trig_of_sin(phi))))
+let (x, y) = circle(sculptis.math.Rng.f(mut p.rng), r)
+o = cam.pos.add(cam.right.mul(x)).add(cam.up.mul(y))
 d = fp.sub(o).norm()
 }
 let t_3 = if c.draft { let hit = intersect_scene(c, o, d, 1e30, mut st)
 let far: f64 = if hit is .Some(q) { q.0 } else { 1e30 }
-(glance(c, d, hit), sculptis.math.V3.zero(), sculptis.math.V3.zero(), false, far) } else { trace(c, o, d, mut p.rng, mut st) }
-let (l, a, n, fur, z) = t_3
+(glance(c, d, hit), sculptis.math.V3.zero(), sculptis.math.V3.zero(), far) } else { trace(c, o, d, mut p.rng, mut st) }
+let (l, a, n, z) = t_3
 if !c.fall.is_empty() {
 far.push(if (z < 0.0) {
 std.f32.MAX
@@ -4773,7 +4835,6 @@ std.f32.MAX
 ((z * d.dot(cam.fwd))).to_f32()
 })
 }
-p.furry = (p.furry + (if fur { 1u64 } else { 0u64 }))
 if !(c.clear && (z > 1e29)) {
 let l_2: sculptis.math.V3 = {
 let c_2 = l
@@ -4796,96 +4857,137 @@ p.hits += 1
 }
 
 @overflow(wrap)
-pub fn render_row(ctx_ref: Ctx, cam_ref: Cam, seed: u64, w: u64, h: u64, spp: u64, aspect: f64, y: u64) -> Vec<f32> {
-let falls = !ctx_ref.fall.is_empty()
-let rc: Vec<f32> = sculptis.math.filled(((w * if falls {
-20u64
-} else if ctx_ref.clear {
-13u64
-} else {
-12u64
-}) + 8), 0.0f32)
-let far: Vec<f32> = []
-let st: [(u32, f32); 512] = [(0u32, 0.0f32); 512]
-let sums = Vec.with_capacity<Sum>(BLOCK)
-let from_ = 0u64
-while from_ < w {
-let to = sculptis.rt.min((from_ + BLOCK), w)
-sums.clear()
-let x = from_
-while x < to {
-let at = (y * w) + x
-sums.push(Sum { rng: sculptis.math.Rng.new((seed.wrapping_mul(11400714819323198485u64) ^ at), (at + 1)), acc: sculptis.math.V3.zero(), aa: sculptis.math.V3.zero(), an: sculptis.math.V3.zero(), l2: sculptis.math.V3.zero(), hits: 0u64, furry: 0u64 })
-x += 1
+/// The sums that a mean from i on, of `n` samples, and its variance came from.
+@overflow(wrap)
+pub fn undo(t: Vec<f32>, i: u64, w: u64, n: f64, mut sum: sculptis.math.V3) -> f64 {
+    let m = pixel(t, i, w)
+    sum = m.mul(n)
+    (t[i + w * 3].to_f64() * n + m.len2()) * n
 }
-let n = 0u64
-let goal: u64 = if ((falls || (spp < 16)) || (ctx_ref.exp <= 0.0)) { spp } else { (spp / 4) }
-let least: f64 = 0.003
-loop {
-let k = ctx_ref.exp / goal.to_f64()
-let rough: f64 = 0.0
-for i_1 in 0..sums.len() {
-let i = i_1
-let s = n
-while s < goal {
-sample(ctx_ref, cam_ref, mut sums[i_1], (w, h, (from_ + i), y), aspect, s, mut st, mut far)
-s += 1
+
+/// One row of the image: colour, albedo and normal, each with its variance, then coverage. If there `was` a picture of
+/// `spp` samples, each pixel gets after them as many as `more` says, times `by`.
+@overflow(wrap)
+pub fn render_row(c: Ctx, cam: Cam, seed: u64, w: u64, h: u64, spp: u64, aspect: f64, y: u64, was: Vec<Vec<f32>>, more: Vec<Vec<f32>>, by: f64) -> Vec<f32> {
+    let falls = !c.fall.is_empty()
+    let again = !was.is_empty()
+    let rc: Vec<f32> = sculptis.math.filled(w * (if falls { 20u64 } else if c.clear { 13u64 } else { 12u64 }) + 8, 0.0f32)
+    let far: Vec<f32> = []
+    let st: [(u32, f32); 512] = [(0u32, 0.0f32); 512]
+    let sums = Vec.with_capacity<Sum>(w)
+    for x in 0..w { let at = y * w + x
+        let zero = sculptis.math.V3.zero()
+        sums.push(Sum { rng: sculptis.math.Rng.new(seed.wrapping_mul(11400714819323198485u64) ^ at, (at + 1) ^ (if again { 1u64 << 40 } else { 0u64 })), acc: zero, aa: zero, an: zero, l2: zero, hits: 0u64, more: 0u64 }) }
+    // First a quarter of the samples, or half of a few. Where these differ little, in a block and those beside it, that is
+    // enough, or half of them is. By its own alone, a block that missed the light would stop too early.
+    // Half of a few would show in a film, as it flickers.
+    let n = (w + BLOCK - 1) / BLOCK
+    let done = sculptis.math.filled(n, 0u64)
+    let rough = sculptis.math.filled(n, 0.0f64)
+    let goal: u64 = if falls || spp < c.few || c.exp <= 0.0 { spp } else if spp < 16 { (spp + 1) / 2 } else { spp / 4 }
+    let least: f64 = -1e30
+    if again { goal = spp
+        done = sculptis.math.filled(n, spp)
+        let rest: f64 = 0.5
+        let t: view Vec<f32> = was[y]
+        for x in 0..w { let k = spp.to_f64()
+            let a = undo(t, x, w, k, mut sums[x].acc)
+            let b = undo(t, x + w * 4, w, k, mut sums[x].aa)
+            let d = undo(t, x + w * 8, w, k, mut sums[x].an)
+            sums[x].l2 = sculptis.math.v3(a, b, d)
+            sums[x].hits = spp
+            // What a pixel does not get in whole samples goes to the next.
+            rest += by * more[y][x].to_f64()
+            while rest >= 1.0 { rest -= 1.0
+                sums[x].more += 1 } } }
+    loop {
+        let k = c.exp / goal.to_f64()
+        for b in 0..n {
+            // The first and the last have themselves beside them.
+            if rough[if b > 0 { b - 1 } else { 0u64 }] + rough[b] + rough[sculptis.rt.min(b + 1, n - 1)] < 3.0 * least { continue }
+            let from_ = b * BLOCK
+            let to = sculptis.rt.min(from_ + BLOCK, w)
+            let sum: f64 = 0.0
+            for x in from_..to { let s = done[b]
+                let end = goal + sums[x].more
+                while s < end { sample(c, cam, mut sums[x], (w, h, x, y), aspect, s, mut st, mut far)
+                    s += 1 }
+                // The variance of one sample as the eye has it, for which the dark counts more.
+                let m = sums[x].acc.mul(k).len2()
+                let part = sums[x].hits.to_f64() / goal.to_f64()
+                sum += part * (1.0 - part) + (sums[x].l2.x * k * c.exp - m) / (m.sqrt() + 0.05) }
+            rough[b] = sum / (to - from_).to_f64()
+            done[b] = goal }
+        if goal >= spp { break }
+        if goal < spp / 2 { goal = spp / 2
+            least = 0.003 }
+        else { goal = spp
+            least = if spp < 16 { 0.01 } else { 0.015 } } }
+    for x in 0..w { let p: view Sum = sums[x]
+        let inv = 1.0 / sculptis.rt.max(p.hits, 1u64).to_f64()
+        let part = p.hits.to_f64() / done[x / BLOCK].to_f64()
+        let k: f64 = if c.part { part } else { 1.0 }
+        // Variances of the pixel means, over the three channels.
+        let all_ = [(p.acc, p.l2.x), (p.aa, p.l2.y), (p.an, p.l2.z)]
+        for i in 0..3 { let (m, s) = all_[i]
+            let v = sculptis.math.fmax(s * inv - m.mul(inv).len2(), 0.0) * inv
+            set_pixel(mut rc, x + w * 4 * i, w, m.mul(inv).mul(k), v * k * k) }
+        if c.clear { rc[x + w * 12] = part.to_f32() } }
+    if falls { strew(c.fall, far, spp, w, y, mut rc) }
+    rc
 }
-let m = sums[i_1].acc.mul(k).len2()
-let part = (sums[i_1].hits).to_f64() / goal.to_f64()
-rough += ((part * (1.0 - part)) + ((((sums[i_1].l2.x * k) * ctx_ref.exp) - m) / ((m).sqrt() + 0.05)))
+
+/// Adds to `sum` the light and the noise of pixel i of row `a`, and one, each times how like pixel j of row `b` it is in
+/// albedo and normal, from 0 to 1.
+@overflow(wrap)
+pub fn liken(a: Vec<f32>, i: u64, b: Vec<f32>, j: u64, w: u64, mut sum: sculptis.math.V3) {
+    let (p, q) = (w * 4, w * 8)
+    let to = pixel(b, j + q, w)
+    let far = 1.0 + 30.0 * (pixel(a, i + p, w).sub(pixel(b, j + p, w)).len2() + pixel(a, i + q, w).sub(to).len2() * 2.0 / (1.0 + to.len2()))
+    sum = sum.add(sculptis.math.v3(pixel(a, i, w).len(), a[i + w * 3].to_f64(), 1.0).mul(1.0 / (far * far)))
 }
-n = goal
-if (n >= spp) || (rough < (least * (to - from_).to_f64())) { break }
-goal = if (least > 0.01) {
-spp
-} else { (spp / 2) }
-least = 0.015
+
+/// The fewest samples a pixel that tell where a picture needs the others: four, as those are spread evenly.
+pub const SOME: u64 = 4
+
+/// How much one more sample would do for each pixel of row y of a picture that has `some` a pixel: the noise around it as
+/// the eye has it, by how many pixels there are like it for the denoiser to average. Its own is left out, as a pixel that
+/// missed the light by chance would get fewer, and the picture darker. Last, how many more bring the row to `spp`, fewer
+/// if it has little noise, and the sum of all before.
+@overflow(wrap)
+pub fn lack(t: Vec<Vec<f32>>, w: u64, some: u64, spp: u64, exp: f64, y: u64) -> Vec<f32> {
+    let out = sculptis.math.filled(w + 4, 0.0f32)
+    let sums = sculptis.math.V3.zero()
+    for x in 0..w { let sum = sculptis.math.V3.zero()
+        for k in 0..9 { if k == 4 { continue }
+            // The picture's edge counts twice.
+            let i = sculptis.rt.cmp_clamp(x + k % 3, 1u64, w)
+            let j = sculptis.rt.cmp_clamp(y + k / 3, 1u64, t.len())
+            liken(t[j - 1], i - 1, t[y], x, w, mut sum) }
+        // The variance of one sample.
+        let v = sum.y * exp * exp * some.to_f64() / (sum.x * exp + sum.z * 0.05)
+        // Where all is noise, what differs from place to place is chance.
+        let k = (sculptis.math.fmin(v, 0.2) / (sum.z + 1.0)).sqrt()
+        // A sample of fur (see `denoise`) takes longer than others.
+        if t[y][x + w * 8] > 9.0f32 { k *= 0.6 }
+        out[x] = k.to_f32()
+        sums = sums.add(sculptis.math.v3(sculptis.math.fmin(v.sqrt() * (spp.to_f64() * 1.7 + 23.0), (spp - some).to_f64() * 1.15), k, k)) }
+    set_pixel(mut out, w, 1u64, sums, 0.0)
+    out
 }
-for i_3 in 0..sums.len() {
-let i_2 = i_3
-let p: view Sum = sums[i_3]
-let inv = 1.0 / (sculptis.rt.max(p.hits, 1u64)).to_f64()
-let hair = 1.0 - ((KEEP * inv) * (p.furry).to_f64())
-let part_2 = (p.hits).to_f64() / n.to_f64()
-let c: f64 = if ctx_ref.part { part_2 } else { 1.0 }
-let x_2 = from_ + i_2
-{
-let k_2 = 0u64
-let m_3 = p.acc
-let v: f64 = ({
-let s_2 = p.l2.x
-let m_2 = p.acc
-(sculptis.math.fmax(((s_2 * inv) - m_2.mul(inv).len2()), 0.0) * inv)
-} * hair)
-set_pixel(mut rc, (x_2 + (w * k_2)), w, m_3.mul(inv).mul(c), ((v * c) * c))
-}
-{
-let k_2 = 4u64
-let m_3 = p.aa
-let v: f64 = {
-let s_2 = p.l2.y
-let m_2 = p.aa
-(sculptis.math.fmax(((s_2 * inv) - m_2.mul(inv).len2()), 0.0) * inv)
-}
-set_pixel(mut rc, (x_2 + (w * k_2)), w, m_3.mul(inv).mul(c), ((v * c) * c))
-}
-{
-let k_2 = 8u64
-let m_3 = p.an
-let v: f64 = {
-let s_2 = p.l2.z
-let m_2 = p.an
-(sculptis.math.fmax(((s_2 * inv) - m_2.mul(inv).len2()), 0.0) * inv)
-}
-set_pixel(mut rc, (x_2 + (w * k_2)), w, m_3.mul(inv).mul(c), ((v * c) * c))
-}
-if ctx_ref.clear { rc[(x_2 + (w * 12))] = part_2.to_f32() }
-}
-from_ = to
-}
-if falls { strew(ctx_ref.fall, far, spp, w, y, mut rc) }
-rc
+
+/// The rows in two passes: the first tells how many samples each pixel gets in the second. A film's first is short, and a
+/// lone picture gets a tenth fewer in the second.
+@overflow(wrap)
+pub fn two_passes(ctx: Ctx, cam: Cam, seed: u64, w: u64, h: u64, spp: u64, aspect: f64, threads: u64, film: bool) -> Vec<Vec<f32>> needs { sculptis.host.Sys, std.tasks.Tasks } {
+    let some: u64 = if film { SOME } else { spp / 3 }
+    let part: f64 = if film { 1.0 } else { 0.9 }
+    let rows = trace_rows(ctx, cam, seed, w, h, some, aspect, threads)
+    let more = par_rows(h, 1u64, threads, { y => { [lack(rows, w, some, spp, ctx.exp, y)] } })
+    let sum = sculptis.math.V3.zero()
+    for r in more { sum = sum.add(pixel(r, w, 1u64)) }
+    let by = part * sum.x / (sum.y + 1e-30)
+    par_rows(h, 1u64, threads, { y => { [render_row(ctx, cam, seed, w, h, some, aspect, y, rows, more, by)] } })
 }
 
 pub fn clock(start: f64) -> f64 needs { sculptis.host.Sys, std.tasks.Tasks } {
@@ -4924,149 +5026,223 @@ let b = o.sub(e)
 Ray { o: [(a.x).to_f32(), (a.y).to_f32(), (a.z).to_f32()], f: [(b.x).to_f32(), (b.y).to_f32(), (b.z).to_f32()], i: [(i.x).to_f32(), (i.y).to_f32(), (i.z).to_f32()], best: best, sp: 1u64 }
 }
 
+/// The triangles alone, for what looks for no rays.
+pub fn Bvh.plain(move tris: Vec<Tri>, move attrs: Vec<TriAttr>) -> Bvh { Bvh { wides: Vec.new<Wide>(), quads: Vec.new<Quad>(), locks: Vec.new<Lock>(), tris: tris, attrs: attrs } }
+
+/// A part of a tree: its boxes, the number of the first, how deep it is, the box around them and the one around their
+/// middles, and once it is worked out, its nodes and the numbers of its triangles in order. If it was halved, its first node
+/// and which parts are its two sides.
+pub struct Bough {
+    pub boxes: Vec<Bin>
+    pub from: u64
+    pub deep: u64
+    pub all_: Bin
+    pub mids: Bin
+    pub nodes: Vec<Node>
+    pub order: Vec<u32>
+    pub sides: (u64, u64)
+}
+
+pub fn Bough.of(move boxes: Vec<Bin>, from: u64, deep: u64, all_: Bin, mids: Bin) -> Bough {
+    Bough { boxes: boxes, from: from, deep: deep, all_: all_, mids: mids, nodes: [], order: [], sides: (0u64, 0u64) }
+}
+
+/// The tree of some triangles by their boxes. With several threads the largest parts are halved first, each on one, and then
+/// what is left is worked out side by side; the tree is the same for any number.
+pub fn grown(move boxes: Vec<Bin>, all_: Bin, mids: Bin, most: u64, threads: u64) -> (Vec<Node>, Vec<u32>) needs { std.tasks.Tasks } {
+    let tree: Vec<Bough> = [Bough.of(move boxes, 0u64, 0u64, all_, mids)]
+    let wide = 1u64
+    while wide < threads * 2 && threads > 1 {
+        let large: Vec<u64> = []
+        for i in 0..tree.len() { if tree[i].boxes.len() > 10000 { large.push(i) } }
+        if large.is_empty() { break }
+        let held: view Vec<Bough> = tree
+        let two = std.tasks.par_map_dynamic(large, 1u64, { i => split(held[i], most, true) })
+        for k in 0..large.len() {
+            let i = large[k]
+            let (nodes, order, sides) = std.mem.replace(mut two[k], ([], [], []))
+            tree[i].boxes = []
+            tree[i].nodes = nodes
+            tree[i].order = order
+            if sides.len() == 2 {
+                tree[i].sides = (tree.len(), tree.len() + 1)
+                sides.reverse()
+                while move sides.try_pop() is .Some(b) { tree.push(move b) } } }
+        wide *= 2 }
+    let last: Vec<u64> = []
+    for i in 0..tree.len() { if tree[i].nodes.is_empty() { last.push(i) } }
+    let held: view Vec<Bough> = tree
+    let done: Vec<(Vec<Node>, Vec<u32>, Vec<Bough>)> = []
+    if threads > 1 { done = std.tasks.par_map_dynamic(last, 1u64, { i => split(held[i], most, false) }) } else { done.push(split(held[0], most, false)) }
+    for k in 0..last.len() {
+        let (nodes, order, _) = std.mem.replace(mut done[k], ([], [], []))
+        tree[last[k]].boxes = []
+        tree[last[k]].nodes = nodes
+        tree[last[k]].order = order }
+    if tree.len() == 1 { return (std.mem.take(mut tree[0].nodes), std.mem.take(mut tree[0].order)) }
+    let nodes: Vec<Node> = []
+    let order: Vec<u32> = []
+    // The parts from the first on, each before its sides, and the node that each is the second side of.
+    let todo: Vec<(u64, u64)> = [(0u64, std.u64.MAX)]
+    while todo.try_pop() is .Some((i, up)) {
+        let ni = nodes.len()
+        if up < ni { nodes[up].start = (ni - up).to_u32() }
+        for q in 0..tree[i].nodes.len() { nodes.push(tree[i].nodes[q]) }
+        for q in 0..tree[i].order.len() { order.push(tree[i].order[q]) }
+        tree[i].nodes = []
+        tree[i].order = []
+        let (a, b) = tree[i].sides
+        if b > 0 {
+            todo.push((b, ni))
+            todo.push((a, std.u64.MAX)) } }
+    (nodes, order)
+}
+
+/// The nodes of a part and the numbers of its triangles in order. Of the two sides of a node, the first is the next node and
+/// the second `start` further on. If `once`, only the first node and its two sides.
 @overflow(wrap)
-pub fn Bvh.build(move tris: Vec<Tri>, move attrs: Vec<TriAttr>, hair: bool) -> Bvh {
+pub fn split(of: Bough, most: u64, once: bool) -> (Vec<Node>, Vec<u32>, Vec<Bough>) {
+    let boxes: Vec<Bin> = of.boxes.clone()
+    let from = of.from
+    let n = boxes.len()
+    // Of the bins of each axis: the box, how many are in it, and the box with those after it.
+    let bins = sculptis.math.filled(BINS * 3, none())
+    let counts = sculptis.math.filled(BINS * 3, 0u64)
+    let tail = sculptis.math.filled(BINS * 3, none())
+    let nodes = sculptis.math.room<Node>(if once { 1u64 } else { n })
+    let far = std.simd.f32x4.splat(2048.0f32)
+    // The node it is the second of, start, end, how deep it is, and the boxes as in `at`.
+    let stack: Vec<(u64, u64, u64, u64, Bin, Bin)> = []
+    stack.push((std.u64.MAX, 0u64, n, of.deep, of.all_, of.mids))
+    while stack.try_pop() is .Some((up, s, e, deep, all_, mids)) {
+        let ni = nodes.len()
+        if up < ni { nodes[up].start = (ni - up).to_u32() }
+        let count = e - s
+        let whole = ends(all_)
+        nodes.push(Node { b: whole, start: (from + s).to_u32(), count: count.to_u32() })
+        if count <= most { continue }
+        // Along an axis without length all are in the first bin.
+        let size = std.simd.f32x4.splat(0.0f32) - mids.up - mids.lo
+        let scale = std.simd.f32x4.select(size > std.simd.f32x4.splat(1e-12f32), std.simd.f32x4.splat(BINS.to_f64().to_f32()) / size, std.simd.f32x4.splat(0.0f32))
+        for b in 0..bins.len() {
+            bins[b] = none()
+            counts[b] = 0u64 }
+        // Of very many, some tell enough.
+        let step = count / MANY + 1
+        let seen = 0u64
+        let i = s
+        while i < e {
+            let bx = boxes[i]
+            // Its bin and 2048, whose last twelve bits are the fraction.
+            let p = std.simd.f32x4.to_array((bx.lo - bx.up - mids.lo) * scale + far)
+            for axis in 0..3 {
+                let b = sculptis.rt.min((p[axis % 4].to_bits() >> 12 & 15).to_u64(), BINS - 1) + axis * BINS
+                bins[b] = both(bins[b], bx)
+                counts[b] += 1 }
+            seen += 1
+            i += step }
+        let best: f64 = 1e300
+        let (best_axis, best_split) = (0u64, 0u64)
+        for axis in 0..3 {
+            let first = axis * BINS
+            let sum = none()
+            let b = BINS
+            while b > 0 {
+                b -= 1
+                sum = both(sum, bins[first + b])
+                tail[first + b] = sum }
+            sum = none()
+            let some = 0u64
+            for cut in 1..BINS {
+                let more = counts[first + cut - 1]
+                some += more
+                // Past an empty bin the parts are those of the split before.
+                if more > 0 && some < seen {
+                    sum = both(sum, bins[first + cut - 1])
+                    let cost = area(ends(sum)) * some.to_f64() + area(ends(tail[first + cut])) * (seen - some).to_f64()
+                    if cost < best {
+                        best = cost
+                        best_axis = axis
+                        best_split = cut } } } }
+        let same = best >= 1e299
+        if (same || best >= area(whole) * seen.to_f64() * 1.2) && count <= 16 { continue }
+        // Where all middles coincide, or the tree gets too deep, it is split halfway.
+        let half = if same || deep >= DEEP { count / 2 } else { 0u64 }
+        let (mid, b) = (s, e)
+        let (a1, m1, a2, m2) = (none(), none(), none(), none())
+        while mid < b {
+            let bx = boxes[mid]
+            let c = bx.lo - bx.up
+            let m = Bin { lo: c, up: bx.up - bx.lo }
+            // As its bin is below the split.
+            let after = if half > 0 { mid - s >= half } else { (std.simd.f32x4.to_array((c - mids.lo) * scale + far)[best_axis % 4].to_bits() >> 12 & 15).to_u64() >= best_split }
+            if after {
+                a2 = both(a2, bx)
+                m2 = both(m2, m)
+                b -= 1
+                boxes.swap(mid, b) }
+            else {
+                a1 = both(a1, bx)
+                m1 = both(m1, m)
+                mid += 1 } }
+        nodes[ni].count = 0u32
+        if once {
+            let (x, y) = (sculptis.math.room<Bin>(mid), sculptis.math.room<Bin>(n - mid))
+            for q in 0..mid { x.push(boxes[q]) }
+            for q in mid..n { y.push(boxes[q]) }
+            return (nodes, [], [Bough.of(move x, from, deep + 1, a1, m1), Bough.of(move y, from + mid, deep + 1, a2, m2)]) }
+        stack.push((ni, mid, e, deep + 1, a2, m2))
+        stack.push((std.u64.MAX, s, mid, deep + 1, a1, m1)) }
+    let order = sculptis.math.room<u32>(n)
+    for b in boxes { order.push(std.simd.f32x4.to_array(b.lo)[3].to_bits() ^ 0x40000000u32) }
+    (nodes, order, [])
+}
+
+pub const BINS: u64 = 12u64
+/// More boxes than this do not tell better where a node is split.
+pub const MANY: u64 = 1u64 << 14u64
+
+@overflow(wrap)
+pub fn Bvh.build(move tris: Vec<Tri>, move attrs: Vec<TriAttr>, hair: bool, threads: u64) -> Bvh needs { std.tasks.Tasks } {
 let n = tris.len()
-let boxes = sculptis.math.room<(simd<f64, 4>, simd<f64, 4>)>(n)
-for i_1 in 0..tris.len() {
-let t = tris[i_1]
-let b = tri_bounds(t)
-let r: simd<f64, 4> = std.simd.f64x4.splat(if hair {
-t.e2.x
+let boxes = sculptis.math.room<Bin>(n)
+let (all_, mids) = (none(), none())
+for i in 0..n {
+let b = boxed(tris[i], hair, i.to_u32())
+all_ = both(all_, b)
+mids = both(mids, middle(b))
+boxes.push(b)
+}
+let (nodes, idx) = grown(move boxes, all_, mids, if hair { 8u64 } else { 4u64 }, threads)
+// Into the order of the tree, in place: round each circle of those that take the place of the next. The top bit marks the
+// ones done.
+let done = 1u32 << 31u32
+for i in 0..n {
+if idx[i] >= done { continue }
+let (t, a) = (tris[i], attrs[i])
+let j = i
+while idx[j] < done {
+let k = idx[j]
+idx[j] = k | done
+let from = k.to_u64()
+if from == i {
+tris[j] = t
+attrs[j] = a
 } else {
-0.0
-})
-boxes.push(((b.0 - r), (b.1 + r)))
+tris[j] = tris[from]
+attrs[j] = attrs[from]
 }
-let idx = sculptis.math.iota32(sculptis.rt.u32_of(n.to_i64()))
-let bins = sculptis.math.filled((Bvh.build_B * 3), none())
-let counts = sculptis.math.filled((Bvh.build_B * 3), 0u64)
-let tail = sculptis.math.filled(Bvh.build_B, none())
-let nodes = sculptis.math.room<Node>(n)
-let stack: Vec<(u64, u64, u64, u64, (simd<f64, 4>, simd<f64, 4>))> = Vec.new<(u64, u64, u64, u64, (simd<f64, 4>, simd<f64, 4>))>()
-let (all_, mids) = around(boxes, 0u64, n)
-nodes.push(node(all_))
-stack.push((0u64, 0u64, n, 0u64, mids))
-while stack.try_pop() is .Some((ni, s, e, deep, (clo, chi))) {
-let at_3 = ni
-let count = e - s
-if count <= 4 {
-nodes[at_3].start = sculptis.rt.u32_of(s.to_i64())
-nodes[at_3].count = sculptis.rt.u32_of(count.to_i64())
-continue
-}
-let size = chi - clo
-let zero = std.simd.f64x4.splat(0.0)
-let scale = std.simd.f64x4.select((size > std.simd.f64x4.splat(1e-12)), (std.simd.f64x4.splat((Bvh.build_B).to_f64()) / size), zero)
-for b_2 in 0..bins.len() {
-bins[b_2] = none()
-counts[b_2] = 0u64
-}
-let k = s
-while k < e {
-let bx = boxes[k]
-let at: [f64; 4] = {
-let bx_2 = bx
-std.simd.f64x4.to_array(((middle(bx_2) - clo) * scale))
-}
-{
-let a_5 = [0u64, 1u64, 2u64]
-for i_4 in 0..a_5.len() {
-let axis = a_5[i_4]
-let b_3 = sculptis.rt.min((at[axis % 4]).to_u64(), (Bvh.build_B - 1)) + (axis * Bvh.build_B)
-bins[b_3] = both(bins[b_3], bx)
-counts[b_3] = (counts[b_3] + 1)
+j = from
 }
 }
-k += 1
-}
-let best_cost: f64 = 1e300
-let best_axis = 0u64
-let best_split: f64 = 0.0
-for axis_2 in 0..3 {
-let first = axis_2 * Bvh.build_B
-let all__2 = none()
-let b_4 = Bvh.build_B
-while b_4 > 0 {
-b_4 -= 1
-all__2 = both(all__2, bins[first + b_4])
-tail[b_4] = all__2
-}
-all__2 = none()
-let some = 0u64
-let split = 1u64
-while split < Bvh.build_B {
-let b_5 = (first + split) - 1
-some += counts[b_5]
-if (counts[b_5] > 0) && (some < count) {
-all__2 = both(all__2, bins[b_5])
-let cost = (area(all__2) * some.to_f64()) + (area(tail[split]) * (count - some).to_f64())
-if cost < best_cost {
-best_cost = cost
-{
-let lhs = axis_2
-let lhs_2 = split.to_f64()
-best_axis = lhs
-best_split = lhs_2
-}
-}
-}
-split += 1
-}
-}
-let leaf_cost = area_of(nodes[at_3].lo, nodes[at_3].hi) * count.to_f64()
-let same = best_cost >= 1e299
-if (same || (best_cost >= (leaf_cost * 1.2))) && (count <= 16) {
-nodes[at_3].start = sculptis.rt.u32_of(s.to_i64())
-nodes[at_3].count = sculptis.rt.u32_of(count.to_i64())
-continue
-}
-let mid = s
-if same || (deep >= DEEP) {
-mid = ((s + e) / 2)
-} else {
-let b_6 = e
-while mid < b_6 {
-if ((!({
-let bx_2 = boxes[mid]
-std.simd.f64x4.to_array(((middle(bx_2) - clo) * scale))
-}[best_axis % 4] >= best_split))) {
-mid += 1
-} else {
-b_6 -= 1
-idx.swap(mid, b_6)
-boxes.swap(mid, b_6)
-}
-}
-}
-let l = nodes.len()
-nodes[ni].start = sculptis.rt.u32_of(l.to_i64())
-{
-let a_7 = [(l, s, mid), ((l + 1), mid, e)]
-for i_6 in 0..a_7.len() {
-let (i, s_2, e_2) = a_7[i_6]
-let (all__3, mids_2) = around(boxes, s_2, e_2)
-nodes.push(node(all__3))
-stack.push((i, s_2, e_2, (deep + 1), mids_2))
-}
-}
-}
-boxes = Vec.new<(simd<f64, 4>, simd<f64, 4>)>()
-stack = Vec.new<(u64, u64, u64, u64, (simd<f64, 4>, simd<f64, 4>))>()
-let q = sculptis.math.filled(n, 0u64)
-for k_2 in 0..n { q[(idx[k_2]).to_u64()] = k_2 }
-for i_2 in 0..n {
-while q[i_2] != i_2 {
-let j = q[i_2]
-tris.swap(i_2, j)
-attrs.swap(i_2, j)
-q.swap(i_2, j)
-}
-}
+for i in 0..n { idx[i] = idx[i] ^ done }
+if hair { let (locks, first) = locks(nodes, tris)
+let wides = widen(nodes, first, sculptis.rt.u32_of((locks.len() - 1).to_i64()))
+return Bvh { wides: wides, quads: Vec.new<Quad>(), locks: locks, tris: tris, attrs: attrs } }
 let (quads, first_2) = quads(nodes, tris, idx)
 idx = Vec.new<u32>()
 let wides = widen(nodes, first_2, sculptis.rt.u32_of(((quads.len() - 1)).to_i64()))
-Bvh { wides: wides, quads: quads, tris: tris, attrs: attrs, hair: hair }
+Bvh { wides: wides, quads: quads, locks: Vec.new<Lock>(), tris: tris, attrs: attrs }
 }
 
 @overflow(wrap)
@@ -5112,7 +5288,7 @@ let g = (c >> 5).to_u64()
 let left = (c & 31).to_u64()
 while left > 0 {
 let qd = this.quads[g]
-let bits: u64 = if this.hair { touch(qd, o, d, tbest, mut at) } else { meet(qd, o, d, tbest, mut at) }
+let bits: u64 = meet(qd, o, d, tbest, mut at)
 if bits != 0 {
 let ua: [f64; 4] = std.simd.f64x4.to_array(at[0])
 let va: [f64; 4] = std.simd.f64x4.to_array(at[1])
@@ -5141,12 +5317,6 @@ tbest = sculptis.math.fmin(tmax, far * (1.0 + 2e-9))
 most = (tbest * 1.000001).to_f32()
 best_v = std.simd.f32x8.splat(tbest.to_f32())
 best = Option<Hit>.Some(Hit { t: tt, u: u, v: v, tri: k })
-}
-}
-.Some(_) if this.hair => {
-tr = tr.hadamard(bright(unpack(this.attrs[k].edge)).mul(THROUGH))
-if tr.max_comp() < 1e-2 {
-return .Some(Hit { t: tt, u: u, v: v, tri: k })
 }
 }
 .Some((opaque, mats)) => {
@@ -5233,10 +5403,178 @@ sp += 1
 best
 }
 
+/// `traverse` for strands. Light goes on through one, and takes on its colour.
+@overflow(wrap)
+pub fn Bvh.strands(this: Bvh, o: sculptis.math.V3, d: sculptis.math.V3, tmax: f64, is_shadow: bool, mut tr: sculptis.math.V3, mut stack: [(u32, f32); 512]) -> Option<Hit> {
+let ray = Ray.new(o, d, tmax)
+stack[0] = (0u32, (-1.0f32))
+if this.tris.is_empty() { return .None }
+let at: [simd<f32, 8>; 3] = [std.simd.f32x8.splat(0.0f32); 3]
+let from_ = o.sub(this.tris[0].p0)
+let oo = [std.simd.f32x8.splat(from_.x.to_f32()), std.simd.f32x8.splat(from_.y.to_f32()), std.simd.f32x8.splat(from_.z.to_f32())]
+let dd = [std.simd.f32x8.splat(d.x.to_f32()), std.simd.f32x8.splat(d.y.to_f32()), std.simd.f32x8.splat(d.z.to_f32())]
+let near = tmax.to_f32()
+let best: Option<Hit> = Option<Hit>.None
+let tbest = tmax
+
+// Hoist all 11 SIMD ray splats and sign indices ONCE per ray instead of per leaf visit!
+let ox = std.simd.f32x8.splat(ray.o[0])
+let oy = std.simd.f32x8.splat(ray.o[1])
+let oz = std.simd.f32x8.splat(ray.o[2])
+let fx = std.simd.f32x8.splat(ray.f[0])
+let fy = std.simd.f32x8.splat(ray.f[1])
+let fz = std.simd.f32x8.splat(ray.f[2])
+let ix = std.simd.f32x8.splat(ray.i[0])
+let iy = std.simd.f32x8.splat(ray.i[1])
+let iz = std.simd.f32x8.splat(ray.i[2])
+let nx: u64 = if ray.i[0] < 0.0f32 { 1u64 } else { 0u64 }
+let ny: u64 = if ray.i[1] < 0.0f32 { 1u64 } else { 0u64 }
+let nz: u64 = if ray.i[2] < 0.0f32 { 1u64 } else { 0u64 }
+let px = 1u64 - nx
+let py = 1u64 - ny
+let pz = 1u64 - nz
+let zero = std.simd.f32x8.splat(0.0f32)
+let pad_v = std.simd.f32x8.splat(1.000001f32)
+let most = (tbest * 1.000001).to_f32()
+let best_v = std.simd.f32x8.splat(tbest.to_f32())
+let sp = ray.sp
+
+while sp > 0 {
+sp -= 1
+let e = stack[sp]
+let c = e.0
+if e.1 > most { continue; }
+loop {
+if (c & 31) > 0 {
+let g = (c >> 5).to_u64()
+let left = (c & 31).to_u64()
+while left > 0 {
+let q = this.locks[g]
+let bits: u64 = touch(q.p, oo, dd, near, mut at)
+if bits != 0 {
+let ua: [f32; 8] = std.simd.f32x8.to_array(at[0])
+let va: [f32; 8] = std.simd.f32x8.to_array(at[1])
+let ta: [f32; 8] = std.simd.f32x8.to_array(at[2])
+while bits != 0 {
+let j = (bits.trailing_zeros().to_u32()).to_u64()
+bits &= bits.wrapping_sub(1u64)
+let t = ta[j & 7]
+let k = q.base.to_u64() + j
+if is_shadow {
+tr = tr.hadamard(bright(unpack(this.attrs[k].edge)).mul(THROUGH))
+// Of what is left when that is little, some goes on as if it were more, and the rest ends.
+let rest = tr.max_comp() * 2.0
+if rest < 1.0 {
+if sculptis.math.hash32(t.to_bits()).to_f64() * 2.3283064365386963e-10 >= rest { return .Some(Hit { t: t.to_f64(), u: ua[j & 7].to_f64(), v: va[j & 7].to_f64(), tri: k }) }
+tr = tr.mul(1.0 / rest)
+}
+} else if t < near {
+near = t
+tbest = t.to_f64()
+most = (tbest * 1.000001).to_f32()
+best_v = std.simd.f32x8.splat(near)
+best = Option<Hit>.Some(Hit { t: tbest, u: ua[j & 7].to_f64(), v: va[j & 7].to_f64(), tri: k })
+}
+}
+}
+left -= sculptis.rt.min(left, 8u64)
+g += 1
+}
+break
+}
+let t_1 = this.wides[(c >> 5).to_u64()]
+let b: [[simd<f32, 8>; 2]; 3] = t_1.b
+let kid: [u32; 8] = t_1.kid
+let ax = (b[0][nx] - ox) * ix
+let ay = (b[1][ny] - oy) * iy
+let az = (b[2][nz] - oz) * iz
+let tnz = std.simd.f32x8.select(az > zero, az, zero)
+let tnyz = std.simd.f32x8.select(ay > tnz, ay, tnz)
+let tn = std.simd.f32x8.select(ax > tnyz, ax, tnyz)
+
+let bx = (b[0][px] - fx) * ix
+let by = (b[1][py] - fy) * iy
+let bz = (b[2][pz] - fz) * iz
+let tfz = std.simd.f32x8.select(bz < best_v, bz, best_v)
+let tfyz = std.simd.f32x8.select(by < tfz, by, tfz)
+let tf = std.simd.f32x8.select(bx < tfyz, bx, tfyz)
+
+let m = std.simd.boolx8.bitmask(tn <= (tf * pad_v)).to_u64()
+if m == 0 { break; }
+let k = (m.trailing_zeros().to_u32()).to_u64()
+m &= m.wrapping_sub(1u64)
+c = kid[k & 7]
+if m != 0 {
+let ts: [f32; 8] = std.simd.f32x8.to_array(tn)
+if is_shadow {
+// Shadow rays don't need front-to-back sorting — push hit children directly!
+while m != 0 {
+let k_2 = (m.trailing_zeros().to_u32()).to_u64()
+m &= m.wrapping_sub(1u64)
+if sp < (STACK - 3) {
+stack[sp] = (kid[k_2 & 7], ts[k_2 & 7])
+sp += 1
+}
+}
+} else {
+let t = ts[k & 7]
+let base = sp
+while m != 0 {
+let k_2 = (m.trailing_zeros().to_u32()).to_u64()
+m &= m.wrapping_sub(1u64)
+let fc = kid[k_2 & 7]
+let ft = ts[k_2 & 7]
+if ft < t {
+let tmp_c = c; let tmp_t = t
+c = fc; t = ft
+fc = tmp_c; ft = tmp_t
+}
+let at_i = sp
+while (at_i > base) && (stack[at_i - 1].1 < ft) {
+stack[at_i] = stack[at_i - 1]
+at_i -= 1
+}
+if at_i < (STACK - 3) {
+stack[at_i] = (fc, ft)
+sp += 1
+}
+}
+}
+}
+}
+}
+best
+}
+
 pub fn Bvh.above(this: Bvh, a: u64, b: u64, first: bool) -> bool {
 let a_2 = this.attrs[a].mat
 let b_2 = this.attrs[b].mat
 ((a_2 > b_2) || ((a_2 == b_2) && first))
+}
+
+/// Where in a table of rising sums each 65536th of the last one is reached.
+@overflow(wrap)
+pub fn near(sums: Vec<f64>) -> Vec<u32> {
+    if sums.is_empty() { return [] }
+    let out = sculptis.math.room<u32>(65537)
+    let i = 0u64
+    let step = sums[sums.len() - 1] / 65536.0
+    while out.len() <= 65536 { let least = step * out.len().to_f64()
+        while i + 1 < sums.len() && sums[i] < least { i += 1 }
+        out.push(sculptis.rt.u32_of(i.to_i64())) }
+    out
+}
+
+/// The first of rising sums that is not below the share u of the last, found from the table `near`.
+@overflow(wrap)
+pub fn pick(sums: Vec<f64>, near: Vec<u32>, u: f64) -> u64 {
+    let k = (u * 65536.0).to_u64()
+    let want = u * sums[sums.len() - 1]
+    let lo = near[k].to_u64()
+    let hi = near[k + 1].to_u64()
+    while lo < hi { let mid = (lo + hi) / 2
+        if sums[mid] < want { lo = mid + 1 } else { hi = mid } }
+    lo
 }
 
 @overflow(wrap)
@@ -5261,7 +5599,8 @@ weight = sculptis.elementary.trig_of_sin(((sculptis.math.PI * ((i_3 / w).to_f64(
 tot += ((sculptis.math.fmax(px[i_3].lum(), 0.0) * weight) + 1e-9)
 cdf.push(tot)
 }
-Env { w: w, h: h, img: px[..], k: world.strength, rot: sculptis.math.deg(world.hdri_rot), cdf: cdf }
+let from_ = near(cdf)
+Env { w: w, h: h, img: px[..], k: world.strength, rot: sculptis.math.deg(world.hdri_rot), cdf: cdf, from_: from_ }
 }
 
 pub fn Env.dir(this: Env, fx: f64, fy: f64) -> sculptis.math.V3 {
@@ -5314,13 +5653,7 @@ this.cdf[i - 1]
 
 @overflow(wrap)
 pub fn Env.sample(this: Env, mut rng: sculptis.math.Rng) -> sculptis.math.V3 {
-let u = sculptis.math.Rng.f(mut rng) * this.cdf[(this.cdf.len() - 1)]
-let lo = 0u64
-let hi = this.cdf.len() - 1
-while lo < hi {
-let mid = (lo + hi) / 2
-if this.cdf[mid] < u { lo = (mid + 1) } else { hi = mid }
-}
+let lo = pick(this.cdf, this.from_, sculptis.math.Rng.f(mut rng))
 Env.dir(this, (sculptis.math.Rng.f(mut rng) + (lo % this.w).to_f64()), (sculptis.math.Rng.f(mut rng) + (lo / this.w).to_f64()))
 }
 
@@ -5364,6 +5697,7 @@ pub fn Ctx.unpainted(this: Ctx, mat: u64, p: sculptis.math.V3, n: sculptis.math.
 let m: view sculptis.mesh.Material = this.mats[mat]
 let tex = this.tex[mat]
 let uv: [sculptis.math.V3; 3] = Ctx.uv(this, mat, on, pix)
+if uv[0].z <= 0.0 && fp > pix * 2.0 { uv[0].z = -1.0 }
 if m.rest == 0 { return eval_material(m, p, n, tex, d, fp, this.imgs, uv) }
 let t = this.bvh.tris[on.0]
 let t_1 = sculptis.uv.three(this.edges[..], (((this.bvh.attrs[on.0].edge).to_u64() * 3) + (m.rest).to_u64()))

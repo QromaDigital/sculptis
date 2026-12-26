@@ -5,9 +5,10 @@ no(){ bad=$((bad+1)); echo "WRONG: $1"; }
 has(){ case "$2" in *"$3"*) ;; *) no "$1: want $3, got ${2:0:300}";; esac; }
 echo 'units("mm")
 a=box(20,20,10)|cut(cyl(4,20))|mat("m",color=(1,0,0))' > a.pipe
-for f in glb stl obj 3mf ply off dxf; do "$p" eval -q --out a.$f a.pipe >/dev/null || no "write $f"
+for f in glb stl obj 3mf ply off dxf; do v=3501; [ $f = glb ] && v=0.000003501  # a GLB is in metres
+  "$p" eval -q --out a.$f a.pipe >/dev/null || no "write $f"
   has "read $f" "$(echo "units(\"mm\")
-b=load(\"a.$f\")" | "$p" eval --json - 2>&1)" '"watertight":true,"genus":1,"volume":3501'; done
+b=load(\"a.$f\")" | "$p" eval --json - 2>&1)" '"watertight":true,"genus":1,"volume":'$v; done
 "$p" draw --out a.svg --callouts --fit H7 a.pipe >/dev/null || no draw; has callout "$(cat a.svg)" 'Ø8 H7'
 "$p" eval -q --out a.step a.pipe || no step; has step "$(cat a.step)" MANIFOLD_SOLID_BREP
 for f in dxf svg; do "$p" convert a.3mf s.$f --section 0 >/dev/null || no "section $f"
@@ -43,7 +44,7 @@ echo 'a=box(1,1,1)|mat("steel",double_sided=true)' | "$p" eval -q --out two.glb 
 for t in more stdlib gbnf; do has "spec $t" "$("$p" spec $t)" "@$t"; done
 echo 'units("mm")
 a=box(20,20,20)|vcolor((1,0,0),faces=top)' > hue.pipe
-for x in gltf usda usdz dae amf x3d wrl; do "$p" eval -q --out "h.$x" hue.pipe >/dev/null 2>&1; has "read .$x" "$("$p" inspect "h.$x" 2>&1)" 'g=0 vol=8000 '; done
+for x in gltf usda usdz dae amf x3d wrl; do v=8000; [ $x = gltf ] && v=0.000008; "$p" eval -q --out "h.$x" hue.pipe >/dev/null 2>&1; has "read .$x" "$("$p" inspect "h.$x" 2>&1)" "vol=$v "; done
 "$p" eval -q --out h.vox hue.pipe >/dev/null 2>&1; has "read .vox" "$("$p" inspect h.vox 2>&1)" 'WT=ok'
 for x in glb 3mf; do "$p" eval -q --out "h.$x" hue.pipe >/dev/null 2>&1; "$p" convert "h.$x" h2.ply >/dev/null 2>&1; has "colours in .$x" "$(head -c 400 h2.ply | tr -d '\0')" red; done
 # Translated copies can share normals and indices. Painted copies need their own attributes.
@@ -83,6 +84,47 @@ assert (root / "out" / "a.3mf").read_bytes() == (root / "a.3mf").read_bytes()
 P
 echo 'load_scene("h.glb")' > ls.pipe; has load_scene "$("$p" eval --json ls.pipe 2>&1)" '"ok":true'
 "$p" eval -q --draft --render h.png --size 64x64 hue.pipe >/dev/null 2>&1; has draft "$(head -c 4 h.png | tr -d '\0')" PNG
+# An empty vt line keeps its number, also where lines end as on Windows.
+v='v -1 -1 0\r\nv 1 -1 0\r\nv 1 1 0\r\nv -1 1 0\r\n'; c='vt 0 0\r\nvt 1 0\r\nvt 1 1\r\nvt 0 1\r\n'
+printf "${v}${c}f 1/1 2/2 3/3 4/4\r\n" > 1.obj; printf "${v}vt\r\n${c}f 1/2 2/3 3/4 4/5\r\n" > 2.obj
+for i in 1 2; do cp $i.obj uv.obj; "$p" convert uv.obj uv$i.glb >/dev/null 2>&1; done; cmp -s uv1.glb uv2.glb || no "an empty vt line"
+# --fast draws a picture, near the traced one and the same with any number of threads.
+echo 'a=box(1)|mat("red_plastic")
+render(size=(160,120))' > f.pipe
+"$p" eval -q --fast --render f1.png f.pipe || no fast; "$p" eval -q --render f3.png f.pipe
+sed 's/render(/render(threads=1,/' f.pipe | "$p" eval -q --fast --render f2.png -; cmp -s f1.png f2.png || no "fast: threads change the picture"
+has "fast" "$("$p" eval --fast --render f4.png f.pipe)" 'drawn (--fast)'; cmp -s f1.png f3.png && no "fast: the picture is traced"
+# A part may come into a film later than its first frame.
+echo 'render(size=(16,12),spp=4,fps=10,shutter=1,frames=2)
+a = box(4,4,1) - box(8,8,8) if t < 0.05 else box(4,4,1)' > late.pipe
+"$p" eval -q --render late.gif late.pipe >/dev/null 2>&1 || no "a part that comes into a film later"
+# Frames made side by side are those made one after the other, and a frame that fails stops the film there.
+echo 'a = sphere(1) - cyl(0.4, 4)' | "$p" eval -q - --out side.glb
+echo 'm = load("side.glb")
+s = sum([sin(i) for i in range(0, 40000)])
+b = m + box(0.5 + 0.02 * frame, 0.5, 3 + 0 * s)
+render(size=(64,48), spp=4, frames=12)' > side.pipe
+sed 's/spp=4/spp=4, threads=1/' side.pipe > alone.pipe
+"$p" eval -q --render side.y4m side.pipe >/dev/null 2>&1; "$p" eval -q --render alone.y4m alone.pipe >/dev/null 2>&1
+[ -s side.y4m ] && cmp -s side.y4m alone.y4m || no "frames of a film made side by side"
+(echo 'assert frame != 7, "seven"'; cat side.pipe) > stop.pipe
+"$p" eval -q --render stop.y4m stop.pipe > stop.txt 2>&1 && no "a film with a frame that fails"
+grep -q "frame 7: .*seven" stop.txt && cmp -s <(head -c "$(wc -c < stop.y4m)" side.y4m) stop.y4m || no "the frames before one that fails"
+# A web page holds the model, and the picture made with it; a name cannot end its script.
+echo 'units("mm")
+a=box(20,20,20)|vcolor((1,0,0),faces=top)' | "$p" eval -q --out page.html --render page.png --fast --size 64x64 - || no "web page"
+python - "$p" <<'P' || no "web page: what is in it"
+import base64, hashlib, json, re, zlib
+s = open("page.html", encoding="utf-8").read()
+saved = json.loads(re.search(r'<script type="application/json" id="saved">(.*?)</script>', s, re.S)[1])
+glb = zlib.decompress(base64.b64decode(saved["model"]), -15)
+assert glb[:4] == b"glTF" and saved["parts"]["a"] == {"faces": 6, "watertight": True}, saved["parts"]
+assert base64.b64decode(saved["picture"].split(",")[1]) == open("page.png", "rb").read()
+assert saved["hints"]["unit"] == "mm" and saved["hints"]["metres"] == 0.001 and "http-equiv" in s
+for tag in ("script", "style"):  # the page's policy allows just these two
+    text = re.search(f"<{tag}>(.*?)</{tag}>", s, re.S)[1].encode()
+    assert base64.b64encode(hashlib.sha256(text).digest()).decode() in s, tag
+P
 printf 'new a box 2 2 2\nsub a cyl 0.5 4\n' > s.txt; has compact "$("$p" eval --json --dialect compact s.txt 2>&1)" '"genus":1'
 r="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize"}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
  '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
@@ -113,6 +155,17 @@ try:
     assert call("eval", code='q = box(1,1,1)\ninclude("turn.pipe")\nb = load("turn.stl")\nc = knob(2)')["b"]["volume"] == 1
     stl(5); put("turn.pipe", "def knob(w) = box(w,3,1)\n")
     now = call("inspect"); assert (now["b"]["volume"], now["c"]["volume"]) == (5, 6), now
+    # Edits change the script that is there; one that does not fit changes nothing.
+    call_ = lambda name, **a: (m.stdin.write((json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": a}}) + "\n").encode()), m.stdin.flush(), json.loads(m.stdout.readline())["result"])[2]
+    now = call("eval", edits=[["c = knob(2)", "c = knob(4)"], ["q = box(1,1,1)", "q = box(1,1,2)"]])
+    assert (now["q"]["volume"], now["b"]["volume"], now["c"]["volume"]) == (2, 5, 12), now
+    now = call("eval", edits=["knob(4)", "knob(5)"], code="d = box(1,1,3)"); assert (now["c"]["volume"], now["d"]["volume"]) == (15, 3), now
+    for bad, why in (([["zzz", "y"]], "not in the script"), ([["box", "cyl"]], "2 times"), ([["a"]], "not [old, new]"), ("a", "is a list"), ([["knob(5)", "knob("]], "error")):
+        r = call_("eval", edits=bad); assert r["isError"] and why in r["content"][0]["text"], (bad, r)
+    now = call("inspect"); assert (now["c"]["volume"], now["d"]["volume"]) == (15, 3), now
+    call_("tx", action="undo"); now = call("inspect"); assert now["c"]["volume"] == 12 and "d" not in now, now
+    r = call_("inspect", topic="gear, text3d")["content"][0]["text"]; assert "gear(teeth" in r and "text3d(" in r and "sheet(" not in r, r
+    r = call_("export", path="quick.png", size=64, fast=True); assert not r["isError"] and r["content"][1]["type"] == "image", r
 finally: m.kill()
 subprocess.run([exe, "eval", "-q", "--out", "named.gltf", "-"], input=b'a = box(1,1,1) | mat("m", color=(1,0,0))\n', check=True, timeout=30)
 with open("named.gltf") as f: assert json.load(f)["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"] == [1, 0, 0, 1]

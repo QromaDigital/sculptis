@@ -2,7 +2,7 @@
 typedef struct { char *name, *data; size_t name_n, n; } File;
 static File files[256];
 static int boxed, file_n;
-static char *held; static size_t held_n;  // what the last call read, until take() copies it out
+static _Thread_local char *held; static _Thread_local size_t held_n;  // what the thread's last call read, until take() copies it out
 static int64_t hold(char *p, size_t n) { free(held); held = p; held_n = n; return (int64_t)n; }
 static int64_t hold_copy(const char *p, size_t n) { char *b = malloc(n + 1); if (!b) return -8; memcpy(b, p, n); return hold(b, n); }
 void sc_take(char *b, size_t n) { if (n > held_n) n = held_n; memcpy(b, held, n); free(held); held = 0; held_n = 0; }

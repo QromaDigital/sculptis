@@ -1,9 +1,10 @@
 namespace sculptis.host
 
 // Files, the console and the clock, by way of tools/host.c (Windows) or tools/page.c (a web page).
-// What a call reads waits on the C side until taken() copies it out, before the next call.
+// What a call reads waits on the C side until taken() copies it out, before the next call of the same thread. Threads that
+// work at the same time may read, but not write files.
 
-pub extern service Sys {
+pub shareable extern service Sys {
     fn take(mut b: [u8]) = "sc_take"
     fn read(path: [u8]) -> i64 = "sc_read"
     fn save(path: [u8], data: [u8], add: i32) -> i64 = "sc_save"
@@ -16,6 +17,7 @@ pub extern service Sys {
     fn now() -> f64 = "sc_now"
     fn env(name: [u8]) -> i64 = "sc_env"
     fn cores() -> i32 = "sc_cores"
+    fn spare() -> i64 = "sc_spare"
     fn args() -> i64 = "sc_args"
     fn run(line: [u8]) -> i64 = "sc_run"
     fn exit(code: i32) = "sc_exit"
@@ -126,6 +128,9 @@ pub fn exit(code: i32) needs { Sys } { Sys.exit(code) }
 
 /// How many processors there are.
 pub fn threads() -> u64 needs { Sys } { sculptis.rt.max(Sys.cores().to_u64(), 1) }
+
+/// How often the memory that this program has had at most fits into what others leave: a quarter of it, and 300 MB at most.
+pub fn spare() -> u64 needs { Sys } { sculptis.rt.max(Sys.spare(), 0i64).to_u64() }
 
 pub fn lossy(b: [u8]) -> str { std.text.from_utf8_lossy(b) }
 

@@ -186,7 +186,8 @@ pub fn colour(move m: sculptis.mesh.Mesh, a: sculptis.lang.Args) -> Result<sculp
     let ao = a.num(99, "ao", 0.0).max(0.0).min(1.0)
     let sel = a.word(99, "faces", "")
     let times = a.boolean(99, "multiply", false)
-    let nrm = sculptis.export.shade(m).nrm
+    let (vs, ts) = m.tri_mesh()
+    let nrm = sculptis.export.shade_of(m, vs, ts).nrm
     let s = start(m)
     let i: u64 = 0
     let on = picked(m, s, sel)

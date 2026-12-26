@@ -238,7 +238,7 @@ pub fn way_out(op: u8, k: f64, x: f64, y: f64, s: [sculptis.math.V3; 3], t: scul
     g.mul(-d / sculptis.math.fmax(g.len2(), 0.01))
 }
 
-pub fn blend(a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, op: u8, r: f64, size: f64) -> Result<sculptis.mesh.Mesh, str> {
+pub fn blend(a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, op: u8, r: f64, size: f64, mut warn: Vec<str>) -> Result<sculptis.mesh.Mesh, str> {
     if !(r > 0.0 && r.is_finite() && size >= 0.0 && size.is_finite()) || a.faces.is_empty() || b.faces.is_empty() {
         return .Err("smooth: needs two parts, a radius above 0 and a voxel_size from 0 on")
     }
@@ -251,7 +251,7 @@ pub fn blend(a: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh, op: u8, r: f64, size:
     let far = r * (if op == 0 { 0.5 } else { 2.0 })
     let long = hi.sub(lo).max_comp() + far * 2.0
     let h = if size > 0.0 {
-        sculptis.math.fmax(size, long / 128.0)
+        sculptis.ops.voxel(size, long, mut warn)
     } else { sculptis.math.clamp(r * 0.4, long / 60.0, long / 25.0) }
     let k = r * 2.0 / h
     let pad = sculptis.math.V3.splat(far + h * 2.0)

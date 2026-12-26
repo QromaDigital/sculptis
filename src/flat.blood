@@ -55,44 +55,94 @@ pub fn side(a: sculptis.math.V3, b: sculptis.math.V3, p: sculptis.math.V3) -> f6
     (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)
 }
 
-/// Y-strip accelerated winding test: visits only edges whose Y-interval overlaps `p.y`.
-@inline
-fn inside_strips(
-    ends: Vec<(sculptis.math.V3, sculptis.math.V3)>,
-    ex_lo: Vec<f64>,
-    ex_hi: Vec<f64>,
-    own: u64,
-    rule: u8,
-    p: sculptis.math.V3,
-    y0: f64,
-    inv_dy: f64,
-    nstrips: u64,
-    strip_start: Vec<u64>,
-    strip_edges: Vec<u32>
-) -> bool {
-    if p.y < y0 { return within(rule, 0, 0) }
-    let s_f = (p.y - y0) * inv_dy
-    if s_f >= nstrips.to_f64() { return within(rule, 0, 0) }
-    let s = if s_f < 0.0 { 0u64 } else { s_f.to_u64() }
-    let st = if s >= nstrips { nstrips - 1 } else { s }
-    let wa: i32 = 0
-    let wb: i32 = 0
-    let k0 = strip_start[st]
-    let k1 = strip_start[st + 1]
-    for k in k0..k1 {
-        let j = strip_edges[k].to_u64()
-        if ex_hi[j] < p.x { continue }
-        let (a, b) = ends[j]
-        let up = b.y > p.y
-        if (a.y > p.y) != up {
-            let left_of = if ex_lo[j] > p.x { true } else { (side(a, b, p) > 0.0) == up }
-            if left_of {
-                let by: i32 = if up { 1 } else { -1 }
-                if j < own { wb += by } else { wa += by }
-            }
+/// The sides by the strip of y, or of x when `across`, that they reach into.
+struct Strips {
+    across: bool
+    from_: f64
+    inv: f64
+    start: Vec<u64>
+    edges: Vec<u32>
+}
+
+fn Strips.new(ends: Vec<(sculptis.math.V3, sculptis.math.V3)>, lo: Vec<f64>, hi: Vec<f64>, across: bool, from_: f64, span: f64) -> Strips {
+    let ne = ends.len()
+    let n = sculptis.rt.cmp_clamp(ne / 4, 16, 512)
+    let inv = n.to_f64() / span
+    let count = sculptis.math.filled(n, 0u64)
+    for i in 0..ne {
+        if lo[i] == hi[i] { continue }
+        let s1 = cell_idx(hi[i], from_, inv, n)
+        for s in cell_idx(lo[i], from_, inv, n)..s1 + 1 { count[s] += 1 }
+    }
+    let start = Vec.with_capacity<u64>(n + 1)
+    let sum: u64 = 0
+    for s in 0..n {
+        start.push(sum)
+        sum += count[s]
+        count[s] = start[s]
+    }
+    start.push(sum)
+    let edges = sculptis.math.filled32(sum, 0u32)
+    for i in 0..ne {
+        if lo[i] == hi[i] { continue }
+        let s1 = cell_idx(hi[i], from_, inv, n)
+        for s in cell_idx(lo[i], from_, inv, n)..s1 + 1 {
+            edges[count[s]] = i.to_u32()
+            count[s] += 1
         }
     }
-    within(rule, wa, wb)
+    Strips { across: across, from_: from_, inv: inv, start: start, edges: edges }
+}
+
+/// Whether the left and the right of the piece from u to v are within. `whose[order[k0..k1]]` are the
+/// sides that the piece is of: only one of its two sides has them on its way out, however the ends
+/// were rounded, which a point a hair off the piece can not tell.
+@overflow(wrap)
+fn beside(
+    ends: Vec<(sculptis.math.V3, sculptis.math.V3)>,
+    st: Strips,
+    own: u64,
+    rule: u8,
+    u: sculptis.math.V3,
+    v: sculptis.math.V3,
+    whose: Vec<u32>,
+    order: Vec<u64>,
+    k0: u64,
+    k1: u64
+) -> (bool, bool) {
+    let mx = (u.x + v.x) * 0.5
+    let my = (u.y + v.y) * 0.5
+    // Out along x, or along y for a piece that runs more that way.
+    let m = if st.across { sculptis.math.v3(my, mx, 0.0) } else { sculptis.math.v3(mx, my, 0.0) }
+    let s = cell_idx(m.y, st.from_, st.inv, st.start.len() - 1)
+    // Around the lower side of the piece, and what the sides it is of add to that beyond it.
+    let wa: i32 = 0
+    let wb: i32 = 0
+    let oa: i32 = 0
+    let ob: i32 = 0
+    for k in st.start[s]..st.start[s + 1] {
+        let j = st.edges[k].to_u64()
+        let (a0, b0) = ends[j]
+        let a = if st.across { sculptis.math.v3(a0.y, a0.x, 0.0) } else { a0 }
+        let b = if st.across { sculptis.math.v3(b0.y, b0.x, 0.0) } else { b0 }
+        let up = b.y > m.y
+        if (a.y > m.y) == up { continue }
+        let by: i32 = if up { 1 } else { -1 }
+        let mine = false
+        for t in k0..k1 { if whose[order[t]].to_u64() == j { mine = true } }
+        if mine {
+            if j < own { ob += by } else { oa += by }
+        } else if (side(a, b, m) > 0.0) == up {
+            if j < own { wb += by } else { wa += by }
+        }
+    }
+    // Swapping x and y turns every loop round.
+    let sign: i32 = if st.across { -1 } else { 1 }
+    let low = within(rule, (wa + oa) * sign, (wb + ob) * sign)
+    let high = within(rule, wa * sign, wb * sign)
+    // The lower side in x is the left of a piece that goes up, and in y the left of one that goes back.
+    let left_low = if st.across { v.x < u.x } else { v.y > u.y }
+    if left_low { (low, high) } else { (high, low) }
 }
 
 @inline
@@ -297,43 +347,16 @@ fn region_core(a: Vec<Vec<(f64, f64)>>, b: Vec<Vec<(f64, f64)>>, rule: u8) -> Ve
         }
     }
 
-    // 2. Build Y-strip CSR index for fast winding queries.
-    let nstrips = sculptis.rt.cmp_clamp(ne / 4, 16, 512)
-    let strip_y0 = dom_y0 - gpad * 2.0
-    let strip_span = span_y + gpad * 4.0
-    let inv_sy = nstrips.to_f64() / strip_span
-    let scount = sculptis.math.filled(nstrips, 0u64)
-    for i in 0..ne {
-        if ends[i].0.y == ends[i].1.y { continue }
-        let sy0 = cell_idx(ey_lo[i], strip_y0, inv_sy, nstrips)
-        let sy1 = cell_idx(ey_hi[i], strip_y0, inv_sy, nstrips)
-        for s in sy0..sy1 + 1 { scount[s] += 1 }
-    }
-    let sstart = Vec.with_capacity<u64>(nstrips + 1)
-    let ssum: u64 = 0
-    for s in 0..nstrips {
-        sstart.push(ssum)
-        ssum += scount[s]
-        scount[s] = sstart[s]
-    }
-    sstart.push(ssum)
-    let sedges = sculptis.math.filled32(ssum, 0u32)
-    for i in 0..ne {
-        if ends[i].0.y == ends[i].1.y { continue }
-        let sy0 = cell_idx(ey_lo[i], strip_y0, inv_sy, nstrips)
-        let sy1 = cell_idx(ey_hi[i], strip_y0, inv_sy, nstrips)
-        let ei = i.to_u32()
-        for s in sy0..sy1 + 1 {
-            let pos = scount[s]
-            sedges[pos] = ei
-            scount[s] = pos + 1
-        }
-    }
+    // 2. Which sides reach into each strip of y, and of x, for fast winding queries.
+    let by_y = Strips.new(ends, ey_lo, ey_hi, false, dom_y0 - gpad * 2.0, span_y + gpad * 4.0)
+    let by_x = Strips.new(ends, ex_lo, ex_hi, true, dom_x0 - gpad * 2.0, span_x + gpad * 4.0)
 
-    // 3. Split each edge against grid candidates and classify subsegments via Y-strips.
+    // 3. Split each edge against grid candidates.
     let pts = Vec.with_capacity<sculptis.math.V3>(ne)
     let ids = sculptis.mesh.PGrid.for_weld(eps, ne)
-    let keys = Vec.with_capacity<u64>(ne)
+    // The pieces that the points cut the sides in, as the numbers of their ends, and the side of each.
+    let cuts = Vec.with_capacity<u64>(ne)
+    let whose = Vec.with_capacity<u32>(ne)
     let seen = sculptis.math.filled32(ne, 0u32)
     let turn: u32 = 0
     let far: Vec<u64> = []
@@ -341,8 +364,6 @@ fn region_core(a: Vec<Vec<(f64, f64)>>, b: Vec<Vec<(f64, f64)>>, rule: u8) -> Ve
 
     for i in 0..ne {
         let (p, q) = ends[i]
-        let dx = q.x - p.x
-        let dy = q.y - p.y
         far.clear()
         on.clear()
         // Edge's own endpoints (t = 0 and t = 1).
@@ -404,18 +425,13 @@ fn region_core(a: Vec<Vec<(f64, f64)>>, b: Vec<Vec<(f64, f64)>>, rule: u8) -> Ve
             }
         }
 
-        let left = sculptis.math.v3(-dy, dx, 0.0).norm().mul(eps * 4.0)
         // Fast path: 2 endpoints (no interior splits, 95%+ of edges!) — skip sort_order allocation!
         if far.len() == 2 {
             let u = on[0]
             let v = on[1]
             if u != v {
-                let m = pts[u.to_u64()].lerp(pts[v.to_u64()], 0.5)
-                let one = inside_strips(ends, ex_lo, ex_hi, own, rule, m.add(left), strip_y0, inv_sy, nstrips, sstart, sedges)
-                let two = inside_strips(ends, ex_lo, ex_hi, own, rule, m.sub(left), strip_y0, inv_sy, nstrips, sstart, sedges)
-                if one != two {
-                    keys.push(if one { sculptis.math.pkey(u, v) } else { sculptis.math.pkey(v, u) })
-                }
+                cuts.push(if u < v { sculptis.math.pkey(u, v) } else { sculptis.math.pkey(v, u) })
+                whose.push(i.to_u32())
             }
         } else {
             let order = sculptis.math.sort_order(far)
@@ -423,14 +439,26 @@ fn region_core(a: Vec<Vec<(f64, f64)>>, b: Vec<Vec<(f64, f64)>>, rule: u8) -> Ve
                 let u = on[order[k - 1]]
                 let v = on[order[k]]
                 if u == v { continue }
-                let m = pts[u.to_u64()].lerp(pts[v.to_u64()], 0.5)
-                let one = inside_strips(ends, ex_lo, ex_hi, own, rule, m.add(left), strip_y0, inv_sy, nstrips, sstart, sedges)
-                let two = inside_strips(ends, ex_lo, ex_hi, own, rule, m.sub(left), strip_y0, inv_sy, nstrips, sstart, sedges)
-                if one != two {
-                    keys.push(if one { sculptis.math.pkey(u, v) } else { sculptis.math.pkey(v, u) })
-                }
+                cuts.push(if u < v { sculptis.math.pkey(u, v) } else { sculptis.math.pkey(v, u) })
+                whose.push(i.to_u32())
             }
         }
+    }
+
+    // The outline, each piece once, as the numbers of the points it goes from and to.
+    let keys = Vec.with_capacity<u64>(cuts.len())
+    let sorted = sculptis.math.sort_order(cuts)
+    let k0: u64 = 0
+    while k0 < sorted.len() {
+        let c = cuts[sorted[k0]]
+        let k1 = k0 + 1
+        while k1 < sorted.len() && cuts[sorted[k1]] == c { k1 += 1 }
+        let u = pts[c >> 32]
+        let v = pts[c & 4294967295]
+        let st: view Strips = if (v.y - u.y).abs() >= (v.x - u.x).abs() { by_y } else { by_x }
+        let (l, r) = beside(ends, st, own, rule, u, v, whose, sorted, k0, k1)
+        if l != r { keys.push(if l { c } else { ((c & 4294967295) << 32) | (c >> 32) }) }
+        k0 = k1
     }
 
     // 4. Trace directed boundary cycles into clean loops.

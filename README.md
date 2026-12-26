@@ -12,7 +12,7 @@ plate = box(60, 40, 5, z0=0) | bevel(vertical, 4, segs=6) | cut(cyl(2.5, 20), at
 assert section_loops(plate, 2.5) == 5, "four holes"
 ```
 
-Download `sculptis.exe` from the [latest release](https://github.com/QromaDigital/sculptis/releases/latest), or build it as shown below. The Windows program is about 1.4 MB and unpacks its code when it starts.
+Download `sculptis.exe` from the [latest release](https://github.com/QromaDigital/sculptis/releases/latest), or build it as shown below. The Windows program is about 1.5 MB and unpacks its code when it starts.
 
 ## Status
 
@@ -22,7 +22,16 @@ Since 0.1.5, not released yet:
 
 - Less memory: 5 to 40% in the jobs we checked.
 - STEP files go to disk as they are written.
-- Embossing, 2D shapes, loading assemblies, unwrapping and reducing meshes are 10 to 35% faster. Drawings are about 15% slower, and exports, MCP sessions, lint and draft pictures 5 to 10%.
+- `--fast` draws pictures and films the way a game does, with shadows and glass but no path tracing.
+- `--out scene.html` writes the model as one web page that opens anywhere: it turns, plays animations and saves the GLB.
+- Path-traced films take 20 to 40% less time in our tests, because several frames are made at once where that helps. Single pictures are also faster, large models most.
+- Less noise in path-traced pictures of fur, hair and patterns.
+- GLB files are in metres, whatever unit the script uses, as the format asks. Before, a part in millimetres came out a thousand times too large in other programs. Load an older file with `scale(0.001)` where that matters.
+- Cleaner meshes: even triangles on flat faces, and many cuts, bevels and offsets that left a part open now close.
+- Lists can be sliced (`L[1:3]`), and in `a if c else b | op` the `| op` belongs to `b` alone.
+- An agent can send the MCP server just its changes to a script (`edits`) instead of the script again.
+- Bevels, and plates with hundreds of holes, take longer than before: about 15 to 30% in our tests. That is the cost of the cleaner meshes.
+- Embossing, 2D shapes, loading assemblies, unwrapping and reducing meshes are 10 to 35% faster. Drawings are about 15% slower, and exports, MCP sessions and lint 5 to 10%.
 
 New in 0.1.5: every run starts about 15 ms sooner than in 0.1.4.
 
@@ -36,9 +45,9 @@ Found a problem? [Open an issue](https://github.com/QromaDigital/sculptis/issues
 
 ## Size and performance
 
-![Larger models in ms: Sculptis 68.1, Bob 91.6, Sculta 91.0; Small parts in ms: Sculptis 17.1, Bob 14.9, Sculta 19.9; Start-up in ms: Sculptis 13.6, Bob 11.2, Sculta 12.3; Program size in MB: Sculptis 1.36, Bob 1.21, Sculta 8.52; Memory, larger models in MB: Sculptis 23.1, Bob 17.3, Sculta 21.8; Memory, small parts in MB: Sculptis 7.92, Bob 5.06, Sculta 6.34](docs/compare.svg)
+![Larger models in ms: Sculptis 76.9, Bob 97.0, Sculta 94.2; Small parts in ms: Sculptis 17.9, Bob 15.8, Sculta 20.3; Start-up in ms: Sculptis 13.7, Bob 11.3, Sculta 12.2; Program size in MB: Sculptis 1.47, Bob 1.42, Sculta 8.52; Memory, larger models in MB: Sculptis 23.1, Bob 15.6, Sculta 21.8; Memory, small parts in MB: Sculptis 8.20, Bob 4.99, Sculta 6.33](docs/compare.svg)
 
-The version after 0.1.5 against [Bob](https://github.com/Bndrwe/bob) 1.3 and [Sculta](https://github.com/wrong-nebula/sculta) 0.5.1, making the same models from the same scripts on 26 December 2026. Bob is a little quicker on small parts and uses the least memory.
+The version after 0.1.5 against [Bob](https://github.com/Bndrwe/bob) 1.3.1 and [Sculta](https://github.com/wrong-nebula/sculta) 0.5.1, making the same models from the same scripts on 26 December 2026. Bob is a little quicker on small parts and uses the least memory.
 
 ### Same models
 
@@ -60,7 +69,9 @@ python bench/compare.py --set large --reps 12 sculptis=build/sculptis.exe bob=bo
 ```
 sculptis eval part.pipe --out part.glb --out part.step   build a script and save it
 sculptis eval part.pipe --draft --render part.png        a picture at once, without shadows
+sculptis eval part.pipe --fast --render part.png         drawn like a game, with shadows and glass
 sculptis eval part.pipe --render part.png                a path-traced picture; --preview for a quicker one
+sculptis eval part.pipe --scene --out part.html          a web page with a 3D view, to send to someone
 sculptis draw part.pipe --out part.svg                   three-view drawing with sizes
 sculptis lint part.pipe                                  thin walls, loose pieces, parts that overlap
 sculptis convert a.stl b.glb                             change the format
@@ -87,13 +98,13 @@ sculptis eval --out-dir models --variant "width=20" --variant "width=30" bracket
 
 The second command requires a top-level `width` assignment in `bracket.pipe` and writes `bracket_0.glb` and `bracket_1.glb`. Use `--set width=20` to override a value for a single run.
 
-Writes GLB, glTF, STEP, 3MF, STL, OBJ, PLY, OFF, DXF, SVG, USDA, USDZ, Collada, AMF, X3D, VRML, MagicaVoxel, PNG, GIF and Y4M, and FBX and Blender files if Blender is installed (set `BLENDER_BIN`). Reads all of the mesh formats except STEP and Blender files. X3D and VRML coordinates are interpreted as metres and converted to millimetres on import.
+Writes GLB, glTF, STEP, 3MF, STL, OBJ, PLY, OFF, DXF, SVG, USDA, USDZ, Collada, AMF, X3D, VRML, MagicaVoxel, HTML, PNG, GIF and Y4M, and FBX and Blender files if Blender is installed (set `BLENDER_BIN`). Reads all of the mesh formats except STEP, HTML and Blender files. X3D and VRML coordinates are interpreted as metres and converted to millimetres on import.
 
 `--dialect compact` takes a shorter language with one command a line; `sculptis spec compact` describes it.
 
 ## HTTP server
 
-`POST /v1/eval` takes JSON: `{"code": "a = box(1,1,1)", "format": "glb"}`. There are also `/v1/process`, `/spec` and `/health`. Send `"format": "png"` with `"draft": true` for a quick picture. Scripts cannot read or write files on the server.
+`POST /v1/eval` takes JSON: `{"code": "a = box(1,1,1)", "format": "glb"}`. There are also `/v1/process`, `/spec` and `/health`. Send `"format": "png"` with `"draft": true` or `"fast": true` for a quick picture. Scripts cannot read or write files on the server.
 
 The server has no password and no encryption. It listens on this computer only unless `--bind` says otherwise; put a proxy in front of it before opening it to a network.
 
@@ -121,9 +132,9 @@ Then call it, for example `sculptis.mesh.make_box(2.0, 3.0, 4.0).volume()`. Read
 
 ## Speed
 
-Time to run each job from start to finish, in milliseconds: release 0.1.3, release 0.1.5 and the code here now.
+Time to run each job from start to finish, in milliseconds: release 0.1.3, release 0.1.5 and the code here before the update to match Bob 1.3.1. That update made the clearance job about a third slower, because of its bevels, and the two pictures 10 to 15% faster; the others stayed within about 5%.
 
-| Job | 0.1.3 | 0.1.5 | Now | Faster than 0.1.3 |
+| Job | 0.1.3 | 0.1.5 | After 0.1.5 | Faster than 0.1.3 |
 |---|---:|---:|---:|---:|
 | Emboss a badge on a dome of 81,920 triangles | 3966 | 59 | 42 | 94x |
 | Load a 250-part GLB assembly | 6224 | 94 | 72 | 87x |
@@ -158,7 +169,8 @@ python benchmarks/bench.py --verify benchmarks/baseline.json    the timings, aga
 - The program needs a processor with AVX2 (most since 2013).
 - STEP files hold round walls as flat facets.
 - Reading a GLB gives one part, without its textures or animation; `load_scene` keeps the parts apart.
-- `--draft` shows glass as solid and leaves out the floor.
+- `--draft` shows glass as solid and leaves out the floor. `--fast` leaves out motion blur, lens blur, snow and rain.
+- The web page from `--out scene.html` shows plain materials and painted colours, not picture textures or patterns.
 - The web build runs on one thread, so path-traced pictures are slow there; use `draft`.
 - The engine is Blood; `tools/` holds a little C for start-up, memory, sockets and the browser.
 - `tools/hot.txt` lists the functions that ordinary runs use, which are kept together; `python tools/hot.py SCRIPT...` renews it.

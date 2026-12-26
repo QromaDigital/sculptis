@@ -4,7 +4,7 @@ namespace sculptis.mcp
 // Maintains a persistent `Interp` across turns so previously evaluated primitives,
 // loaded assets, and parsed scripts are reused instead of rebuilt from scratch on every turn.
 
-pub const TOOLS: str = "[{\"name\":\"eval\",\"description\":\"Run Sculptis code; adds to the scene if it succeeds, else changes nothing. Start with inspect topic=language.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"code\":{\"type\":\"string\"},\"out\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\".glb .step .3mf .stl .obj .ply .off .dxf .svg .png\"},\"part\":{\"type\":\"string\"},\"scene\":{\"type\":\"boolean\"},\"strict\":{\"type\":\"boolean\"},\"dialect\":{\"type\":\"string\",\"enum\":[\"pipe\",\"compact\"]},\"size\":{\"type\":\"integer\"},\"view\":{\"type\":\"string\",\"enum\":[\"quad\",\"front\",\"back\",\"left\",\"right\",\"top\",\"iso\"]}},\"required\":[\"code\"]}},{\"name\":\"inspect\",\"description\":\"Scene report; lint=true checks craftsmanship; part lists its features; topic gives the language or one of its topics.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"topic\":{\"type\":\"string\"},\"part\":{\"type\":\"string\"},\"lint\":{\"type\":\"boolean\"}}}},{\"name\":\"tx\",\"description\":\"checkpoint, rollback (to tag), undo (last eval) or reset the scene.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"checkpoint\",\"rollback\",\"undo\",\"reset\"]},\"tag\":{\"type\":\"string\"}},\"required\":[\"action\"]}},{\"name\":\"export\",\"description\":\"Write the last part, a named part or the whole scene to files; .png comes back as a picture too.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"paths\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"part\":{\"type\":\"string\"},\"scene\":{\"type\":\"boolean\"},\"size\":{\"type\":\"integer\"},\"view\":{\"type\":\"string\"}}}}]"
+pub const TOOLS: str = "[{\"name\":\"eval\",\"description\":\"Run Sculptis code; adds to the scene if it succeeds, else changes nothing. Start with inspect topic=language. To change what is there send edits [[old, new], ..], not the script again.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"code\":{\"type\":\"string\"},\"edits\":{\"type\":\"array\",\"items\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"out\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\".glb .step .3mf .stl .obj .ply .off .dxf .svg .html .png\"},\"part\":{\"type\":\"string\"},\"scene\":{\"type\":\"boolean\"},\"strict\":{\"type\":\"boolean\"},\"dialect\":{\"type\":\"string\",\"enum\":[\"pipe\",\"compact\"]},\"size\":{\"type\":\"integer\"},\"view\":{\"type\":\"string\",\"enum\":[\"quad\",\"front\",\"back\",\"left\",\"right\",\"top\",\"iso\"]},\"fast\":{\"type\":\"boolean\"}}}},{\"name\":\"inspect\",\"description\":\"Scene report; lint=true checks craftsmanship; part lists its features; topic gives the language, one of its topics, or what it says of some names (gear thread).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"topic\":{\"type\":\"string\"},\"part\":{\"type\":\"string\"},\"lint\":{\"type\":\"boolean\"}}}},{\"name\":\"tx\",\"description\":\"checkpoint, rollback (to tag), undo (last eval) or reset the scene.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"checkpoint\",\"rollback\",\"undo\",\"reset\"]},\"tag\":{\"type\":\"string\"}},\"required\":[\"action\"]}},{\"name\":\"export\",\"description\":\"Write the last part, a named part or the whole scene to files; .png comes back as a picture too. fast: drawn, not ray traced, if the user wants it fast or a draft (tell them); not for photoreal.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"paths\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"part\":{\"type\":\"string\"},\"scene\":{\"type\":\"boolean\"},\"size\":{\"type\":\"integer\"},\"view\":{\"type\":\"string\"},\"fast\":{\"type\":\"boolean\"}}}}]"
 
 /// Whether a path stays in the folder the program was started in.
 pub fn near(path: str) -> bool { !path.contains(":") && !path.starts_with("/") && !path.starts_with("\\") && !path.contains("..") }
@@ -98,6 +98,79 @@ pub fn on(a: sculptis.forms.J, key: str, other: bool) -> bool {
     }
 }
 
+/// Drops what is kept of lines from the first one on that differs between two scripts.
+fn forget(mut it: sculptis.lang.Interp, was: str, now: str) {
+    let common: u64 = 1
+    let end = sculptis.rt.min(was.len(), now.len())
+    let i: u64 = 0
+    while i < end && was.byte(i) == now.byte(i) {
+        if was.byte(i) == 10 { common += 1 }
+        i += 1
+    }
+    let n: u64 = 0
+    for k in 0..it.kept.len() {
+        if it.kept_at[k] >> 32 < common {
+            if n != k {
+                it.kept.swap(n, k)
+                it.kept_at[n] = it.kept_at[k]
+            }
+            n += 1
+        }
+    }
+    it.kept.truncate(n)
+    it.kept_at.truncate(n)
+}
+
+/// The script with each [old, new] of `list` done in turn. An old text that is not there just once is an
+/// error, so that nothing else than what was meant changes.
+fn edited(code: str, list: sculptis.forms.J) -> Result<str, str> {
+    let .List(xs) = list else { return .Err("edits is a list of [old, new]") }
+    let pairs: Vec<(str, str)> = []
+    let lone = xs.len() == 2 && xs[0] is .Str(_)
+    for i in 0..(if lone { 1 } else { xs.len() }) {
+        let two: Vec<str> = []
+        if lone {
+            for x in xs { if x is .Str(s) { two.push(s.clone()) } }
+        } else if xs[i] is .List(ys) {
+            if ys.len() == 2 { for y in ys { if y is .Str(s) { two.push(s.clone()) } } }
+        }
+        if two.len() != 2 || two[0].is_empty() { return .Err("edit ${i + 1} is not [old, new]; nothing was changed") }
+        pairs.push((two[0].clone(), two[1].clone()))
+    }
+    let out = code.clone()
+    for i in 0..pairs.len() {
+        let (old, new) = pairs[i]
+        let n: u64 = 0
+        let from_: u64 = 0
+        let at: u64 = 0
+        while sculptis.text.find(out, old, from_) is .Some(k) {
+            if n == 0 { at = k }
+            n += 1
+            from_ = k + old.len()
+        }
+        if n == 0 { return .Err("edit ${i + 1}: its old text is not in the script; nothing was changed") }
+        if n > 1 { return .Err("edit ${i + 1}: its old text is there $n times: give more of it; nothing was changed") }
+        out = "${out[0..at]}$new${out[at + old.len()..out.len()]}"
+    }
+    .Ok(out)
+}
+
+/// The language, a topic, or what is said of each of some names. A line that is said of two of them comes once.
+fn topics(t: str) -> str {
+    let words: Vec<str> = []
+    for w in sculptis.rt.str_split(t.replace(",", " "), 32) { if !w.is_empty() { words.push(if w == "language" { "" } else { w.to_owned() }) } }
+    if words.len() == 1 { return sculptis.lang.spec_text(words[0]) }
+    let out = "\n"
+    for w in words {
+        let s = sculptis.lang.spec_text(w)
+        if s.is_empty() { return "" }
+        let new = ""
+        for l in sculptis.rt.str_split(s, 10) { if !l.is_empty() && !out.contains("\n$l\n") { new.push("$l\n") } }
+        out.push(new)
+    }
+    out[1..out.len()].clone()
+}
+
 pub fn tool(
     name: str,
     args: Option<view sculptis.forms.J>,
@@ -130,6 +203,7 @@ pub fn tool(
     o.only = a.text("part")
     o.scene = on(a, "scene", false)
     o.strict = on(a, "strict", true)
+    o.fast = on(a, "fast", false)
     let size = a.num("size", 0.0)
     if size >= 16.0 && size <= 4096.0 { o.size = (size.to_u64(), size.to_u64()) }
     let v = a.text("view")
@@ -166,7 +240,22 @@ pub fn tool(
                     }
                 }
             }
-            let next = if code.is_empty() { add } else { "$code\n$add" }
+            let old = code.clone()
+            if a.get("edits") is .Some(list) {
+                match edited(code, list) {
+                    .Ok(s) => { old = s }
+                    .Err(e) => {
+                        good = false
+                        return said(e)
+                    }
+                }
+                // What was built from the first changed line on is not true any more.
+                forget(mut it, code, old)
+            } else if add.is_empty() {
+                good = false
+                return said("eval needs code or edits")
+            }
+            let next = if old.is_empty() { add } else if add.is_empty() { old } else { "$old\n$add" }
             let prev_kept = it.kept.len()
             let r = run_with(mut it, next, o, local, mut good)
             if good {
@@ -188,7 +277,7 @@ pub fn tool(
         "inspect" => {
             let t = a.text("topic")
             if !t.is_empty() {
-                let s = sculptis.lang.spec_text(if t == "language" { "" } else { t })
+                let s = topics(t)
                 if s.is_empty() {
                     good = false
                     return said("no topic $t")
@@ -216,27 +305,7 @@ pub fn tool(
                 }
                 "undo" => match undo.try_pop() {
                     .Some(s) => {
-                        // Retain cached `it.kept` entries on lines strictly before the first differing line.
-                        let common_lines: u64 = 1
-                        let lim = sculptis.rt.min(code.len(), s.len())
-                        let ci: u64 = 0
-                        while ci < lim && code.byte(ci) == s.byte(ci) {
-                            if code.byte(ci) == 10 { common_lines += 1 }
-                            ci += 1
-                        }
-                        let dst: u64 = 0
-                        for ki in 0..it.kept.len() {
-                            let line = it.kept_at[ki] >> 32
-                            if line < common_lines {
-                                if dst != ki {
-                                    it.kept.swap(dst, ki)
-                                    it.kept_at[dst] = it.kept_at[ki]
-                                }
-                                dst += 1
-                            }
-                        }
-                        it.kept.truncate(dst)
-                        it.kept_at.truncate(dst)
+                        forget(mut it, code, s)
                         code = s
                     }
                     .None => {

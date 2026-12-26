@@ -38,6 +38,7 @@ int64_t sc_more(void) { return hold_copy("", 0); }
 double sc_now(void) { return page_now() / 1000; }
 int64_t sc_env(const char *n, size_t k) { return -1; }
 int32_t sc_cores(void) { return 1; }
+int64_t sc_spare(void) { return 0; }
 int64_t sc_args(void) { return hold_copy("", 0); }
 int64_t sc_run(const char *l, size_t n) { return -5; }
 void sc_exit(int32_t c) { __builtin_trap(); }
