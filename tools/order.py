@@ -44,4 +44,6 @@ for n in sorted((n for n in names if n not in seen), key=mod_key):
     seen.add(n)
     final.append(n)
 
+# The one variable of a thread that does not start as zero goes first, so that the others take no room in the file.
+final.append('__blood_rt_tls')
 open(sys.argv[1] + '/order.txt', 'w').write('\n'.join(final) + '\n')

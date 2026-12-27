@@ -17,7 +17,7 @@ pub fn call(mut it: sculptis.lang.Interp, name: str, mut a: sculptis.lang.Args) 
     match name {
         "bevel_gear" | "worm" | "conform" => return .Ok(.Some(sculptis.shapes.made(sculptis.text.which(name, "bevel_gear worm conform"), mut a)?))
         "undo" => return .Err("undo: a script cannot take back an earlier run; use checkpoint(\"x\") and rollback(\"x\") inside it, or the tx tool of the server")
-        "slope" | "heightfield" | "facets" | "load_csv" | "load_json" => return .Ok(.Some(made(name, a)?))
+        "slope" | "heightfield" | "facets" | "hull" | "load_csv" | "load_json" => return .Ok(.Some(made(name, a)?))
         "between" | "chord_tol" | "checkpoint" | "rollback" => return .Ok(.Some(state(mut it, name, a)?))
         "features" | "extrude" | "grid_on" | "vcolor" | "bake_color" | "tangents" | "imprint" | "intent" | "decal_anchor" => {}
         _ => return .Ok(.None)
@@ -368,6 +368,7 @@ pub fn made(name: str, a: sculptis.lang.Args) -> Result<sculptis.lang.Value, str
         return match v { .Some(.Str(_)) | .None => .Err("the path must be a plain string in quotes")
             .Some(x) => .Ok(x.clone_clone()) } }
     if name == "facets" { return faceted(a) }
+    if name == "hull" { return hull(a) }
     let rows: Vec<Vec<f64>> = []
     if a.get(0, "grid") is .Some(.List(xs)) { for i in 0..xs.len() { rows.push(sculptis.lang.nums(.Some(xs[i]), 0.0) ?? []) } }
     let (h, w): (u64, u64) = (rows.len(), if rows.is_empty() { 0 } else { rows[0].len() })
@@ -397,6 +398,58 @@ pub fn made(name: str, a: sculptis.lang.Args) -> Result<sculptis.lang.Value, str
     for i in 0..rim.len() { let (p, q) = (rim[i], rim[(i + 1) % rim.len()])
         m.faces.push([(at + p).to_u32(), (at + q).to_u32(), q.to_u32(), p.to_u32()]) }
     .Ok(sculptis.lang.mesh_val(move m))
+}
+
+pub fn cap(v: Vec<sculptis.math.V3>, x: u64, y: u64, z: u64, mut fs: Vec<u32>, mut ns: Vec<sculptis.math.V3>) {
+    for k in [x, y, z] { fs.push(k.to_u32()) }
+    ns.push(v[y].sub(v[x]).cross(v[z].sub(v[x])).norm())
+}
+
+/// hull(points): the smallest solid without hollows that holds them all.
+@overflow(wrap)
+pub fn hull(a: sculptis.lang.Args) -> Result<sculptis.lang.Value, str> {
+    let v: Vec<sculptis.math.V3> = []
+    if a.get(0, "points") is .Some(x) { v = sculptis.lang.to_pts3(x) ?? [] }
+    let bad = "hull: needs 4 or more points [(x, y, z), ..], not all in one plane"
+    if v.len() < 4 { return .Err(bad) }
+    // Four corners far apart to start from: from the first, from that line and from that plane.
+    let c: [u64; 4] = [0, 0, 0, 0]
+    let eps = 0.0
+    for k in 1..4 { let best = 0.0
+        for i in 0..v.len() { let d = v[i].sub(v[0])
+            let e = v[c[1]].sub(v[0])
+            let far = match k { 1 => d.len()
+                2 => d.cross(e).len() / e.len()
+                _ => d.dot(e.cross(v[c[2]].sub(v[0])).norm()).abs() }
+            if far > best { best = far
+                c[k] = i } }
+        if k == 1 { eps = best * 1e-9 }
+        if !(best > eps) { return .Err(bad) } }
+    let mid = v[c[0]].add(v[c[1]]).add(v[c[2]]).add(v[c[3]]).mul(0.25)
+    // Three corners a face, and its normal.
+    let (fs, ns): (Vec<u32>, Vec<sculptis.math.V3>) = ([], [])
+    for k in 0..4 { let (x, y, z) = (c[k], c[(k + 1) % 4], c[(k + 2) % 4])
+        if mid.sub(v[x]).dot(v[y].sub(v[x]).cross(v[z].sub(v[x]))) > 0.0 { cap(v, y, x, z, mut fs, mut ns) } else { cap(v, x, y, z, mut fs, mut ns) } }
+    for p in 0..v.len() {
+        // The faces this point sees go; their outline gets faces up to it.
+        let rim: Vec<u64> = []
+        let k: u64 = 0
+        for i in 0..ns.len() { let f = [fs[i * 3], fs[i * 3 + 1], fs[i * 3 + 2]]
+            if v[p].sub(v[f[0].to_u64()]).dot(ns[i]) > eps { for q in 0..3 { rim.push(sculptis.math.pkey(f[q], f[(q + 1) % 3])) } }
+            else { ns[k] = ns[i]
+                for q in 0..3 { fs[k * 3 + q] = f[q] }
+                k += 1 } }
+        ns.truncate(k)
+        fs.truncate(k * 3)
+        for e_2 in rim { if !sculptis.rt.slice_contains(rim[..], e_2.rotate_left(32)) { cap(v, e_2 >> 32, e_2 & 4294967295, p, mut fs, mut ns) } } }
+    let m = sculptis.mesh.Mesh.new()
+    let at = sculptis.math.filled(v.len(), std.u32.MAX)
+    for i in 0..fs.len() { let k = fs[i].to_u64()
+        if at[k] == std.u32.MAX { at[k] = m.verts.len().to_u32()
+            m.verts.push(v[k]) }
+        fs[i] = at[k]
+        if i % 3 == 2 { m.faces.push(fs[i - 2..i + 1]) } }
+    .Ok(sculptis.lang.mesh_val(sculptis.lang.place(move m, a)?))
 }
 
 /// facets(points, faces, thickness=): a part from its corners; an open one needs a thickness.
@@ -705,66 +758,14 @@ pub fn block(m: sculptis.mesh.Mesh, r: Runs, of: Vec<u64>, n: sculptis.math.V3, 
     b
 }
 
-/// Cuts the surface into nearly flat charts, lays each out as seen from straight above and packs them into the unit square.
-// shortcut: charts are seen from above, so steep parts of one are squeezed by up to cos(angle); a conformal solver would even that out.
-pub fn unwrap(move m: sculptis.mesh.Mesh, angle: f64, margin: f64) -> Result<sculptis.mesh.Mesh, str> {
-    if !(angle > 0.0 && angle < 90.0) || !(margin >= 0.0 && margin < 0.2) { return .Err("unwrap: angle is 0 to 90 and margin 0 to 0.2") }
-    let r = runs(m)
-    let (of, dir) = charts(m, r, "", sculptis.elementary.trig_of_cos(sculptis.math.deg(angle)))
-    let vt: Vec<sculptis.math.V3> = []
-    let gs: Vec<Vec<u32>> = []
-    let lo = sculptis.math.filled(dir.len(), sculptis.math.v3(1e300, 1e300, 0.0))
-    let hi = sculptis.math.filled(dir.len(), sculptis.math.v3(-1e300, -1e300, 0.0))
-    for i in 0..m.faces.len() { let c = of[i]
-        let n = dir[c]
-        let side = if n.z.abs() > 0.9 { sculptis.math.v3(1.0, 0.0, 0.0) } else { sculptis.math.v3(0.0, 0.0, 1.0) }
-        let u = side.cross(n).norm()
-        let v = n.cross(u)
-        let g: Vec<u32> = []
-        for w in m.faces.at(i) { let p = m.verts[w.to_u64()]
-            let q = sculptis.math.v3(p.dot(u), p.dot(v), 1.0)
-            lo[c] = lo[c].min(q)
-            hi[c] = hi[c].max(q)
-            g.push(vt.len().to_u32())
-            vt.push(q) }
-        gs.push(move g) }
-    let area: f64 = 0.0
-    let tall: Vec<u64> = []
-    let widest: f64 = 0.0
-    for c in 0..dir.len() { let s = hi[c].sub(lo[c])
-        area += s.x * s.y
-        widest = widest.max(s.x)
-        tall.push((0.0 - s.y).to_bits() ^ if s.y > 0.0 { std.u64.MAX } else { 0 }) }
-    let gap = area.sqrt() * margin
-    let row = widest.max(area.sqrt() * 1.1) + gap
-    let at = sculptis.math.filled(dir.len(), sculptis.math.V3.zero())
-    let (x, y, h, wide): (f64, f64, f64, f64) = (0.0, 0.0, 0.0, 0.0)
-    for c in sculptis.math.sort_order(tall) { let s = hi[c].sub(lo[c])
-        if x > 0.0 && x + s.x > row { x = 0.0
-            y += h + gap
-            h = 0.0 }
-        at[c] = sculptis.math.v3(x, y, 0.0)
-        x += s.x + gap
-        wide = wide.max(x)
-        h = h.max(s.y) }
-    let k = 1.0 / wide.max(y + h).max(1e-300)
-    let on: Vec<sculptis.math.V3> = []
-    for i in 0..m.faces.len() { let c = of[i]
-        for g in gs[i] { let q = vt[g.to_u64()].sub(lo[c]).add(at[c]).mul(k)
-            vt[g.to_u64()] = sculptis.math.v3(q.x, q.y, 1.0) }
-        sculptis.uv.face(m.faces.at(i), gs[i], m.verts, vt, mut on) }
-    m.mat[0].set(.None, move on)
-    m.mat[0].tan = 1
-    .Ok(move m)
-}
-
 /// tangents(mode="mikk" or "radial", axis=z): which way brushed metal shines, for viewers that show it.
 pub fn spun(move m: sculptis.mesh.Mesh, a: sculptis.lang.Args) -> Result<sculptis.mesh.Mesh, str> {
     let mode = a.word(1, "mode", "mikk")
     if a.kw("origin") is .Some(_) { return .Err("tangents: origin= is not supported, the lines run round the middle of the part") }
     let ax: u64 = match a.kw("axis") { .Some(_) => a.axis(99, 2)
         .None => 2 }
-    if !m.mat[0].has_uv() { m = unwrap(move m, 45.0, 0.01)? }
+    if !m.mat[0].has_uv() { let uv = sculptis.unwrap.unwrap(m, 45.0, 0.01)
+        m.mat[0].set_uv_tri(move uv) }
     m.mat[0].tan = match mode { "mikk" => 1
         "radial" => ax.to_u8() + 2
         _ => { return .Err("tangents: mode is mikk or radial") } }
@@ -795,7 +796,7 @@ Checks: assert EXPR [, \"why\"]; grounded(p, z=0) connected(p) clearance(a, b) s
 2D: rect2d(sx, sy) circle2d(r) ellipse2d(rx, ry) slot2d(l, r) regpoly2d(r, n) fillet2d(p, r) chamfer2d(p, d) offset2d(p, d) union2d(a, b) cut2d(a, b) intersect2d(a, b); then extrude2d(p, z0, z1)
 Blends: smooth_add(b, r) smooth_cut(b, r) smooth_intersect(b, r). Faces: extrude(faces, d) inset(faces, amt, depth=0); deform(\"noise\", ..)
 Mend: repair(weld_tol=0, fill_holes=true, fix_winding=true). Texture coordinates: unwrap(angle=45, margin=0.01)
-Points: scatter(part, count, seed=0, faces=) noise(x, y, z, seed=0). heightfield([[z, ..], ..] or \"f.csv\", cell=1, base=, z_scale=1) facets(points, faces, thickness=) grid_on(faces, du=, dv=, w=0.05, d=0.1, offset=1)
+Points: scatter(part, count, seed=0, faces=) noise(x, y, z, seed=0). heightfield([[z, ..], ..] or \"f.csv\", cell=1, base=, z_scale=1) facets(points, faces, thickness=) hull(points): convex, for rocks and crystals. grid_on(faces, du=, dv=, w=0.05, d=0.1, offset=1)
  Read: load_csv(\"f.csv\") load_json(\"f.json\", key=) include(\"lib.pipe\"). Faces: also slope(min, max) in degrees from up. Edges for bevel: also seam, on(face), between(a, b), \"sharp:60\"
 Script: chord_tol(d) checkpoint(\"a\") rollback(\"a\") group(\"path\", pivot=\"base\") after |
 Colour: vcolor((r, g, b), faces=) or vcolor(ramp=[(h, (r, g, b)), ..], axis=z); mat(\"gold\", faces=top); tangents(mode=\"mikk\" or \"radial\")

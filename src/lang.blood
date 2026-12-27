@@ -432,6 +432,8 @@ pub struct RenderSettings {
     pub transparent: bool
     pub draft: bool
     pub fast: bool
+    /// Paint the pattern of a part on its unfolded surface instead of taking a picture.
+    pub bake: bool
 }
 
 pub struct GlbInstances {
@@ -935,8 +937,23 @@ Args.fail_(a, "${a.fname}: scales must be numbers from 0 on, and 0 only at an en
 v
 }
 
+pub const TOO_WIDE: str = "that is more than the part has room for, so it was made smaller"
+
+/// Whether a section crosses itself, seen along the axis it faces most.
 @overflow(wrap)
-pub fn loft_prim(a: Args) -> Result<sculptis.mesh.Mesh, str> {
+pub fn tangled(p: Vec<sculptis.math.V3>) -> bool {
+    let n = sculptis.math.V3.zero()
+    for i in 2..p.len() { let c = p[i - 1].sub(p[0]).cross(p[i].sub(p[0]))
+        n = n.add(sculptis.math.v3(c.x.abs(), c.y.abs(), c.z.abs())) }
+    let l: Vec<(f64, f64)> = []
+    let up: u64 = if (n.z >= n.x) && (n.z >= n.y) { 2 } else if n.x >= n.y { 0 } else { 1 }
+    for i in 0..p.len() { let q = p[i]
+        l.push((q.axis((up + 1) % 3), q.axis((up + 2) % 3))) }
+    sculptis.ops.crosses(l)
+}
+
+@overflow(wrap)
+pub fn loft_prim(a: Args, mut warn: Vec<str>, line: u64) -> Result<sculptis.mesh.Mesh, str> {
 let xs_2: Vec<Value> = match a.get(0u64, "sections") {
 .Some(.List(xs)) => xs.clone()
 _ => Vec.new<Value>()
@@ -944,7 +961,9 @@ _ => Vec.new<Value>()
 let zs = z_sections(xs_2)
 let _ = (a.kw("segs"), a.kw("t"), a.kw("align"), a.kw("closed"))
 let exact = a.boolean(99u64, "exact", false)
+let odd = false
 let m: sculptis.mesh.Mesh = if (!zs.is_empty()) && (zs.len() == xs_2.len()) {
+for z in zs { odd = (odd || sculptis.ops.crosses(z.1)) }
 let k: u64 = (match {
 let r_1: Option<u64> = .None
 for i_2 in 0..zs.len() {
@@ -984,6 +1003,7 @@ let k_2 = 1u64
 for i_8 in 0..xs_2.len() {
 let x: view Value = xs_2[i_8]
 let p: Vec<sculptis.math.V3> = (move to_pts3(x) ?? Vec.new<sculptis.math.V3>())
+odd = (odd || tangled(p))
 k_2 = if (p.len() > 1) {
 p.len()
 } else { k_2 }
@@ -1000,6 +1020,7 @@ sculptis.mesh.skin(secs, a.boolean(99u64, "closed", false))
 if m.faces.is_empty() {
 return .Err("loft: needs 2 or more sections: [(x,y,z), ...] of one point count (3 or more; one point is a tip), or (z, [(x, y), ...]) at different z")
 }
+if odd { warn.push("line $line: loft: a section crosses itself, so the surface passes through itself") }
 sculptis.mesh.weld(mut m, 1e-12)
 Result<sculptis.mesh.Mesh, str>.Ok(move m)
 }
@@ -2804,7 +2825,7 @@ match move (match a.get(i, name) {
 }
 
 @overflow(wrap)
-pub fn sketch(name: str, a: Args) -> Result<Option<Value>, str> {
+pub fn sketch(name: str, a: Args, mut tight: bool) -> Result<Option<Value>, str> {
 let k = sculptis.text.which(name, "rect2d circle2d ellipse2d slot2d regpoly2d fillet2d chamfer2d offset2d union2d cut2d intersect2d")
 if k > 10 { return Result<Option<Value>, str>.Ok(Option<Value>.None) }
 let least: f64 = 1.0
@@ -2931,6 +2952,7 @@ let o_4: Vec<Vec<(f64, f64)>> = Vec.new<Vec<(f64, f64)>>()
 for i_3 in 0..ls.len() {
 let l_3: view Vec<(f64, f64)> = ls[i_3]
 let l_4 = sculptis.flat.tidy(l_3)
+tight = (tight || sculptis.ops.tight(l_4, w, r))
 if move sculptis.ops.round_outline(l_4, w, n, r) is .Some((l_5, own)) {
 if l_5.len() > 2 {
 o_4.push(move l_5)
@@ -3187,7 +3209,7 @@ return Result<Option<sculptis.mesh.Mesh>, str>.Err(if closed {
 }
 m_6
 }
-19 => loft_prim(a)?
+19 => loft_prim(a, mut warn, line)?
 20 => sheet_prim(a)?
 21 => {
 let c = a.vec3(0u64, "center", sculptis.math.V3.zero())
@@ -4096,7 +4118,7 @@ let gm = sculptis.mesh.Material.default_mat()
 gm.name = "ground"
 gm.color = sculptis.math.v3(0.6, 0.6, 0.62)
 gm.roughness = 0.6
-Scene { parts: Vec.new<(str, sculptis.mesh.Mesh)>(), glb_instances: Option<Vec<GlbInstances>>.None, used: Vec.new<str>(), images: Vec.new<sculptis.mesh.Img>(), tex: Vec.new<str>(), clips: Vec.new<Clip>(), speed: 0.0, last: "", lights: Vec.new<Light>(), camera: Camera { pos: sculptis.math.v3(4.0, -6.0, 4.0), target: sculptis.math.V3.zero(), up: sculptis.math.v3(0.0, 0.0, 1.0), fov: 40.0, aperture: 0.0, focus: 0.0, set: false, ortho: false }, world: World { top: sculptis.math.v3(0.35, 0.5, 0.85), horizon: sculptis.math.v3(0.85, 0.88, 0.95), bottom: sculptis.math.v3(0.25, 0.23, 0.22), strength: 1.0, sky: true, sun_dir: sculptis.math.v3(0.4, -0.5, 0.75).norm_in(), sun_color: sculptis.math.v3(1.0, 0.95, 0.88), sun_strength: 0.0, sun_size: 2.0, fog: 0.0, fog_color: sculptis.math.v3(0.8, 0.85, 0.9), fog_height: 0.0, physical: 0.0, glow: sculptis.math.V3.zero(), glow_height: 0.12, hdri: "", hdri_rot: 0.0, sweep: sculptis.math.V3.zero(), room: sculptis.math.V3.zero(), dusk: sculptis.math.V3.zero() }, air: Air { much: 0.0, size: 1.0, rain: false, wind: sculptis.math.V3.zero(), gust: 0.4, lit: false, low: 0.0, wet: 0.0, t: 0.0, fps: 0.0, unit: 1.0 }, render: RenderSettings { width: 640u64, height: 480u64, spp: 32u64, bounces: 6u64, deep: true, denoise: true, exposure: 0.0, meter: true, shutter: 0.0, ground: true, ground_mat: gm, view_: 0u64, tonemap: 0u64, threads: 0u64, studio: false, seed: 1u64, clamp: 10.0, bloom: -1.0, round: 0.0, lens: 0.0, photo: false, frames: 1.0, fps: 30.0, transparent: false, draft: false, fast: false }, units: "m", log: Vec.new<str>(), warn: Vec.new<str>(), default_smooth: 0.0, pivot_default: 0u8, tags: Vec.new<(str, str, sculptis.math.V3)>() }
+Scene { parts: Vec.new<(str, sculptis.mesh.Mesh)>(), glb_instances: Option<Vec<GlbInstances>>.None, used: Vec.new<str>(), images: Vec.new<sculptis.mesh.Img>(), tex: Vec.new<str>(), clips: Vec.new<Clip>(), speed: 0.0, last: "", lights: Vec.new<Light>(), camera: Camera { pos: sculptis.math.v3(4.0, -6.0, 4.0), target: sculptis.math.V3.zero(), up: sculptis.math.v3(0.0, 0.0, 1.0), fov: 40.0, aperture: 0.0, focus: 0.0, set: false, ortho: false }, world: World { top: sculptis.math.v3(0.35, 0.5, 0.85), horizon: sculptis.math.v3(0.85, 0.88, 0.95), bottom: sculptis.math.v3(0.25, 0.23, 0.22), strength: 1.0, sky: true, sun_dir: sculptis.math.v3(0.4, -0.5, 0.75).norm_in(), sun_color: sculptis.math.v3(1.0, 0.95, 0.88), sun_strength: 0.0, sun_size: 2.0, fog: 0.0, fog_color: sculptis.math.v3(0.8, 0.85, 0.9), fog_height: 0.0, physical: 0.0, glow: sculptis.math.V3.zero(), glow_height: 0.12, hdri: "", hdri_rot: 0.0, sweep: sculptis.math.V3.zero(), room: sculptis.math.V3.zero(), dusk: sculptis.math.V3.zero() }, air: Air { much: 0.0, size: 1.0, rain: false, wind: sculptis.math.V3.zero(), gust: 0.4, lit: false, low: 0.0, wet: 0.0, t: 0.0, fps: 0.0, unit: 1.0 }, render: RenderSettings { width: 640u64, height: 480u64, spp: 32u64, bounces: 6u64, deep: true, denoise: true, exposure: 0.0, meter: true, shutter: 0.0, ground: true, ground_mat: gm, view_: 0u64, tonemap: 0u64, threads: 0u64, studio: false, seed: 1u64, clamp: 10.0, bloom: -1.0, round: 0.0, lens: 0.0, photo: false, frames: 1.0, fps: 30.0, transparent: false, draft: false, fast: false, bake: false }, units: "m", log: Vec.new<str>(), warn: Vec.new<str>(), default_smooth: 0.0, pivot_default: 0u8, tags: Vec.new<(str, str, sculptis.math.V3)>() }
 }
 
 @overflow(wrap)
@@ -5541,7 +5563,11 @@ _ => name }, a, mut this.assets, mut this.missing_assets, line, this.strict, mut
 return .Ok(mesh_val(place(move m, a)?))
 }
 if move Interp.rig_op(mut this, prog, name, mut a)? is .Some(v_2) { return .Ok(move v_2) }
-if move sketch(name, a)? is .Some(v_3) { return .Ok(move v_3) }
+let tight = false
+if move sketch(name, a, mut tight)? is .Some(v_3) {
+if tight { Interp.note(mut this, "$name: $TOO_WIDE") }
+return .Ok(move v_3)
+}
 if move about(name, a, mut this.scene.log)? is .Some(v_4) { return .Ok(move v_4) }
 this.whats[what] = ((this.defs[0] << 32) | OP)
 Interp.op(mut this, prog, name, mut a)
@@ -6935,8 +6961,17 @@ return Result<Option<sculptis.mesh.Mesh>, str>.Err(bad_arg(f, "w", "0 or more", 
 let n_3 = m.verts.len()
 let shape_b = a.num(99u64, "shape", 0.5)
 if !((shape_b > 0.0) && (shape_b < 1.0)) { return .Err("$f: shape must be between 0 and 1; 0.5 is round, 0.25 flat") }
+let was = m.volume()
+let (lo_b, hi_b) = m.bbox()
+let d_b = hi_b.sub(lo_b)
+let side = sculptis.math.fmin(d_b.x, d_b.y) * 0.5
+// shortcut: goes by the box around the part, so what is too wide for a small piece of it goes unsaid.
+let room = match sel { "vertical" => side
+"top_rim" | "top" | "bottom_rim" | "bottom" => sculptis.math.fmin(side, d_b.z)
+"outer_rim" | "rims" | "rim" | "all" | "convex" => sculptis.math.fmin(side, d_b.z * 0.5)
+_ => w }
 m = sculptis.ops.bevel(m, sel, w, segs, shape_b)
-if n_3 == m.verts.len() { Interp.note(mut this, "$f changed nothing: no such edges (rims face z), or no width") }
+if w > room * 1.000001 { Interp.note(mut this, "$f: $TOO_WIDE") } else if (n_3 == m.verts.len()) && ((m.volume() - was).abs() <= was.abs() * 1e-9) { Interp.note(mut this, "$f changed nothing: no such edges (rims face z), or no width") }
 m
 }
 8 | 9 => {

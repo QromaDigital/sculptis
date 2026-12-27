@@ -37,8 +37,9 @@ out
 }
 
 @overflow(wrap)
-pub fn look_text(own: sculptis.mesh.Material, sheet: bool, scene: Option<view sculptis.lang.Scene>, mut pics: Vec<u32>, mut ext_used: Vec<view str>) -> str {
+pub fn look_text(own: sculptis.mesh.Material, sheet: bool, scene: Option<view sculptis.lang.Scene>, mut pics: Vec<u32>, mut ext_used: Vec<view str>, part: sculptis.mesh.Mesh, metres: f64) -> str {
 let ext = ""
+let base_2 = if (own.tscale == 0.0) && (own.ti[0] > 0) { sculptis.math.V3.splat(1.0) } else { mean_color(own) }
 if (own.emission_strength != 1.0) && (own.emissive.max_comp() > 0.0) {
 {
 ext.push("\"KHR_materials_emissive_strength\":{\"emissiveStrength\":")
@@ -56,6 +57,19 @@ jf(own.ior, mut ext)
 ext.push("}")
 uses(mut ext_used, "KHR_materials_transmission")
 uses(mut ext_used, "KHR_materials_ior")
+// As thick as a flat piece of this volume and surface.
+let thick = if own.depth > 0.0 { 2.0 * part.volume() / part.area() } else { 0.0 }
+if thick > 0.0 {
+ext.push(",\"KHR_materials_volume\":{\"thicknessFactor\":")
+jf(thick, mut ext)
+ext.push(",\"attenuationDistance\":")
+jf(own.depth * metres, mut ext)
+ext.push(",\"attenuationColor\":[")
+jfs([base_2.x, base_2.y, base_2.z], mut ext)
+ext.push("]}")
+uses(mut ext_used, "KHR_materials_volume")
+base_2 = sculptis.math.V3.splat(1.0)
+}
 }
 if own.clearcoat > 0.0 {
 { sculptis.text.sep(mut ext) }
@@ -71,7 +85,6 @@ jfs([(own.color.x * own.sheen), (own.color.y * own.sheen), (own.color.z * own.sh
 ext.push("],\"sheenRoughnessFactor\":0.5}")
 uses(mut ext_used, "KHR_materials_sheen")
 }
-let base_2 = mean_color(own)
 let alpha = normalized_factor(own.alpha)
 let mat = ""
 mat.push("{\"name\":")
@@ -1220,7 +1233,7 @@ used += 1 }
 }
 let prims = ""
 for r_i in 0..runs.len() {
-let mat: str = if runs[r_i].0 == 0u64 { look_text(mt[0], sheet, scene, mut pics, mut ext_used) } else { look_text(sculptis.paint.look(m, runs[r_i].0), sheet, scene, mut pics, mut ext_used) }
+let mat: str = if runs[r_i].0 == 0u64 { look_text(mt[0], sheet, scene, mut pics, mut ext_used, m, metres) } else { look_text(sculptis.paint.look(m, runs[r_i].0), sheet, scene, mut pics, mut ext_used, m, metres) }
 let mat_i = 0u64
 while (mat_i < mat_keys.len()) && (!(mat_keys[mat_i] == mat)) { mat_i += 1 }
 if mat_i == mat_keys.len() {

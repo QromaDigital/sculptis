@@ -13,7 +13,7 @@ clang --target=x86_64-pc-windows-msvc -O3 -march=x86-64-v3 -mgeneral-regs-only -
 if grep -q '\.rdata' "$ir/unpack.o"; then echo "unpack.c uses constants"; exit 1; fi
 python tools/order.py "$ir"
 # -O1 before linking and 2 while linking: as fast as 3 and far smaller, and code that repeats packs better than code split up to not repeat.
-lld-link /NOLOGO "/OUT:$plain" "/MAP:$ir/map.txt" /ENTRY:boot /INCLUDE:_tls_used /SUBSYSTEM:CONSOLE /OPT:REF /OPT:ICF /STACK:33554432,32768 /MANIFEST:NO /DEBUG:NONE /LTCG /OPT:LLDLTO=2 /mllvm:-inlinehint-threshold=100 /mllvm:-tail-dup-placement=false /mllvm:-align-loops=1 "/ORDER:@$ir/order.txt" /IGNORE:4037 \
+lld-link /NOLOGO "/OUT:$plain" "/MAP:$ir/map.txt" /ENTRY:boot /INCLUDE:_tls_used /INCLUDE:tables_page /MERGE:.CRT=.rdata /MERGE:.where=.boot /SUBSYSTEM:CONSOLE /OPT:REF /OPT:ICF /STACK:33554432,32768 /MANIFEST:NO /DEBUG:NONE /LTCG /OPT:LLDLTO=2 /mllvm:-inlinehint-threshold=100 /mllvm:-tail-dup-placement=false /mllvm:-align-loops=1 "/ORDER:@$ir/order.txt" /IGNORE:4037 \
   "$ir/start.o" "$ir/unpack.o" "$ir"/obj/*.obj "$ir"/*.res kernel32.lib synchronization.lib libvcruntime.lib bcrypt.lib
 [ -n "$1" ] || rm -f build/guard/built.json
 python tools/pack.py "$plain" "$out" "$ir/map.txt"

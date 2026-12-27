@@ -75,7 +75,7 @@ pub struct Json {
     pub bad: bool
 }
 
-pub const KEYS: str = "accessors bufferViews nodes meshes materials scenes extensionsRequired buffers uri bufferView buffer componentType count byteStride byteOffset normalized pbrMetallicRoughness extensions name baseColorFactor emissiveFactor metallicFactor roughnessFactor emissiveStrength transmissionFactor ior clearcoatFactor POSITION indices mode translation rotation scale matrix primitives material scene mesh attributes children"
+pub const KEYS: str = "accessors bufferViews nodes meshes materials scenes extensionsRequired buffers uri bufferView buffer componentType count byteStride byteOffset normalized pbrMetallicRoughness extensions name baseColorFactor emissiveFactor metallicFactor roughnessFactor emissiveStrength transmissionFactor ior clearcoatFactor POSITION indices mode translation rotation scale matrix primitives material scene mesh attributes children attenuationDistance attenuationColor extras sculptis_color sculptis_color2"
 
 @overflow(wrap)
 pub fn gltf_text(b: [u8]) -> (str, [u8]) {
@@ -825,6 +825,12 @@ i = i.wrapping_add(step)
 out
 }
 
+/// The number under this key in the last of these that has it.
+pub fn last(j: Json, l: Vec<u64>, key: u64, move x: f64) -> f64 {
+    for e in l { x = Json.real(j, e, key, x) }
+    x
+}
+
 @overflow(wrap)
 pub fn Gltf.material(this: Gltf, k: u64, mut m: sculptis.mesh.Material) {
 let j: view Json = this.j
@@ -836,70 +842,19 @@ let (lhs, lhs_2) = Json.nums(j, p, 19u64, 1.0)
 m.color = lhs
 m.alpha = lhs_2
 }
+// A pattern comes back as its mean colour, for its picture stays behind.
+let x_c = Json.get(j, k, 42u64)
+if Json.get(j, x_c, 43u64) != NO { m.color = Json.nums(j, x_c, 43u64, 1.0).0.add(Json.nums(j, x_c, 44u64, 1.0).0).mul(0.5) }
 m.emissive = Json.nums(j, k, 20u64, 0.0).0
 m.metallic = Json.real(j, p, 21u64, 1.0)
 m.roughness = Json.real(j, p, 22u64, 1.0)
 let l = Json.items(j, e, 64u64)
-m.emission_strength = {
-let key = 23u64
-let or_: f64 = 1.0
-{
-let r_2 = or_
-for i_3 in 0..l.len() {
-r_2 = {
-let x = r_2
-let e_2 = l[i_3]
-Json.real(j, e_2, key, x)
-}
-}
-r_2
-}
-}
-m.transmission = {
-let key = 24u64
-let or_: f64 = 0.0
-{
-let r_4 = or_
-for i_5 in 0..l.len() {
-r_4 = {
-let x = r_4
-let e_2 = l[i_5]
-Json.real(j, e_2, key, x)
-}
-}
-r_4
-}
-}
-m.ior = {
-let key = 25u64
-let or_: f64 = 1.5
-{
-let r_6 = or_
-for i_7 in 0..l.len() {
-r_6 = {
-let x = r_6
-let e_2 = l[i_7]
-Json.real(j, e_2, key, x)
-}
-}
-r_6
-}
-}
-m.clearcoat = {
-let key = 26u64
-let or_: f64 = 0.0
-{
-let r_8 = or_
-for i_9 in 0..l.len() {
-r_8 = {
-let x = r_8
-let e_2 = l[i_9]
-Json.real(j, e_2, key, x)
-}
-}
-r_8
-}
-}
+m.emission_strength = last(j, l, 23u64, 1.0)
+m.transmission = last(j, l, 24u64, 0.0)
+m.depth = last(j, l, 40u64, 0.0)
+for e_v in l { if Json.get(j, e_v, 41u64) != NO { m.color = Json.nums(j, e_v, 41u64, 1.0).0 } }
+m.ior = last(j, l, 25u64, 1.5)
+m.clearcoat = last(j, l, 26u64, 0.0)
 }
 
 @overflow(wrap)

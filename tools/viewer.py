@@ -4,6 +4,11 @@ import base64, hashlib, os, re, zlib
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 page = open('tools/viewer.html', encoding='utf-8').read().replace('\r\n', '\n')
 page = '\n'.join(line for line in (re.sub(r'^\s+', '', x) for x in page.split('\n')) if line and not line.startswith('// '))
+page = re.sub(r'\s+// .*', '', page)
+# Spaces around signs in the script, but not in its strings, shaders and patterns.
+tight = lambda code: re.sub(r' ?([=*<>?:,;{}()&|]) ?', r'\1', code)
+page = re.sub('(?<=<script>).*?(?=</script>)', lambda s: ''.join(part if k % 2 else tight(part) for k, part in enumerate(
+    re.split(r"('(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"|`(?:\\.|[^`\\])*`|(?<=\()/(?:\\.|[^/\\\n])+/)", s[0]))), page, flags=re.S)
 allow = lambda tag: "'sha256-%s'" % base64.b64encode(hashlib.sha256(re.search(f'<{tag}>(.*?)</{tag}>', page, re.S)[1].encode()).digest()).decode()
 policy = f"default-src 'none'; script-src {allow('script')}; style-src {allow('style')}; img-src data:; base-uri 'none'; form-action 'none'"
 for old, new in (('<meta charset="utf-8">', f'<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="{policy}">'),

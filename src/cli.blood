@@ -1,6 +1,6 @@
 namespace sculptis.cli
 
-pub const VERSION: str = "0.1.8"
+pub const VERSION: str = "0.1.9"
 
 pub const PROJECT_URL: str = "https://github.com/QromaDigital/sculptis"
 
@@ -1056,10 +1056,53 @@ let _ = o_10
 })
 }
 
+/// Puts the patterns of these parts on pictures, as a GLB knows no shaders, and gives the materials they had.
+// shortcut: colours only, without the bumps; not where a part has other materials on some faces, or glows.
+@overflow(wrap)
+pub fn bake(mut sc: sculptis.lang.Scene, chosen: Vec<u64>) -> Result<Vec<sculptis.mesh.Material>, str> needs { sculptis.host.Sys, std.tasks.Tasks } {
+    let old: Vec<sculptis.mesh.Material> = []
+    let which: Vec<u64> = []
+    for i in chosen { let m: view sculptis.mesh.Material = sc.parts[i].1.mat[0]
+        if m.sk != 0 && m.sk != sculptis.mesh.SH_RIPPLE && m.ti == [0u8; 5] && m.emissive.max_comp() == 0.0 && (m.looks()).is_none() && !sc.parts[i].1.faces.is_empty() { which.push(i) } }
+    if which.is_empty() { return .Ok(old) }
+    if !sc.tex.is_empty() { load_images(mut sc)? }
+    // A material names its picture in one byte.
+    if which.len() + sc.images.len() > 255 { which.truncate(255 - sc.images.len())
+        sc.warn.push("the GLB has patterns as pictures on ${which.len()} parts only; the others are plain") }
+    let side: u64 = 1024
+    while side > 64 && side * side * which.len() > 2097152 { side /= 2 }
+    let was = (sc.render.width, sc.render.height, sc.render.fast)
+    sc.render.width = side
+    sc.render.height = side
+    sc.render.fast = true
+    sc.render.bake = true
+    for i in which { old.push(sc.parts[i].1.mat[0].clone_clone())
+        if !sc.parts[i].1.mat[0].has_uv_tri() { let uv = sculptis.unwrap.unwrap(sc.parts[i].1, 30.0, 0.01)
+            sc.parts[i].1.mat[0].set_uv_tri(move uv) }
+        let rows: Vec<Vec<f32>> = []
+        let held = sculptis.lang.Held.new()
+        let _ = sculptis.render.render(sc, [sc.parts[i].1], 0.0, mut rows, 0, true, mut held)
+        let px = sculptis.math.room<sculptis.math.V3>(side * side)
+        for r in rows { for x in 0..side { px.push(if r[x * 4 + 3] == 0.0f32 { sc.parts[i].1.mat[0].color } else { sculptis.math.v3(r[x * 4].to_f64(), r[x * 4 + 1].to_f64(), r[x * 4 + 2].to_f64()) }) } }
+        sc.images.push(sculptis.mesh.Img { w: side, h: side, px: px })
+        // No tile: look_text knows a painted pattern by it.
+        sc.parts[i].1.mat[0].tscale = 0.0
+        sc.parts[i].1.mat[0].ti[0] = sc.images.len().to_u8() }
+    sc.render.width = was.0
+    sc.render.height = was.1
+    sc.render.fast = was.2
+    sc.render.bake = false
+    .Ok(old)
+}
+
 @overflow(wrap)
 pub fn animated(mut it: sculptis.lang.Interp, chosen: Vec<u64>, src: str, o: Opts, n: u64, fps: u64) -> Result<Vec<u8>, str> needs { sculptis.host.Sys, std.tasks.Tasks } {
+let old = bake(mut it.scene, chosen)?
 let (takes, spans) = film(mut it, chosen, src, o, n, fps)?
 let data = sculptis.export.glb(picked(it.scene, chosen), Option<view sculptis.lang.Scene>.Some(it.scene), takes, mut spans, fps)
+it.scene.images.truncate(it.scene.images.len() - old.len())
+for k_b in 1..chosen.len() + 1 { let i_b = chosen[chosen.len() - k_b]
+if it.scene.parts[i_b].1.mat[0].tscale == 0.0 { if old.try_pop() is .Some(m_b) { it.scene.parts[i_b].1.mat[0] = m_b } } }
 for i_2 in 0..spans.len() {
 let c: view sculptis.lang.Clip = spans[i_2]
 if !c.name.is_empty() {
@@ -2182,17 +2225,70 @@ pub fn dress(mut sc: sculptis.lang.Scene, mode: u64) {
         k += 1 }
 }
 
-/// Front, right, top and slanted view in one picture.
+/// Writes a word, in black on light and white on dark.
+@overflow(wrap)
+pub fn write(mut rgb: Vec<u8>, wide: u64, move x: f64, y: f64, s: f64, t: str) {
+    for c in t.chars() { let (g, _) = sculptis.mesh.glyph(c, false)
+        if g < 99 { for k in 0..35u64 { if (sculptis.mesh.FONT.byte(g * 7 + k / 5) - 48).to_u64() >> (4 - k % 5) & 1 == 1 { dab(mut rgb, wide, x + (k % 5).to_f64() * s, y + (k / 5).to_f64() * s, s, s) } } }
+        x += 6.0 * s }
+}
+
+@overflow(wrap)
+pub fn dab(mut rgb: Vec<u8>, wide: u64, x: f64, y: f64, w: f64, h: f64) {
+    let ink = if rgb[0] > 110 { 0u8 } else { 255u8 }
+    for j in y.max(0.0).to_u64()..(y + h).to_u64() { for i in x.max(0.0).to_u64() * 3..sculptis.rt.min((x + w).to_u64(), wide) * 3 { let at = j * wide * 3 + i
+        if at < rgb.len() { rgb[at] = ink } } }
+}
+
+/// The rulers of view k: along the bottom and up the left side, over what the parts take up.
+@overflow(wrap)
+pub fn ruled(mut rgb: Vec<u8>, w: u64, h: u64, k: u64, lo: sculptis.math.V3, hi: sculptis.math.V3, units: str) {
+    let (i, j): (u64, u64) = (k % 2, if k < 2 { 2 } else { 1 })
+    let (a, b) = (hi.axis(i) - lo.axis(i), hi.axis(j) - lo.axis(j))
+    let (x0, y0) = ((k % 2 * w).to_f64(), (k / 2 * h).to_f64())
+    let (fw, fh, fs) = (w.to_f64(), h.to_f64(), sculptis.rt.max(h / 240, 1).to_f64())
+    // As frame_camera fits them.
+    let px = fh * 0.8 / sculptis.math.fmax(a * fh / fw, b)
+    if !(px > 0.0 && px < 1e300) { return }
+    let step = sculptis.elementary.power_of_powf(10.0, (sculptis.elementary.log_of_ln(48.0 * fs / px) / 2.302585092994046).floor())
+    for m in [2.0f64, 2.5, 2.0] { if step * px < 48.0 * fs { step *= m } }
+    let t = "${["FRONT", "RIGHT", "TOP"][k]}"
+    for q in 0..2 { let c = [i, j][q]
+        let (from_, size) = (lo.axis(c), [a, b][q])
+        t.push(" ${["X", "Y", "Z"][c]}:${sculptis.forms.cut(size)}")
+        // From (x, y) on the picture it goes (dx, dy) for each unit; ticks go (tx, ty).
+        let (dx, dy, tx, ty): (f64, f64, f64, f64) = if q == 0 { (px, 0.0, 0.0, 0.0 - fs) } else { (0.0, 0.0 - px, fs, 0.0) }
+        let x = x0 + if q == 0 { (fw - size * px) * 0.5 } else { 2.0 * fs }
+        let y = y0 + if q == 0 { fh - 3.0 * fs } else { (fh + size * px) * 0.5 }
+        dab(mut rgb, w * 2, x, y + size * dy, size * dx + tx, 0.0 - size * dy - ty)
+        let n = (from_ / step - 1e-9).ceil()
+        while n * step <= from_ + size + step * 1e-9 { let word = sculptis.forms.cut(n * step)
+            let go = n * step - from_
+            for s in 1..5 { dab(mut rgb, w * 2, x + go * dx + s.to_f64() * tx, y + go * dy + s.to_f64() * ty, fs, fs) }
+            let back = if q == 0 { 3.0 * fs * word.len().to_f64() } else { 0.0 }
+            write(mut rgb, w * 2, x + go * dx + 6.0 * tx - back, y + go * dy + 10.0 * ty - tx * 3.0 - if q == 0 { 3.0 * fs } else { 0.0 }, fs, word)
+            n += 1.0 } }
+    write(mut rgb, w * 2, x0 + 8.0 * fs, y0 + 4.0 * fs, fs, "$t $units")
+}
+
+/// Front, right, top and slanted view in one picture; the first three straight on, with rulers in the units of the script.
 pub fn four(mut it: sculptis.lang.Interp, o: Opts) -> Result<sculptis.render.Image, str> needs { sculptis.host.Sys, std.tasks.Tasks } {
     let (w, h) = (sculptis.rt.max(it.scene.render.width / 2, 1), sculptis.rt.max(it.scene.render.height / 2, 1))
     it.scene.render.width = w
     it.scene.render.height = h
     let rgb = sculptis.math.filled(w * h * 12, 0u8)
     let stats = ""
+    let own = (it.scene.camera.set, it.scene.camera.ortho)
+    if it.scene.render.frames <= 1.0 { it.held.lo = sculptis.math.V3.splat(1e300)
+        it.held.hi = sculptis.math.V3.splat(-1e300) }
     for k in 0..4 { it.scene.render.view_ = [1u64, 4, 5, 0][k]
+        it.scene.camera.set = own.0 && k == 3
+        it.scene.camera.ortho = own.1 || k < 3
         let sum: Vec<Vec<f32>> = []
         let img = render_image(it.scene, o, mut sum, 0, true, mut it.held)?
         for y in 0..h { for x in 0..w * 3 { rgb[(y + (k / 2) * h) * w * 6 + (k % 2) * w * 3 + x] = img.rgb[y * w * 3 + x] } }
+        // In a film the picture keeps its distance, which the rulers do not know.
+        if k < 3 && it.scene.render.frames <= 1.0 { ruled(mut rgb, w, h, k, it.held.lo, it.held.hi, it.scene.units) }
         stats = img.stats.clone() }
     .Ok(sculptis.render.Image { w: w * 2, h: h * 2, rgb: rgb, a: [], stats: stats })
 }

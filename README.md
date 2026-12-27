@@ -16,7 +16,15 @@ Download `sculptis.exe` from the [latest release](https://github.com/QromaDigita
 
 ## Status
 
-Sculptis is young and still being worked on. Version 0.1.8 is the latest release. The script language may still change between versions.
+Sculptis is young and still being worked on. Version 0.1.9 is the latest release. The script language may still change between versions.
+
+New in 0.1.9:
+
+- Patterns such as wood, brick and marble are saved in GLB files and web pages as pictures. Before, other programs showed one flat colour. Bumps stay behind, and so do patterns that glow or cover only some faces.
+- Water and coloured glass with `depth=` keep their depth in GLB files, for viewers that support `KHR_materials_volume`.
+- `hull(points)` wraps a solid around points, for rocks, crystals and low-poly shapes.
+- A warning when a bevel or a rounding is wider than the part has room for, and when a `loft` section crosses itself.
+- `--view quad` now has rulers on the front, right and top views, next to a view at an angle.
 
 New in 0.1.8:
 
@@ -79,6 +87,7 @@ python bench/compare.py --set large --reps 25 sculptis=build/sculptis.exe bob=bo
 sculptis eval part.pipe --out part.glb --out part.step   build a script and save it
 sculptis eval part.pipe --draft --render part.png        a picture at once, without shadows
 sculptis eval part.pipe --fast --render part.png         drawn like a game, with shadows and glass
+sculptis eval part.pipe --view quad --render part.png    front, right and top with rulers, and a view at an angle
 sculptis eval part.pipe --render part.png                a path-traced picture; --preview for a quicker one
 sculptis eval part.pipe --scene --out part.html          a web page with a 3D view, to send to someone
 sculptis draw part.pipe --out part.svg                   three-view drawing with sizes

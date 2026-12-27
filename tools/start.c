@@ -425,6 +425,9 @@ int _fltused = 1;
 #pragma section(".tls$ZZZ", long, read, write)
 #pragma section(".rdata$T", long, read)
 #pragma section(".CRT$XLA", long, read)
+// The tables that Windows reads start on a page of their own, so that all constants before them can be packed.
+#pragma section(".rdata$1", long, read)
+__declspec(allocate(".rdata$1"), align(4096)) const char tables_page[16] = { 0 };
 #pragma section(".CRT$XLZ", long, read)
 ULONG _tls_index = 0;
 __declspec(allocate(".tls")) char _tls_start = 0;

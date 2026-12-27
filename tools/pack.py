@@ -99,8 +99,11 @@ blob = b''.join(struct.pack('<IIII', new + at[i], len(packed[i]) | (1 << 31 if s
 blob += struct.pack(f'<{len(moves) + 1}I', len(moves), *moves) + body + lengths + bytes(8)
 filled = max(s[2] + len(data[s[0]]) for s in secs if rest <= s[2] < boot)
 var = named['.data'][2]; first_end = up(var + len(data['.data']), 8); second = min(s[2] for s in secs if s[2] > var)
-where = bytearray(data['.where']); struct.pack_into('<11I', where, 0, text[2], size, new, n_text, n_hot, new + o, rest, boot, first_end, second, filled); data['.where'] = bytes(where)
+boots = bytearray(data['.boot']); place, = re.findall(r'^ \S+ +where +([0-9a-f]{16}) ', open(sys.argv[3], errors='replace').read(), re.M)
+struct.pack_into('<11I', boots, int(place, 16) - get('Q', opt + 24)[0] - boot, text[2], size, new, n_text, n_hot, new + o, rest, boot, first_end, second, filled); data['.boot'] = bytes(boots)
 data['.text'] = b''
+# Windows fills in the zeros at the end of a section.
+for name, d in data.items(): k = up(len(d.rstrip(b'\0')), falign); data[name] = d[:k]
 data['.packed'] = blob + bytes(up(len(blob), falign) - len(blob))
 secs.append(['.packed', len(blob), new, 0, 0, bytes(12) + struct.pack('<I', 0x40000040)])
 heads = get('I', opt + 60)[0]; assert table + 40 * len(secs) <= heads

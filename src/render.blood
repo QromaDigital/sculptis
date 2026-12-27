@@ -3540,8 +3540,8 @@ at
 }
 
 @overflow(wrap)
-pub fn uv_records(mut mt: sculptis.mesh.Material, uv: Vec<sculptis.math.V3>, eb: u32, mut edges: Vec<sculptis.math.V3>) -> u32 {
-if (mt.ti == [0u8; 5]) || uv.is_empty() { return eb }
+pub fn uv_records(bake: bool, mut mt: sculptis.mesh.Material, uv: Vec<sculptis.math.V3>, eb: u32, mut edges: Vec<sculptis.math.V3>) -> u32 {
+if ((mt.ti == [0u8; 5]) && !bake) || uv.is_empty() { return eb }
 mt.tscale = (-(uv.len()).to_f64())
 let at = sculptis.rt.u32_of(((edges.len() / 3)).to_i64())
 for i_1 in if (eb == std.u32.MAX) {
@@ -3854,7 +3854,7 @@ j += 1
 }
 }
 }
-eb = uv_records(mut mt, sh.uv, eb, mut edges)
+eb = uv_records(rs.bake, mut mt, sh.uv, eb, mut edges)
 let flat: Vec<Tri> = []
 if bent { eb = rest_records(mut mt, sh.idx, vs, eb, mut edges, mut flat) }
 if !sh.paint.is_empty() {
@@ -4019,6 +4019,11 @@ r_13
 12u64
 } else { rs.bounces }
 let ctx: Ctx = Ctx { draft: rs.draft, few: if rs.frames > 1.0 { 16 } else { 8 }, bvh: bvh, mats: mats, lights: rlights, world: world, ground: ground, bounces: bounces, clamp: rs.clamp, opaque: opaque, tex: tex, emit_tri: Vec.new<u32>(), emit_le: Vec.new<sculptis.math.V3>(), emit_ng: Vec.new<sculptis.math.V3>(), emit_lum: Vec.new<f64>(), emit_cdf: Vec.new<f64>(), emit_near: Vec.new<u32>(), exp: 1.0, emit_total: 0.0, pix: ((cam.tan_half * 2.0) / h.to_f64()), env: env, edges: edges, imgs: sc.images, clear: rs.transparent, part: false, hair: Bvh.build(Vec.new<Tri>(), Vec.new<TriAttr>(), true, 1u64), air: sculptis.lang.Air { unit: unit, ..sc.air }, fall: Vec.new<Vec<f32>>() }
+if rs.bake {
+let c_b: view Ctx = ctx
+sum = par_rows(h, 16u64, sculptis.rt.max(rs.threads, 1u64), { y_b => baked(c_b, w.to_f64(), h.to_f64(), y_b) })
+return Image { w: w, h: h, rgb: [], a: [], stats: "" }
+}
 if sculptis.lang.Scene.furry(sc) { grow(mut ctx, cam, rs.fast, rs.threads) }
 for k in 0..bvh.tris.len() {
 let m_5: view sculptis.mesh.Material = mats[(bvh.attrs[k].mat).to_u64()]
@@ -5718,6 +5723,51 @@ uv[2] = lhs_2
 let (x, n_2) = eval_material(m, a.add(e1.mul(on.1)).add(e2.mul(on.2)), v[0u64], tex, v[1u64], fp, this.imgs, uv)
 x.bt = turned(x.bt, to, from_)
 (x, turned(n_2, to, from_))
+}
+
+/// 16 rows from y0 of the pattern on the unfolded surface: red, green, blue, and 2 inside a triangle or 1 just beside it.
+@overflow(wrap)
+pub fn baked(c: Ctx, w: f64, h: f64, y0: u64) -> Vec<Vec<f32>> {
+    let out: Vec<Vec<f32>> = []
+    for _ in 0..16 { out.push(sculptis.math.filled(w.to_u64() * 4, 0.0f32)) }
+    for k in 0..c.bvh.tris.len() {
+        let t = c.bvh.tris[k]
+        let mat = c.bvh.attrs[k].mat.to_u64()
+        let q = sculptis.uv.three(c.edges[..], c.bvh.attrs[k].edge.to_u64() * 3 + (-c.mats[mat].tscale).to_u64())
+        let (ax, ay) = (q[0].x * w - 0.5, (1.0 - q[0].y) * h - 0.5 - y0.to_f64())
+        let (px, py, rx, ry) = ((q[1].x - q[0].x) * w, (q[0].y - q[1].y) * h, (q[2].x - q[0].x) * w, (q[0].y - q[2].y) * h)
+        let d = px * ry - rx * py
+        let n = t.e1.cross(t.e2)
+        if d.abs() < 1e-9 || n.len() == 0.0 { continue }
+        let fp = (n.len() / d.abs()).sqrt()
+        n = n.norm()
+        let top = ay + py.min(ry).min(0.0) - 2.0
+        let left = ax + px.min(rx).min(0.0) - 2.0
+        for y in top.max(0.0).to_u64()..(ay + py.max(ry).max(0.0) + 3.0).clamp(0.0, 16.0).to_u64() {
+            for x in left.max(0.0).to_u64()..(ax + px.max(rx).max(0.0) + 3.0).clamp(0.0, w).to_u64() {
+                let (dx, dy) = (x.to_f64() - ax, y.to_f64() - ay)
+                let (u, v) = ((dx * ry - rx * dy) / d, (px * dy - dx * py) / d)
+                let rank = 2.0f32
+                if u < 0.0 || v < 0.0 || u + v > 1.0 {
+                    rank = 1.0f32
+                    u = u.max(0.0)
+                    v = v.max(0.0)
+                    let s = (u + v).max(1.0)
+                    u /= s
+                    v /= s
+                    let (ex, ey) = (u * px + v * rx - dx, u * py + v * ry - dy)
+                    if ex * ex + ey * ey > 4.0 { continue }
+                }
+                if out[y][x * 4 + 3] >= rank { continue }
+                let b = Ctx.unpainted(c, mat, t.p0.add(t.e1.mul(u)).add(t.e2.mul(v)), n, (k, u, v), n.neg(), fp, fp).0.base
+                out[y][x * 4] = b.x.to_f32()
+                out[y][x * 4 + 1] = b.y.to_f32()
+                out[y][x * 4 + 2] = b.z.to_f32()
+                out[y][x * 4 + 3] = rank
+            }
+        }
+    }
+    out
 }
 
 @overflow(wrap)

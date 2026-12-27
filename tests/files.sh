@@ -119,6 +119,24 @@ sed 's/spp=4/spp=4, threads=1/' side.pipe > alone.pipe
 (echo 'assert frame != 7, "seven"'; cat side.pipe) > stop.pipe
 "$p" eval -q --render stop.y4m stop.pipe > stop.txt 2>&1 && no "a film with a frame that fails"
 grep -q "frame 7: .*seven" stop.txt && cmp -s <(head -c "$(wc -c < stop.y4m)" side.y4m) stop.y4m || no "the frames before one that fails"
+# A GLB has patterns as pictures, in films too, and how deep one sees into water; read back, a pattern keeps its mean colour.
+echo 'crate = box(1,1,1) | rot(0,0,90*t) | mat("wood")
+pool = box(2,2,0.5,at=(3,0,0)) | mat("water",color=(0.2,0.6,0.7),depth=0.5)' > look.pipe
+"$p" eval -q --scene --out look.glb look.pipe || no "a GLB with patterns"
+(echo 'render(frames=4, fps=4)'; cat look.pipe) | "$p" eval -q --scene --out turn.glb - || no "a film with patterns as GLB"
+python - <<'P' || no "a GLB with patterns: what is in it"
+import json, struct
+for name in ("look.glb", "turn.glb"):
+    b = open(name, "rb").read(); n = struct.unpack("<I", b[12:16])[0]; g = json.loads(b[20:20 + n])
+    wood, water = g["materials"]; look = wood["pbrMetallicRoughness"]
+    assert look["baseColorTexture"]["index"] == 0 and look["baseColorFactor"][:3] == [1, 1, 1], look
+    view = g["bufferViews"][g["images"][0]["bufferView"]]; at = 28 + n + view.get("byteOffset", 0)
+    assert b[at:at + 4] == b"\x89PNG" and struct.unpack(">II", b[at + 16:at + 24]) == (1024, 1024), view
+    deep = water["extensions"]["KHR_materials_volume"]
+    assert deep["attenuationDistance"] == 0.5 and abs(deep["thicknessFactor"] - 1 / 3) < 1e-6, deep
+    assert len(g.get("animations", [])) == (name == "turn.glb"), name
+P
+"$p" eval -q --render quad.png --view quad --draft --size 128x128 look.pipe && "$p" eval -q --render iso.png --view iso --draft --size 128x128 look.pipe && ! cmp -s quad.png iso.png || no "four views in one picture"
 # A web page holds the model, and the picture made with it; a name cannot end its script.
 echo 'units("mm")
 a=box(20,20,20)|vcolor((1,0,0),faces=top)' | "$p" eval -q --out page.html --render page.png --fast --size 64x64 - || no "web page"

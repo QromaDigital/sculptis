@@ -145,3 +145,14 @@ t 'a=extrude2d([(0,0),(0.025,0.00001),(0.05,0),(0.05,1),(0,1)]|offset2d(0.13),0,
 t 'a=sphere(1)|remesh(0.05)|offset(0.01)\nassert abs(size_x(a)-2.02)<0.02' '"watertight":true'
 t 'a=box(0.8,0.8,3)|deform("taper",axis=z,factor=0.6)' '"watertight":true,"volume":3.302'
 t 'a=box(1)|smooth_add(sphere(0.6),0.1,voxel_size=0.001,at=(0.5,0,0.5))' 'voxel_size is too fine'
+# Roundings wider than the part has room for, and sections that cross themselves, are said.
+t 'a=rect2d(10,4)|fillet2d(9)|extrude2d(0,2)' 'fillet2d: that is more than the part has room for'
+t 'a=rect2d(10,4)|fillet2d(2)|extrude2d(0,2)' '"bbox_max":[5,2,2]}}}'
+t 'a=box(1,1,0.2)|bevel(all,0.4)' 'bevel: that is more than the part has room for'
+t 'a=box(1,1,0.2)|bevel(vertical,0.9)' 'bevel: that is more than the part has room for'
+t 'a=box(1,1,0.2)|bevel(all,0.1)' '"bbox_max":[0.5,0.5,0.1]}}}'
+t 'a=loft([(0,[(0,0),(1,1),(1,0),(0,1)]),(1,[(0,0),(1,0),(1,1),(0,1)])])' 'line 1: loft: a section crosses itself'
+# The solid around points: corners given twice or inside leave no trace, and points in one plane have none.
+t 'a=hull([(x,y,z) for x in [0,1] for y in [0,1] for z in [0,1]]+[(0.5,0.5,0.5),(0,0,0),(0.5,0,0)])\nassert abs(volume(a)-1)<0.000001 and grounded(a)' '"watertight":true'
+t 'a=hull([(i%5,floor(i/5)%5,floor(i/25)) for i in range(125)])\nassert abs(volume(a)-64)<0.000001' '"watertight":true'
+t 'a=hull([(0,0,0),(1,0,0),(0,1,0),(1,1,0)])' 'hull: needs 4 or more points'

@@ -134,16 +134,16 @@ const VERT = `#version 300 es
 precision highp float;
 layout(location=0) in vec3 aP; layout(location=1) in vec3 aN;
 layout(location=2) in vec4 i0; layout(location=3) in vec4 i1; layout(location=4) in vec4 i2; layout(location=5) in float iF;
-layout(location=6) in uvec4 aJ; layout(location=7) in vec4 aW; layout(location=8) in vec4 aC;
+layout(location=6) in uvec4 aJ; layout(location=7) in vec4 aW; layout(location=8) in vec4 aC; layout(location=9) in vec2 aT;
 uniform mat4 vp; uniform bool skin; uniform highp sampler2D joints;
-out vec3 P, N; out vec4 C; flat out float F;
+out vec3 P, N; out vec4 C; out vec2 T; flat out float F;
 mat4 joint(uint j) { int k = int(j) * 4;
   return mat4(texelFetch(joints, ivec2(k & 1023, k >> 10), 0), texelFetch(joints, ivec2((k + 1) & 1023, k >> 10), 0),
     texelFetch(joints, ivec2((k + 2) & 1023, k >> 10), 0), texelFetch(joints, ivec2((k + 3) & 1023, k >> 10), 0)); }
 void main() {
   mat4 m = transpose(mat4(i0, i1, i2, vec4(0, 0, 0, 1)));
   if (skin) m = joint(aJ.x) * aW.x + joint(aJ.y) * aW.y + joint(aJ.z) * aW.z + joint(aJ.w) * aW.w;
-  vec4 w = m * vec4(aP, 1); P = w.xyz; F = iF; C = aC;
+  vec4 w = m * vec4(aP, 1); P = w.xyz; F = iF; C = aC; T = aT;
   N = cross(m[1].xyz, m[2].xyz) * aN.x + cross(m[2].xyz, m[0].xyz) * aN.y + cross(m[0].xyz, m[1].xyz) * aN.z;
   gl_Position = vp * w;
 }`;
@@ -189,8 +189,8 @@ vec3 lightAt(int i, vec3 p, out vec3 l) {
 }`;
 const FRAG = `#version 300 es
 precision highp float; precision highp int;
-in vec3 P, N; in vec4 C; flat in float F; out vec4 o;
-uniform vec3 eye, emi, sheen, ink; uniform vec4 tint, mat; uniform float ior, thick; uniform mat4 vp;
+in vec3 P, N; in vec4 C; in vec2 T; flat in float F; out vec4 o;
+uniform bool pat; uniform sampler2D map; uniform vec3 eye, emi, sheen, ink; uniform vec4 tint, mat; uniform float ior, thick; uniform mat4 vp;
 uniform highp samplerCube env; uniform vec3 sh[9]; uniform sampler2D back; uniform vec2 res;
 ${TONE}${LIGHT}
 vec3 diffuseSky(vec3 n) { return max(sh[0] + sh[1] * n.y + sh[2] * n.z + sh[3] * n.x + sh[4] * n.x * n.y + sh[5] * n.y * n.z
@@ -200,7 +200,7 @@ float vis(float nl, float nv, float a) { a *= a; return .5 / max(nl * sqrt(nv * 
 vec2 dfg(float r, float nv) { vec4 c = r * vec4(-1, -.0275, -.572, .022) + vec4(1, .0425, 1.04, -.04);
   float a = min(c.x * c.x, exp2(-9.28 * nv)) * c.x + c.y; return vec2(-1.04, 1.04) * a + c.zw; }
 void main() {
-  vec4 base = tint * C; vec3 v = normalize(eye - P), n = normalize(N), g = cross(dFdx(P), dFdy(P));
+  vec4 base = tint * C; if (pat) base.rgb *= texture(map, T).rgb; vec3 v = normalize(eye - P), n = normalize(N), g = cross(dFdx(P), dFdy(P));
   if (dot(n, g) < 0.) n = -n; // open and mirrored parts are lit from both sides
   float nv = clamp(dot(n, v), 1e-3, 1.), metal = mat.x, rough = clamp(mat.y, .03, 1.), coat = mat.z, trans = mat.w * (1. - metal);
   float f = (ior - 1.) / (ior + 1.); vec3 f0 = mix(vec3(f * f), base.rgb, metal), alb = base.rgb * (1. - metal);
@@ -294,6 +294,7 @@ function readGLB(buf) {
   if (d.getUint32(0, true) !== 0x46546C67) throw new Error('not a GLB file');
   const n = d.getUint32(12, true), g = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, n))), at = 28 + n;
   const cache = [];
+  g.bytes = v => new Uint8Array(buf, at + (v.byteOffset || 0), v.byteLength);
   g.read = i => {
     if (cache[i]) return cache[i];
     const a = g.accessors[i], T = COMP[a.componentType], k = NUM[a.type], v = g.bufferViews[a.bufferView] || {};
@@ -320,10 +321,14 @@ function readGLB(buf) {
   };
   return g;
 }
-function material(m = {}) {
+function material(g, m = {}) {
   const p = m.pbrMetallicRoughness || {}, e = m.extensions || {}, x = (n, k, d) => (e['KHR_materials_' + n] || {})[k] ?? d;
-  const base = p.baseColorFactor || [1, 1, 1, 1], trans = x('transmission', 'transmissionFactor', 0), power = x('emissive_strength', 'emissiveStrength', 1);
-  return {name: m.name || '', glass: trans > 0, blend: m.alphaMode === 'BLEND', u: {
+  const vol = (m.extensions || {}).KHR_materials_volume, pic = p.baseColorTexture;
+  let base = p.baseColorFactor || [1, 1, 1, 1];
+  // What is left of the light after the depth of the part, which the file gives in units of the script.
+  if (vol) base = [...vol.attenuationColor.map(c => c ** (vol.thicknessFactor * ((g.nodes.find(n => n.name === 'units') || {}).scale || [1])[0] / vol.attenuationDistance)), base[3]];
+  const trans = x('transmission', 'transmissionFactor', 0), power = x('emissive_strength', 'emissiveStrength', 1);
+  return {name: m.name || '', pic: pic && g.textures[pic.index].source, glass: trans > 0, blend: m.alphaMode === 'BLEND', u: {
     tint: m.alphaMode === 'BLEND' ? base : [...base.slice(0, 3), 1], mat: [p.metallicFactor ?? 1, p.roughnessFactor ?? 1, x('clearcoat', 'clearcoatFactor', 0), trans],
     emi: mulv(m.emissiveFactor || [0, 0, 0], power * ((m.extras || {}).sculptis_shader ? .08 : 1)), sheen: x('sheen', 'sheenColorFactor', [0, 0, 0]), ior: x('ior', 'ior', 1.5)}};
 }
@@ -340,7 +345,7 @@ function build(buf, hints) {
     for (let i = 0; i < pos.length; i++) { const k = i % 3; if (pos[i] < lo[k]) lo[k] = pos[i]; if (pos[i] > hi[k]) hi[k] = pos[i]; }
     const cv = p.attributes.COLOR_0, j = p.attributes.JOINTS_0, w = p.attributes.WEIGHTS_0, md = (g.materials || [])[p.material];
     const col = cv === undefined ? null : Float32Array.from(g.read(cv)), wide = cv === undefined ? 0 : NUM[g.accessors[cv].type];
-    return {pos, nor, idx, lo, hi, col, wide, mat: material(md), joints: j === undefined ? null : g.read(j), weights: w === undefined ? null : Float32Array.from(g.read(w))};
+    return {pos, nor, idx, lo, hi, col, wide, mat: material(g, md), uv: p.attributes.TEXCOORD_0 === undefined ? null : g.read(p.attributes.TEXCOORD_0), joints: j === undefined ? null : g.read(j), weights: w === undefined ? null : Float32Array.from(g.read(w))};
   })();
   for (const [i, n] of (g.nodes || []).entries())
     s.nodes.push({i, name: n.name || 'node ' + i, kids: n.children || [], up: -1, m: n.matrix || null, t: n.translation || [0, 0, 0], r: n.rotation || [0, 0, 0, 1],
@@ -512,12 +517,13 @@ function vbo(data, target = gl.ARRAY_BUFFER, use = gl.STATIC_DRAW) { const b = g
 function upload(s) {
   s.bufs = []; s.vaos = []; s.texs = []; const keep = b => (s.bufs.push(b), b), done = new Map();
   for (const b of s.batches) {
-    const p = b.p; if (!done.has(p)) done.set(p, [keep(vbo(p.pos)), keep(vbo(p.nor)), p.col && keep(vbo(p.col))]);
-    const [bp, bn, bc] = done.get(p); b.inst = keep(gl.createBuffer());
+    const p = b.p; if (!done.has(p)) done.set(p, [keep(vbo(p.pos)), keep(vbo(p.nor)), p.col && keep(vbo(p.col)), p.uv && keep(vbo(p.uv))]);
+    const [bp, bn, bc, bt] = done.get(p); b.inst = keep(gl.createBuffer());
     const vao = index => {
       const v = gl.createVertexArray(); s.vaos.push(v); gl.bindVertexArray(v);
       for (const [i, q] of [[0, bp], [1, bn]]) { gl.bindBuffer(gl.ARRAY_BUFFER, q); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 0, 0); }
       if (bc) { gl.bindBuffer(gl.ARRAY_BUFFER, bc); gl.enableVertexAttribArray(8); gl.vertexAttribPointer(8, p.wide, gl.FLOAT, false, 0, 0); }
+      if (bt) { gl.bindBuffer(gl.ARRAY_BUFFER, bt); gl.enableVertexAttribArray(9); gl.vertexAttribPointer(9, 2, gl.FLOAT, false, 0, 0); }
       gl.bindBuffer(gl.ARRAY_BUFFER, b.inst);
       for (let i = 0; i < 4; i++) { gl.enableVertexAttribArray(2 + i); gl.vertexAttribPointer(2 + i, i < 3 ? 4 : 1, gl.FLOAT, false, 52, i * 16); gl.vertexAttribDivisor(2 + i, 1); }
       if (b.skin) {
@@ -532,6 +538,15 @@ function upload(s) {
     if (b.skin) { b.tex = gl.createTexture(); s.texs.push(b.tex); }
     b.center = mulv(add(p.lo, p.hi), .5);
   }
+  s.pics = [];
+  (s.g.images || []).forEach((im, i) => {
+    const v = s.g.bufferViews[im.bufferView];
+    createImageBitmap(new Blob([s.g.bytes(v)], {type: im.mimeType}), {colorSpaceConversion: 'none'}).then(b => {
+      const t = s.pics[i] = gl.createTexture(); s.texs.push(t); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, b); gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); draw();
+    });
+  });
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_CUBE_MAP, envTex);
   let faces = s.env;
   for (let n = 32, lv = 0; ; n >>= 1, lv++) {
@@ -621,7 +636,8 @@ function frame(now) {
   const main = prog.main; gl.useProgram(main);
   set(main, {vp, eye, sh: s.sh, env: 0, smap: 1, back: 2, joints: 3, res: [W, H], ink, expo: 2 ** (s.hints.exposure || 0), tone: s.hints.tone || 0, ...light});
   const paint = b => {
-    const m = b.p.mat; set(main, m.u); set(main, {thick: Math.min(...[0, 1, 2].map(i => b.items[0].hi[i] - b.items[0].lo[i])) * .5 || .01}); drawBatch(main, b);
+    const m = b.p.mat, t = s.pics[m.pic]; if (t) { gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, t); }
+    set(main, m.u); set(main, {pat: t ? 1 : 0, map: 4, thick: Math.min(...[0, 1, 2].map(i => b.items[0].hi[i] - b.items[0].lo[i])) * .5 || .01}); drawBatch(main, b);
   };
   const clear = b => b.p.mat.glass || b.p.mat.blend, solid = s.batches.filter(b => !clear(b)), see = s.batches.filter(clear);
   if (wire) { gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1); }

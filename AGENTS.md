@@ -13,7 +13,7 @@ Get `sculptis.exe` from the [latest release](https://github.com/QromaDigital/scu
    - `g`: holes through the part, shown if there are any. Compare it with what was asked for.
    - `vol` and `bbox`: check the size, in the script's units.
    - Warnings name the part they are about.
-4. Look at it: `sculptis eval part.pipe -q --draft --render look.png` is quickest. `--fast` draws shadows and glass too; `--preview` is a small path-traced one.
+4. Look at it: `sculptis eval part.pipe -q --draft --render look.png` is quickest. `--fast` draws shadows and glass too; `--preview` is a small path-traced one. `--view quad` puts front, right and top with rulers, and a view at an angle, in one picture.
 5. Save it: `sculptis eval part.pipe -q --out part.glb --out part.step`. Only the last part is saved; add `--scene` for all of them. `--out part.html` is a web page to show the user.
 
 A failed script or `assert` exits with 1 and names the line.
