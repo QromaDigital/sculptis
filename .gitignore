@@ -1,4 +1,11 @@
 build/
 .blood/
 .remember/
-.claude/
+.claude/*
+!.claude/settings.json
+!.claude/skills/
+!.claude/agents/
+!.claude/hooks/
+!.claude/mcp/
+.claude/mcp/*.exe
+__pycache__/

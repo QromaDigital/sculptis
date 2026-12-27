@@ -16,7 +16,9 @@ Download `sculptis.exe` from the [latest release](https://github.com/QromaDigita
 
 ## Status
 
-Sculptis is young and still being worked on. Version 0.1.9 is the latest release. The script language may still change between versions.
+Sculptis is young and still being worked on. Version 0.1.10 is the latest release. The script language may still change between versions.
+
+New in 0.1.10: nothing but the number for users. The repository now has the build, test and release steps we use with Claude Code, in `.claude/`.
 
 New in 0.1.9:
 
