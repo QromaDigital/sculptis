@@ -384,8 +384,11 @@ void *memset(void *, int, size_t);
 void *calloc(size_t n, size_t z) { char *p = z && n > (size_t)-1 / z ? 0 : malloc(n * z); if (p) memset(p, 0, n * z); return p; }
 void *_aligned_malloc(size_t n, size_t al) { return take(n, al < 16 ? 16 : al); }
 void _aligned_free(void *p) { free(p); }
+// None of this runs often, so it is made small.
+#pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 #include "host.c"
 #include "web.c"
+#pragma clang attribute pop
 /// A safety check failed: say so and stop.
 __declspec(noreturn, noinline) void sculptis_stop(void) {
     static const char m[] = "error: internal check failed\n"; DWORD n;

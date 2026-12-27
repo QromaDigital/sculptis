@@ -23,32 +23,29 @@ pub fn shown(id: view sculptis.forms.J) -> str {
     }
 }
 
-/// The next line, read as it comes.
-pub fn line(mut held: Vec<u8>) -> Option<str> needs { sculptis.host.Sys } {
-    let from_: u64 = 0
-    loop {
-        while from_ < held.len() {
-            if held[from_] == 10 {
-                let s = sculptis.host.lossy(held[0..from_])
-                let rest: Vec<u8> = []
-                sculptis.export.add(mut rest, held[from_ + 1..held.len()])
-                held = rest
-                return .Some(s)
-            }
-            from_ += 1
-        }
-        if held.len() > 16777216 { return .None }
-        if !sculptis.host.more(mut held) { return .None }
+/// The JSON of a number or text under `key`, or nothing.
+fn under(j: sculptis.forms.J, key: str) -> str { match j.get(key) { .Some(x) => shown(x)
+    .None => "" } }
+
+/// How the answer to a request starts.
+fn head_of(j: sculptis.forms.J) -> str { "{\"jsonrpc\":\"2.0\",\"id\":${under(j, "id")}," }
+
+/// Looks at a line that came during a picture: ping is answered at once, all else waits. True if it was answered, and the
+/// request it cancels.
+pub fn meanwhile(t: str) -> (bool, str) needs { sculptis.host.Sys } {
+    if sculptis.forms.json(t) is .Some(j) {
+        if j.get("id").is_some() && j.text("method") == "ping" { return (sculptis.host.out("${head_of(j)}\"result\":{}}\n"), "") }
+        if j.text("method") == "notifications/cancelled" { if j.get("params") is .Some(p) { return (false, under(p, "requestId")) } }
     }
+    (false, "")
 }
 
 pub fn serve(local: bool) needs { sculptis.host.Sys, std.tasks.Tasks } {
-    let held: Vec<u8> = []
     let code = ""
     let undo: Vec<str> = []
     let marks: Vec<(str, str)> = []
     let it = sculptis.lang.Interp.new()
-    while line(mut held) is .Some(t) {
+    while sculptis.host.line() is .Some(t) {
         if sculptis.rt.str_trim(t).is_empty() { continue }
         let out = match sculptis.forms.json(t) {
             .Some(j) => answer(j, local, mut code, mut undo, mut marks, mut it)
@@ -66,10 +63,11 @@ pub fn answer(
     mut marks: Vec<(str, str)>,
     mut it: sculptis.lang.Interp
 ) -> str needs { sculptis.host.Sys, std.tasks.Tasks } {
-    let head = match j.get("id") {
-        .Some(i) => "{\"jsonrpc\":\"2.0\",\"id\":${shown(i)},"
-        .None => return ""
-    }
+    if j.get("id").is_none() { return "" }
+    let head = head_of(j)
+    let token = ""
+    if j.get("params") is .Some(p) { if p.get("_meta") is .Some(m) { token = under(m, "progressToken") } }
+    sculptis.host.watch(under(j, "id"), if token.is_empty() { "" } else { "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progressToken\":$token,\"progress\":" })
     match j.text("method") {
         "initialize" => "$head\"result\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"sculptis\",\"version\":\"${sculptis.cli.VERSION}\"}}}"
         "ping" => "$head\"result\":{}}"
@@ -83,6 +81,8 @@ pub fn answer(
                     "{\"type\":\"text\",\"text\":\"no params\"}"
                 }
             }
+            // A cancelled request gets no answer.
+            if sculptis.host.stopped() { return "" }
             "$head\"result\":{\"content\":[$body],\"isError\":${if good { "false" } else { "true" }}}}"
         }
         m => "$head\"error\":{\"code\":-32601,\"message\":${q("unknown method $m")}}}"

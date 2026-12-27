@@ -1,6 +1,6 @@
 #!/bin/bash
 # files.sh [PROGRAM]: writes a part in each format, reads it back and compares the volume; then the other commands.
-cd "$(dirname "$0")"; p="$(realpath "${1:-../build/sculptis.exe}")"; d="$(mktemp -d)"; cd "$d"; bad=0
+cd "$(dirname "$0")"; p="$(realpath "${1:-../build/sculptis.exe}")"; here="$PWD"; d="$(mktemp -d)"; cd "$d"; bad=0
 no(){ bad=$((bad+1)); echo "WRONG: $1"; }
 has(){ case "$2" in *"$3"*) ;; *) no "$1: want $3, got ${2:0:300}";; esac; }
 echo 'units("mm")
@@ -305,4 +305,5 @@ for n, code in ((900, 0), (3000, 1)):  # a chain that is too long is an error, n
     r = subprocess.run([exe, "eval", "-q", "-"], input=("a = box(1,1,1)" + " | move(1,0,0)" * n).encode(), capture_output=True, timeout=30)
     assert r.returncode == code, (n, r)
 P
+python "$here/render.py" "$p" || no "MCP during a long picture, or glass"
 echo "files: $bad wrong"; echo "$d"; exit $((bad>0))

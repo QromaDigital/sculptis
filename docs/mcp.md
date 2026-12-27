@@ -48,12 +48,18 @@ The path-traced pictures use 32 samples except the last.
 
 ## Long renders
 
-A call blocks until it is done. The server sends no progress, and answers nothing else meanwhile, not even `ping`.
+A tool answers when it is done, and calls are done one after another. While a path-traced picture is being made, the server also:
 
-That does not matter for the pictures of the loop above. It does for a large final picture: clients built on the official TypeScript SDK give up after 60 seconds unless they set another limit. For those pictures:
+- **tells how far it is**, if the client sent a `progressToken` with the call: `notifications/progress`, about once a second, with `progress` out of `total`. Both count samples, not percent. The total is an estimate a little on the high side, so the last message is below it;
+- **answers `ping`**;
+- **stops when told to**, with `notifications/cancelled`, usually within a fraction of a second. A cancelled call gets no answer, as MCP asks, writes no picture and leaves the scene as it was.
+
+Everything else waits its turn. There is no progress while a script runs, while a picture is denoised and saved, or for `fast` pictures. The portable Node.js version (`bin/wasm.mjs`) has a server of its own, which still does one thing at a time and sends none.
+
+Clients built on the official TypeScript SDK give up after 60 seconds. Progress alone does not change that: give `callTool` the options `onprogress`, which sends the token, and `resetTimeoutOnProgress: true`, which starts the 60 seconds anew with every message.
+
+If you cannot change the client:
 
 - use fewer samples, such as `render(spp=64)`: the time goes up in step with samples and pixels, and the noise is cleaned afterwards;
 - raise the client's time limit for tools;
 - or save the script and run `sculptis eval scene.pipe --render final.png` in a shell.
-
-Progress messages are not built yet; they are the next thing worth adding to the server.

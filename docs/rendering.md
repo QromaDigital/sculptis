@@ -31,7 +31,7 @@ GPU path tracing could be built, but nobody is working on it. It would be a seco
 
 Two things to know:
 
-- **Several layers of glass** need more bounces than the default 12. Behind more than 6 panes the picture turns flat grey. Use `render(bounces=64)`.
+- **Several layers of glass** need no setting. Light may bounce 12 times in a scene with glass, and what is seen through more glass than that allows gets enough for the way there and back, up to 64. So 16 panes come out as with `render(bounces=64)`, and take as long as they need. For more panes, ask for more. `bounces=N` is a hard limit: with `bounces=12`, all behind more than 6 panes turns flat grey.
 - **Large final pictures** take time: 1920x1080 with 256 samples took 51 seconds on a six-core Ryzen 5 2600.
 
 Measured times for glass, see-through and glowing materials are in [bench/README.md](../bench/README.md#path-tracing-glass-see-through-and-glowing-things).

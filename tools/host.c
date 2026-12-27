@@ -104,11 +104,55 @@ int64_t sc_wclose(int64_t h) {
 }
 void sc_drop(const char *path, size_t n) { wchar_t *w = wide(path, n); if (w && !boxed) DeleteFileW(w); free(w); }
 int64_t sc_say(int32_t err, const char *d, size_t n) { return put(GetStdHandle(err ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE), d, n); }
-/// The next piece of standard input; 0 at its end.
-int64_t sc_more(void) {
-    char *b = malloc(65536); DWORD got = 0; if (!b) return -8;
-    if (!ReadFile(GetStdHandle(STD_INPUT_HANDLE), b, 65536, &got, 0) && GetLastError() != ERROR_BROKEN_PIPE) { free(b); return bad(); }
-    return hold(b, got);
+// What has come in and is not read yet. For MCP: a picture looks at it now and then, one thread at a time, and has
+// looked at the first `seen` bytes. `id` is the request being answered, `note` a progress message up to its first number.
+void *memmove(void *, const void *, size_t);
+static char *in, *id, *note; static size_t in_n, in_cap, seen, id_n, note_n; static int64_t total; static LONG64 told, looked;
+static volatile LONG busy, stopped; static volatile LONG64 done;
+static DWORD fill(DWORD most) {
+    if (in_n + most > in_cap) { char *b = malloc(in_cap = (in_n + most) * 2); if (!b) ExitProcess(8); memcpy(b, in, in_n); free(in); in = b; }
+    DWORD got = 0; ReadFile(GetStdHandle(STD_INPUT_HANDLE), in + in_n, most, &got, 0); in_n += got; return got;
+}
+/// The next line of standard input, with its end; below 0 if there is none.
+int64_t sc_line(void) {
+    for (size_t i = 0;;) {
+        while (i < in_n) if (in[i++] == '\n') { int64_t r = hold_copy(in, i); memmove(in, in + i, in_n -= i); seen = 0; return r; }
+        if (in_n > (1u << 24) || !fill(65536)) return -1;
+    }
+}
+/// All of standard input.
+int64_t sc_rest(void) { while (fill(65536)) {} int64_t r = hold(in, in_n); in = 0; in_n = in_cap = 0; return r; }
+void sc_watch(const char *i, size_t n, const char *t, size_t tn) {
+    free(id); id = malloc(n + tn + 64); if (!id) ExitProcess(8);
+    note = memcpy(id + n, t, note_n = tn); memcpy(id, i, id_n = n); done = total = stopped = 0; told = GetTickCount64();
+}
+/// A picture will take n more samples.
+void sc_plan(int64_t n) { total += n; }
+static char *digits(char *o, uint64_t x) { char t[20]; int k = 0; do t[k++] = '0' + x % 10; while (x /= 10); while (k) *o++ = t[--k]; return o; }
+/// Called before each few pixels, of n samples. Below 0 if the picture is not wanted any more; above 0 if a line came, which the
+/// caller takes and tells sc_did() about.
+int64_t sc_row(int64_t n) {
+    if (!id) return 0;
+    InterlockedAdd64(&done, n);
+    LONG64 t = GetTickCount64();
+    if (!stopped && t - looked > 49 && !InterlockedExchange(&busy, 1)) {
+        DWORD more = 0; if (PeekNamedPipe(GetStdHandle(STD_INPUT_HANDLE), 0, 0, 0, &more, 0) && more) fill(more);
+        for (size_t i = seen; i < in_n;) if (in[i++] == '\n') return hold_copy(in + seen, i - seen);
+        looked = t;
+        LONG64 now = done;
+        if (n && note_n && now < total && t - told > 999) {
+            char *o = digits(note + note_n, now); memcpy(o, ",\"total\":", 9); o = digits(o + 9, total); memcpy(o, "}}\n", 3);
+            put(GetStdHandle(STD_OUTPUT_HANDLE), note, o + 3 - note); told = t;
+        }
+        InterlockedExchange(&busy, 0);
+    }
+    return -stopped;
+}
+/// The line was answered, or waits for its turn; `who` is the request that it cancels.
+void sc_did(int32_t ok, const char *who, size_t n) {
+    if (n == id_n && !memcmp(who, id, n)) stopped = 1;
+    for (char c = 0; c != '\n'; seen++) { c = in[seen]; if (ok) in[seen] = ' '; }
+    InterlockedExchange(&busy, 0);
 }
 double sc_now(void) { LARGE_INTEGER t, f; QueryPerformanceCounter(&t); QueryPerformanceFrequency(&f); return (double)t.QuadPart / (double)f.QuadPart; }
 int64_t sc_env(const char *name, size_t n) {

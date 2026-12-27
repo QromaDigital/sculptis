@@ -88,7 +88,7 @@ python bench/blender.py sculptis=build/sculptis.exe blender="C:/Program Files/Bl
 
 - **Glowing things are cheap.** With 64 glowing balls, every one of 61,440 triangles is a light, and a picture takes 1.3x as long as with none. A few bright ones among dark things leave more noise, not more time.
 - **Glass costs about 2.7x**, mostly because paths may bounce 12 times instead of 6. `alpha=` is cheaper, 1.3x, but does not bend light.
-- **Stacked glass needs more bounces.** Each pane takes two. With the default of 12, what is behind more than 6 panes turns flat grey, with no warning, and 4 panes already come out too dark in the shadow. Set `render(bounces=64)`: 16 panes then come out right and take 5.5x as long as the plain balls.
+- **Stacked glass needs more bounces.** Each pane takes two. With a limit of 12, what is behind more than 6 panes turns flat grey, and 4 panes already come out too dark in the shadow. Up to 0.1.13 that was the default, as in the table; since then the limit goes up by itself where a picture needs it, at the cost of 1 to 4% more work in the scenes with glass here. With 64, 16 panes come out right and take 5.5x as long as the plain balls.
 
 ```
 python bench/pathtrace.py build/sculptis.exe

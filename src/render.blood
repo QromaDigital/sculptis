@@ -1925,6 +1925,8 @@ pub struct Ctx {
     pub world: view sculptis.lang.World
     pub ground: Option<(f64, u64)>
     pub bounces: u64
+    /// Up to how many there may be for what is seen through glass: enough for the way back.
+    pub reach: u64
     pub clamp: f64
     pub opaque: view Vec<bool>
     pub tex: view Vec<(sculptis.math.V3, f64, sculptis.math.V3, sculptis.math.V3)>
@@ -2370,6 +2372,7 @@ pend[np] = Branch { o: s_2.p.add(rd.mul(eps)), d: rd, beta: beta.mul(f), sig: si
 np += 1
 splits += 1
 beta = beta.mul(((1.0 - f) / (eta * eta)))
+most = sculptis.rt.max(most, sculptis.rt.min(bounce * 2 + 3, c.reach))
 let ms = medium(raw)
 if s_2.front && (ms.1 <= 0.0) { beta = beta.hadamard(m.base) }
 if s_2.front { tint = tint.hadamard(m.base) }
@@ -2403,6 +2406,7 @@ cos_i = wo.dot(h_2)
 }
 if refl != (nd.dot(s_2.ng) > 0.0) { break }
 if !refl {
+if !after_opaque { most = sculptis.rt.max(most, sculptis.rt.min(bounce * 2 + 3, c.reach)) }
 beta = beta.mul((1.0 / (eta * eta)))
 let ms_2 = medium(raw)
 if s_2.front && (ms_2.1 <= 0.0) { beta = beta.hadamard(m.base) }
@@ -3181,7 +3185,7 @@ if x <= 0.0031308 { (12.92 * x) } else { ((1.055 * sculptis.elementary.power_of_
 @overflow(wrap)
 pub fn trace_rows(ctx: Ctx, cam: Cam, seed: u64, w: u64, h: u64, spp: u64, aspect: f64, threads: u64) -> Vec<Vec<f32>> needs { sculptis.host.Sys, std.tasks.Tasks } {
 par_rows(h, 1u64, threads, { y => {
-[render_row(ctx, cam, seed, w, h, spp, aspect, y, Vec.new<Vec<f32>>(), Vec.new<Vec<f32>>(), 0.0)]
+[render_row(ctx, cam, seed, w, h, spp, aspect, y, Vec.new<Vec<f32>>(), Vec.new<Vec<f32>>(), 0.0, 0)]
 } })
 }
 
@@ -4018,7 +4022,7 @@ r_13
 }) {
 12u64
 } else { rs.bounces }
-let ctx: Ctx = Ctx { draft: rs.draft, few: if rs.frames > 1.0 { 16 } else { 8 }, bvh: bvh, mats: mats, lights: rlights, world: world, ground: ground, bounces: bounces, clamp: rs.clamp, opaque: opaque, tex: tex, emit_tri: Vec.new<u32>(), emit_le: Vec.new<sculptis.math.V3>(), emit_ng: Vec.new<sculptis.math.V3>(), emit_lum: Vec.new<f64>(), emit_cdf: Vec.new<f64>(), emit_near: Vec.new<u32>(), exp: 1.0, emit_total: 0.0, pix: ((cam.tan_half * 2.0) / h.to_f64()), env: env, edges: edges, imgs: sc.images, clear: rs.transparent, part: false, hair: Bvh.build(Vec.new<Tri>(), Vec.new<TriAttr>(), true, 1u64), air: sculptis.lang.Air { unit: unit, ..sc.air }, fall: Vec.new<Vec<f32>>() }
+let ctx: Ctx = Ctx { draft: rs.draft, few: if rs.frames > 1.0 { 16 } else { 8 }, bvh: bvh, mats: mats, lights: rlights, world: world, ground: ground, bounces: bounces, reach: if rs.deep && bounces == 12 { 64 } else { 0 }, clamp: rs.clamp, opaque: opaque, tex: tex, emit_tri: Vec.new<u32>(), emit_le: Vec.new<sculptis.math.V3>(), emit_ng: Vec.new<sculptis.math.V3>(), emit_lum: Vec.new<f64>(), emit_cdf: Vec.new<f64>(), emit_near: Vec.new<u32>(), exp: 1.0, emit_total: 0.0, pix: ((cam.tan_half * 2.0) / h.to_f64()), env: env, edges: edges, imgs: sc.images, clear: rs.transparent, part: false, hair: Bvh.build(Vec.new<Tri>(), Vec.new<TriAttr>(), true, 1u64), air: sculptis.lang.Air { unit: unit, ..sc.air }, fall: Vec.new<Vec<f32>>() }
 if rs.bake {
 let c_b: view Ctx = ctx
 sum = par_rows(h, 16u64, sculptis.rt.max(rs.threads, 1u64), { y_b => baked(c_b, w.to_f64(), h.to_f64(), y_b) })
@@ -4871,9 +4875,9 @@ pub fn undo(t: Vec<f32>, i: u64, w: u64, n: f64, mut sum: sculptis.math.V3) -> f
 }
 
 /// One row of the image: colour, albedo and normal, each with its variance, then coverage. If there `was` a picture of
-/// `spp` samples, each pixel gets after them as many as `more` says, times `by`.
+/// `spp` samples, each pixel gets after them as many as `more` says, times `by`: about `rest_`.
 @overflow(wrap)
-pub fn render_row(c: Ctx, cam: Cam, seed: u64, w: u64, h: u64, spp: u64, aspect: f64, y: u64, was: Vec<Vec<f32>>, more: Vec<Vec<f32>>, by: f64) -> Vec<f32> {
+pub fn render_row(c: Ctx, cam: Cam, seed: u64, w: u64, h: u64, spp: u64, aspect: f64, y: u64, was: Vec<Vec<f32>>, more: Vec<Vec<f32>>, by: f64, rest_: u64) -> Vec<f32> needs { sculptis.host.Sys } {
     let falls = !c.fall.is_empty()
     let again = !was.is_empty()
     let rc: Vec<f32> = sculptis.math.filled(w * (if falls { 20u64 } else if c.clear { 13u64 } else { 12u64 }) + 8, 0.0f32)
@@ -4891,7 +4895,9 @@ pub fn render_row(c: Ctx, cam: Cam, seed: u64, w: u64, h: u64, spp: u64, aspect:
     let rough = sculptis.math.filled(n, 0.0f64)
     let goal: u64 = if falls || spp < c.few || c.exp <= 0.0 { spp } else if spp < 16 { (spp + 1) / 2 } else { spp / 4 }
     let least: f64 = -1e30
+    let before: u64 = 0
     if again { goal = spp
+        before = spp - rest_
         done = sculptis.math.filled(n, spp)
         let rest: f64 = 0.5
         let t: view Vec<f32> = was[y]
@@ -4908,6 +4914,7 @@ pub fn render_row(c: Ctx, cam: Cam, seed: u64, w: u64, h: u64, spp: u64, aspect:
     loop {
         let k = c.exp / goal.to_f64()
         for b in 0..n {
+            if sculptis.host.row((goal - before) * BLOCK) { return rc }
             // The first and the last have themselves beside them.
             if rough[if b > 0 { b - 1 } else { 0u64 }] + rough[b] + rough[sculptis.rt.min(b + 1, n - 1)] < 3.0 * least { continue }
             let from_ = b * BLOCK
@@ -4924,6 +4931,7 @@ pub fn render_row(c: Ctx, cam: Cam, seed: u64, w: u64, h: u64, spp: u64, aspect:
             rough[b] = sum / (to - from_).to_f64()
             done[b] = goal }
         if goal >= spp { break }
+        before = goal
         if goal < spp / 2 { goal = spp / 2
             least = 0.003 }
         else { goal = spp
@@ -4992,7 +5000,7 @@ pub fn two_passes(ctx: Ctx, cam: Cam, seed: u64, w: u64, h: u64, spp: u64, aspec
     let sum = sculptis.math.V3.zero()
     for r in more { sum = sum.add(pixel(r, w, 1u64)) }
     let by = part * sum.x / (sum.y + 1e-30)
-    par_rows(h, 1u64, threads, { y => { [render_row(ctx, cam, seed, w, h, some, aspect, y, rows, more, by)] } })
+    par_rows(h, 1u64, threads, { y => { [render_row(ctx, cam, seed, w, h, some, aspect, y, rows, more, by, spp - some)] } })
 }
 
 pub fn clock(start: f64) -> f64 needs { sculptis.host.Sys, std.tasks.Tasks } {

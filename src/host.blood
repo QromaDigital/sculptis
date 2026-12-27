@@ -14,7 +14,12 @@ pub shareable extern service Sys {
     fn wclose(h: i64) -> i64 = "sc_wclose"
     fn drop_(path: [u8]) = "sc_drop"
     fn say(err: i32, data: [u8]) -> i64 = "sc_say"
-    fn more() -> i64 = "sc_more"
+    fn rest() -> i64 = "sc_rest"
+    fn line() -> i64 = "sc_line"
+    fn watch(id: [u8], note: [u8]) = "sc_watch"
+    fn plan(n: i64) = "sc_plan"
+    fn row(n: i64) -> i64 = "sc_row"
+    fn did(ok: i32, who: [u8]) = "sc_did"
     fn now() -> f64 = "sc_now"
     fn env(name: [u8]) -> i64 = "sc_env"
     fn cores() -> i32 = "sc_cores"
@@ -88,20 +93,29 @@ pub fn write(path: str, data: [u8], add: bool) -> Result<(), str> needs { Sys } 
 
 pub fn remove(path: str) needs { Sys } { Sys.drop_(sculptis.rt.bytes_of(path)) }
 
-/// Reads what has come in; false at the end.
-pub fn more(mut held: Vec<u8>) -> bool needs { Sys } {
-    match taken(Sys.more()) {
-        .Ok(v) => { sculptis.export.add(mut held, v)
-            !v.is_empty() }
-        .Err(_) => false
-    }
+pub fn stdin() -> Result<str, str> needs { Sys } { text_of(had(Sys.rest())) }
+
+/// The next line of standard input.
+pub fn line() -> Option<str> needs { Sys } { match taken(Sys.line()) { .Ok(b) => .Some(lossy(b))
+        .Err(_) => .None } }
+
+/// From here on pictures are for the MCP request `id`: they answer what cannot wait, and tell how far they are with `note`,
+/// a message up to its first number, if there is one.
+pub fn watch(id: str, note: str) needs { Sys } { Sys.watch(sculptis.rt.bytes_of(id), sculptis.rt.bytes_of(note)) }
+
+/// A picture will take this many samples.
+pub fn plan(n: u64) needs { Sys } { Sys.plan(n.to_i64()) }
+
+/// To call before each few pixels of a picture, with how many samples they take; true if the picture is not wanted any more.
+pub fn row(n: u64) -> bool needs { Sys } {
+    let k = Sys.row(n.to_i64())
+    if k > 0 { let (ok, who) = sculptis.mcp.meanwhile(lossy(had(k)))
+        Sys.did(if ok { 1i32 } else { 0i32 }, sculptis.rt.bytes_of(who)) }
+    k < 0
 }
 
-pub fn stdin() -> Result<str, str> needs { Sys } {
-    let b: Vec<u8> = []
-    while more(mut b) {}
-    text_of(b)
-}
+/// Whether the MCP request is not wanted any more.
+pub fn stopped() -> bool needs { Sys } { Sys.row(0) < 0 }
 
 pub fn out(s: str) -> bool needs { Sys } { Sys.say(0i32, sculptis.rt.bytes_of(s)) >= 0 }
 

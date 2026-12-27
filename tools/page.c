@@ -35,7 +35,12 @@ int64_t sc_wwrite(int64_t h, const char *d, size_t dn) { return -5; }
 int64_t sc_wclose(int64_t h) { return -5; }
 void sc_drop(const char *p, size_t n) {}
 int64_t sc_say(int32_t err, const char *d, size_t n) { page_log(d, n); return 0; }
-int64_t sc_more(void) { return hold_copy("", 0); }
+int64_t sc_rest(void) { return hold_copy("", 0); }
+int64_t sc_line(void) { return -1; }
+void sc_watch(const char *i, size_t n, const char *t, size_t tn) {}
+void sc_plan(int64_t n) {}
+int64_t sc_row(int64_t n) { return 0; }
+void sc_did(int32_t ok, const char *who, size_t n) {}
 double sc_now(void) { return page_now() / 1000; }
 int64_t sc_env(const char *n, size_t k) { return -1; }
 int32_t sc_cores(void) { return 1; }

@@ -778,6 +778,7 @@ return .Err("nothing to render: the script makes no part, or only empty ones (na
 }
 let start = sculptis.host.now()
 let img = sculptis.render.render(sc, all_, start, mut sum, moment, last, mut held)
+if sculptis.host.stopped() { return .Err("cancelled") }
 if empty {
 // An empty first moment does not set the camera or the exposure for a part that enters later.
 held.hi = sculptis.math.V3.splat(-1e300)
@@ -799,6 +800,8 @@ sculptis.rt.min(sculptis.rt.max((it.scene.render.spp / 2), 1u64), 32u64)
 } else { 1u64 }
 let look = (it.scene.render.width, it.scene.render.height, it.scene.render.transparent, (((it.scene.render.spp + moments) - 1) / moments))
 let air = it.scene.air
+// A little more than there will be: the exposure takes some, and rows are made in blocks.
+if k == 0 { sculptis.host.plan((look.0 + 15) * look.1 * look.3 * moments * n + 9600) }
 let sum: Vec<Vec<f32>> = Vec.new<Vec<f32>>()
 let j = 0u64
 loop {
