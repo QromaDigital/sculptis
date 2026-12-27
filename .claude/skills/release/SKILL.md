@@ -21,7 +21,7 @@ The user started this, so carry on to the end without asking again. Stop only wh
    gh release create vX.Y.Z build/sculptis.exe --target "$(git rev-parse HEAD)" --title "Sculptis X.Y.Z" --notes-file build/notes.md
    ```
    This starts `.github/workflows/npm.yml`, which publishes to npm.
-7. **Check what users get.** Watch the run (`gh run list --workflow npm.yml -L 1`, then `gh run watch ID --exit-status`). `npm view sculptis version` must say X.Y.Z. Then download both, each into its own new folder in the scratchpad: `gh release download vX.Y.Z --pattern sculptis.exe` and `npm pack sculptis@X.Y.Z` (unpack with `tar xzf`). The sha256 of both programs must equal that of `build/sculptis.exe`. This matters: npm's 0.1.6 held an unfinished build.
+7. **Check what users get.** Watch the run (`gh run list --workflow npm.yml -L 1`, then `gh run watch ID --exit-status`). `npm view sculptis version` must say X.Y.Z. npm can take some minutes to show a version after the run succeeds, so wait for it in the background. Then download both, each into its own new folder in the scratchpad: `gh release download vX.Y.Z --pattern sculptis.exe` and `npm pack sculptis@X.Y.Z` (unpack with `tar xzf`). The sha256 of both programs must equal that of `build/sculptis.exe`. This matters: npm's 0.1.6 held an unfinished build.
 
 If npm fails after the GitHub release exists, fix the cause and run the workflow again (`gh run rerun ID`). Do not delete the release or its tag without asking.
 
