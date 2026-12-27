@@ -473,11 +473,12 @@ got.bad = r.bad
 }
 
 @overflow(wrap)
-pub fn Loaded.mesh(this: Loaded, part: str) -> sculptis.mesh.Mesh {
+/// The parts of that name, or all, as one. With looks, each keeps its material.
+pub fn Loaded.mesh(this: Loaded, part: str, looks: bool) -> sculptis.mesh.Mesh {
 let out = sculptis.mesh.Mesh.new()
 let (more, uv, paint): (bool, Vec<sculptis.math.V3>, Vec<sculptis.math.V3>) = (false, [], [])
 let xs: Vec<sculptis.mesh.Material> = []
-let (sheet, tint) = (false, false)
+let (sheet, tint) = (false, looks)
 for p in this.parts { if part.is_empty() || p.0 == part { sheet = sheet || p.1.mat[0].has_uv()
     tint = tint || sculptis.paint.on(p.1) } }
 for i_1 in 0..this.parts.len() {
@@ -950,16 +951,27 @@ let j: view Json = this.j
 let name_2: str = if name.is_empty() { Json.name(j, k, 18u64) } else { name }
 {
 let a_2 = Json.list(j, k, 34u64)
+let all_ = Loaded { path: "", parts: [], unit: "", bad: false, why: "", left: got.left }
+let open = false
 for i_1 in 0..a_2.len() {
 let p = a_2[i_1]
 let m = sculptis.mesh.Mesh.new()
 got.bad = (got.bad || (!Gltf.primitive(this, p, at, mut m)))
-if got.bad { break }
+if got.bad { return }
 let k_2 = Gltf.item(this, 4u64, Json.int(j, p, 35u64))
 if k_2 != NO { Gltf.material(this, k_2, mut m.mat[0]) }
 Gltf.sheets(this, Json.get(j, p, 38u64), mut m)
-Loaded.add(mut got, name_2, move m)
+if a_2.len() > 1 { sculptis.cli.finish(mut m, 0.0, mut got.why)
+if !got.why.is_empty() { return }
+open = open || !sculptis.mesh.is_watertight(m) }
+all_.parts.push(("", move m))
 }
+// A part with several materials is stored as one open piece for each: they close it together.
+if open { let m = Loaded.mesh(all_, "", true)
+sculptis.cli.finish(mut m, 0.0, mut got.why)
+if sculptis.mesh.is_watertight(m) { Loaded.add(mut got, name_2, move m)
+return } }
+for p in move all_.parts { Loaded.add(mut got, name_2, move p.1) }
 }
 }
 

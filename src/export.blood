@@ -423,7 +423,7 @@ let before: Vec<u32> = []
 let out: Shaded = Shaded { pos: Vec.new<sculptis.math.V3>(), nrm: Vec.new<sculptis.math.V3>(), idx: sculptis.math.room<u32>(n), uv: Vec.new<sculptis.math.V3>(), paint: Vec.new<sculptis.math.V3>(), fan: Vec.new<u64>() }
 let i = 0u64
 while i < n {
-match (sculptis.rt.slice_get_c(sh.fan[..], i), sh.uv.is_empty()) {
+match (sculptis.rt.slice_get_c(sh.fan[..], i), sh.uv.is_empty() && sh.paint.is_empty()) {
 (.Some(r), true) => {
 if r < i {
 let c = out.idx[r]

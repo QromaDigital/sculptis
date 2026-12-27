@@ -3271,7 +3271,7 @@ let up = a.boolean(99u64, "yup", false)
 let part = a.word(99u64, "part", "")
 match loaded(a, assets, mut missing, line)? {
 .Some(f) => {
-let m_7 = sculptis.read.Loaded.mesh(f, part)
+let m_7 = sculptis.read.Loaded.mesh(f, part, false)
 if (!part.is_empty()) && m_7.faces.is_empty() {
 let e_2: str = "load: the file has no part '$part', only"
 {

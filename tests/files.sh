@@ -82,6 +82,20 @@ subprocess.run([sys.argv[1], "convert", "other.glb", "other2.glb"], check=True, 
 got = {tuple(p): (uv, c[:3]) for p, uv, c, _ in read("other2.glb")}
 assert got == {(0, 0, 0): ([0, 0], (65535, 0, 0)), (1, 0, 0): ([1, 0], (0, 65535, 0)), (0, 1, 0): ([0, 0], (0, 0, 65535))} or got[(0, 1, 0)][0] == [0, 1] and got[(1, 0, 0)] == ([1, 0], (0, 65535, 0)), got
 P
+# A part with several materials is several open pieces in a GLB, and one closed part again when read. Pieces that are closed stay apart.
+echo 'a=box(2)|cut(cyl(0.5,3))|mat("b",color=(1,0,0),faces=top)|mat("c",color=(0,1,0),faces=bottom)' | "$p" eval -q --out looks.glb -
+r="$(echo 'load("looks.glb",parts=true)' | "$p" eval --scene --out looks2.glb - 2>&1)"; has "materials of a GLB: closed" "$r" 'parts=1'; has "materials of a GLB: closed" "$r" 'WT=ok g=1 vol=6.439'
+for w in '"name":"b"' '"name":"c"'; do has "materials of a GLB: kept" "$(tr -d '\0' < looks2.glb)" "$w"; done
+echo 'a=join(box(1)|vcolor((1,1,0),faces=top),[box(1,at=(3,0,0))|mat("b",color=(1,0,0))])' | "$p" eval -q --out apart.glb -
+has "closed pieces of a GLB" "$(echo 'load("apart.glb",parts=true)' | "$p" eval --scene - 2>&1)" 'parts=2'
+# The border between two materials stays where it is on a round part, however often it is saved.
+echo 'a=sphere(1)|mat("b",color=(1,0,0),faces=top)' | "$p" eval -q --out ball.glb -
+for k in 1 2; do echo 'a=load("ball.glb")' > ball.pipe; "$p" eval -q --out ball2.glb ball.pipe; mv ball2.glb ball.glb; done
+python - <<'P' || no "materials of a round part"
+import json, struct
+b = open("ball.glb", "rb").read(); j = json.loads(b[20:20 + struct.unpack("<I", b[12:16])[0]])
+assert sorted(j["accessors"][q["indices"]]["count"] for q in j["meshes"][0]["primitives"]) == [672, 2208]
+P
 # Translated copies can share normals and indices. Painted copies need their own attributes.
 echo 'a=box(2)
 b=box(2,at=(4,0,0))
