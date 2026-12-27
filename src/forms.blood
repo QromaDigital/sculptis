@@ -329,9 +329,7 @@ pub fn merged(ps: Vec<Piece>) -> Option<sculptis.mesh.Mesh> {
     m.mat[0] = ps[0].m.mat[0].clone_clone()
     m.mat[0].more = .None
     for p in ps { join(mut m, p.m)
-        let to: Vec<u64> = [sculptis.paint.number(m.mat[0], mut xs, p.m.mat[0])]
-        for x in sculptis.paint.looks(p.m) { to.push(sculptis.paint.number(m.mat[0], mut xs, x)) }
-        for v in sculptis.paint.start(p.m) { s.push(if s.len() % 6 > 2 { sculptis.paint.value(sculptis.paint.hue(v), to[sculptis.paint.slot(v)], 0) } else { v }) } }
+        sculptis.paint.gather(m.mat[0], p.m, mut s, mut xs) }
     m.mat[0].set_paint(move s, move xs)
     .Some(move m)
 }

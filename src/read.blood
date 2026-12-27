@@ -75,7 +75,7 @@ pub struct Json {
     pub bad: bool
 }
 
-pub const KEYS: str = "accessors bufferViews nodes meshes materials scenes extensionsRequired buffers uri bufferView buffer componentType count byteStride byteOffset normalized pbrMetallicRoughness extensions name baseColorFactor emissiveFactor metallicFactor roughnessFactor emissiveStrength transmissionFactor ior clearcoatFactor POSITION indices mode translation rotation scale matrix primitives material scene mesh attributes children attenuationDistance attenuationColor extras sculptis_color sculptis_color2"
+pub const KEYS: str = "accessors bufferViews nodes meshes materials scenes extensionsRequired buffers uri bufferView buffer componentType count byteStride byteOffset normalized pbrMetallicRoughness extensions name baseColorFactor emissiveFactor metallicFactor roughnessFactor emissiveStrength transmissionFactor ior clearcoatFactor POSITION indices mode translation rotation scale matrix primitives material scene mesh attributes children attenuationDistance attenuationColor extras sculptis_color sculptis_color2 TEXCOORD_0 COLOR_0 type"
 
 @overflow(wrap)
 pub fn gltf_text(b: [u8]) -> (str, [u8]) {
@@ -475,13 +475,23 @@ got.bad = r.bad
 @overflow(wrap)
 pub fn Loaded.mesh(this: Loaded, part: str) -> sculptis.mesh.Mesh {
 let out = sculptis.mesh.Mesh.new()
+let (more, uv, paint): (bool, Vec<sculptis.math.V3>, Vec<sculptis.math.V3>) = (false, [], [])
+let xs: Vec<sculptis.mesh.Material> = []
+let (sheet, tint) = (false, false)
+for p in this.parts { if part.is_empty() || p.0 == part { sheet = sheet || p.1.mat[0].has_uv()
+    tint = tint || sculptis.paint.on(p.1) } }
 for i_1 in 0..this.parts.len() {
 let name: view str = this.parts[i_1].0
 let m: view sculptis.mesh.Mesh = this.parts[i_1].1
 if sculptis.math.ask((part.is_empty() || (name == part))) {
-if out.faces.is_empty() { out = m.dup() } else { out.append(m) }
+if out.faces.is_empty() { out = m.dup() } else { out.append(m)
+more = true }
+if sheet { m.soup(0, mut uv) }
+if tint { sculptis.paint.gather(out.mat[0], m, mut paint, mut xs) }
 }
 }
+if more && sheet { out.mat[0].set_sheet(0, move uv) }
+if more && tint { out.mat[0].set_paint(move paint, move xs) }
 out
 }
 
@@ -915,6 +925,25 @@ at.m[i] = Json.num(j, l[((c * 4) + r)], 0.0)
 at
 }
 
+/// The texture coordinates and the colours of the corners. The pictures themselves are not read.
+fn Gltf.sheets(this: Gltf, o: u64, mut m: sculptis.mesh.Mesh) {
+    for which in 0..2u64 {
+        let a = Json.int(this.j, o, 45 + which)
+        if a == NO { continue }
+        let n: u64 = if which == 0 { 2 } else if Json.text(this.j, Json.get(this.j, Gltf.item(this, 0, a), 47)) == "VEC4" { 4 } else { 3 }
+        let vs = Gltf.values(this, a, n)
+        if vs.len() != m.verts.len() { continue }
+        let s: Vec<sculptis.math.V3> = []
+        s.reserve(m.faces.len() * 6)
+        for i in 0..m.faces.len() { let f = m.faces.at(i)
+            for v in f { s.push(sculptis.uv.get(m.verts[..], v.to_u64())) }
+            for v in f { let c = sculptis.uv.get(vs[..], v.to_u64())
+                if !c.len2().is_finite() { c = sculptis.math.V3.zero() }
+                s.push(if which == 0 { sculptis.math.v3(c.x, 1.0 - c.y, 1.0) } else { sculptis.paint.value(c, 0, 0) }) } }
+        if which == 0 { m.mat[0].set_sheet(0, move s) } else { m.mat[0].set_paint(move s, []) }
+    }
+}
+
 @overflow(wrap)
 pub fn Gltf.mesh(this: Gltf, k: u64, move name: str, at: sculptis.math.Mat, mut got: Loaded) {
 let j: view Json = this.j
@@ -928,6 +957,7 @@ got.bad = (got.bad || (!Gltf.primitive(this, p, at, mut m)))
 if got.bad { break }
 let k_2 = Gltf.item(this, 4u64, Json.int(j, p, 35u64))
 if k_2 != NO { Gltf.material(this, k_2, mut m.mat[0]) }
+Gltf.sheets(this, Json.get(j, p, 38u64), mut m)
 Loaded.add(mut got, name_2, move m)
 }
 }

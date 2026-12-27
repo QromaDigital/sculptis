@@ -16,7 +16,9 @@ Download `sculptis.exe` from the [latest release](https://github.com/QromaDigita
 
 ## Status
 
-Sculptis is young and still being worked on. Version 0.1.12 is the latest release. The script language may still change between versions.
+Sculptis is young and still being worked on. Version 0.1.13 is the latest release. The script language may still change between versions.
+
+New in 0.1.13: `load()` and `convert` keep the colours painted on faces and the texture coordinates of GLB and glTF files, also when parts are joined. Pictures used as textures are still left out.
 
 New in 0.1.12:
 

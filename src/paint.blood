@@ -116,6 +116,13 @@ pub fn number(own: sculptis.mesh.Material, mut xs: Vec<sculptis.mesh.Material>, 
     xs.len()
 }
 
+/// Adds the colours and materials of a piece to the lists of the part it goes into, whose own material is given.
+pub fn gather(own: sculptis.mesh.Material, p: sculptis.mesh.Mesh, mut s: Vec<sculptis.math.V3>, mut xs: Vec<sculptis.mesh.Material>) {
+    let to: Vec<u64> = [number(own, mut xs, p.mat[0])]
+    for x in looks(p) { to.push(number(own, mut xs, x)) }
+    for v in start(p) { s.push(if s.len() % 6 > 2 { value(hue(v), to[slot(v)], 0) } else { v }) }
+}
+
 /// Puts the colours and materials of b, which is about to become a piece of m, on m's list.
 pub fn join(mut m: sculptis.mesh.Mesh, b: sculptis.mesh.Mesh) {
     if !on(m) && !on(b) { return }

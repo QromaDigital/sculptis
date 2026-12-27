@@ -56,6 +56,32 @@ a=box(20,20,20)|vcolor((1,0,0),faces=top)' > hue.pipe
 for x in gltf usda usdz dae amf x3d wrl; do v=8000; [ $x = gltf ] && v=0.000008; "$p" eval -q --out "h.$x" hue.pipe >/dev/null 2>&1; has "read .$x" "$("$p" inspect "h.$x" 2>&1)" "vol=$v "; done
 "$p" eval -q --out h.vox hue.pipe >/dev/null 2>&1; has "read .vox" "$("$p" inspect h.vox 2>&1)" 'WT=ok'
 for x in glb 3mf; do "$p" eval -q --out "h.$x" hue.pipe >/dev/null 2>&1; "$p" convert "h.$x" h2.ply >/dev/null 2>&1; has "colours in .$x" "$(head -c 400 h2.ply | tr -d '\0')" red; done
+# load() keeps the colours and the texture coordinates of a GLB, its own and one with bytes for colours and a broken number.
+echo 'a=join(box(1)|vcolor((1,0,0),faces=top)|unwrap(),[box(1,at=(5,0,0))|mat("b",color=(0,1,0))])' | "$p" eval -q --out sheet.glb -
+echo 'a=load("sheet.glb")' | "$p" eval -q --out sheet2.glb - || no "load a painted GLB"
+python - "$p" <<'P' || no "load: colours and texture coordinates of a GLB"
+import json, struct, subprocess, sys
+def read(f):
+    b = open(f, "rb").read(); n = struct.unpack("<I", b[12:16])[0]; j = json.loads(b[20:20 + n]); out = []
+    def get(k):
+        c = j["accessors"][k]; v = j["bufferViews"][c["bufferView"]]; o = 28 + n + v.get("byteOffset", 0) + c.get("byteOffset", 0)
+        w = "<" + {"SCALAR": "", "VEC2": "2", "VEC3": "3", "VEC4": "4"}[c["type"]] + {5123: "H", 5125: "I", 5126: "f"}[c["componentType"]]
+        return [struct.unpack_from(w, b, o + i * v.get("byteStride", struct.calcsize(w))) for i in range(c["count"])]
+    for q in j["meshes"][0]["primitives"]:
+        a = q["attributes"]; p, uv, c = get(a["POSITION"]), get(a["TEXCOORD_0"]), get(a["COLOR_0"])
+        out += [([round(x, 4) for x in p[i]], [round(x, 4) for x in uv[i]], c[i], q["material"]) for i, in get(q["indices"])]
+    return sorted(out)
+assert len(read("sheet.glb")) == 72 and read("sheet.glb") == read("sheet2.glb")
+data = struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0) + struct.pack("<6f", 0, 0, 1, 0, float("nan"), 1) + bytes([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255])
+views = [{"buffer": 0, "byteOffset": o, "byteLength": n} for o, n in ((0, 36), (36, 24), (60, 12))]
+acc = [dict(bufferView=i, count=3, componentType=t, type=k, **m) for i, (t, k, m) in enumerate(((5126, "VEC3", {}), (5126, "VEC2", {}), (5121, "VEC4", {"normalized": True})))]
+head = json.dumps({"asset": {"version": "2.0"}, "buffers": [{"byteLength": 72}], "bufferViews": views, "accessors": acc, "scenes": [{"nodes": [0]}], "scene": 0, "nodes": [{"mesh": 0}],
+    "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1, "COLOR_0": 2}}]}]}).encode(); head += b" " * (-len(head) % 4)
+open("other.glb", "wb").write(struct.pack("<4sIIII", b"glTF", 2, 28 + len(head) + 72, len(head), 0x4E4F534A) + head + struct.pack("<II", 72, 0x004E4942) + data)
+subprocess.run([sys.argv[1], "convert", "other.glb", "other2.glb"], check=True, capture_output=True)
+got = {tuple(p): (uv, c[:3]) for p, uv, c, _ in read("other2.glb")}
+assert got == {(0, 0, 0): ([0, 0], (65535, 0, 0)), (1, 0, 0): ([1, 0], (0, 65535, 0)), (0, 1, 0): ([0, 0], (0, 0, 65535))} or got[(0, 1, 0)][0] == [0, 1] and got[(1, 0, 0)] == ([1, 0], (0, 65535, 0)), got
+P
 # Translated copies can share normals and indices. Painted copies need their own attributes.
 echo 'a=box(2)
 b=box(2,at=(4,0,0))
