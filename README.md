@@ -89,12 +89,16 @@ A model counts only if all three programs made the same shape: closed, with the 
 
 On a Ryzen 5 2600 with 16 GB of memory and Windows 11, in normal use. Times are the median of 25 runs, with the programs taking turns in random order; averages are geometric means. The small parts are Bob's own benchmark set. The larger models were written for this test, so treat them as six examples and not as a verdict.
 
-Every number is in [`bench/`](bench), and `python bench/chart.py` draws the picture from them. To run it yourself on Windows:
+Every number is in [`bench/`](bench/README.md), with the triangles of each model, and `python bench/chart.py` draws the picture from them. To run it yourself on Windows:
 
 ```
 python bench/compare.py --reps 25 sculptis=build/sculptis.exe bob=bob.exe sculta=sculta.exe
 python bench/compare.py --set large --reps 25 sculptis=build/sculptis.exe bob=bob.exe sculta=sculta.exe
 ```
+
+### Against Blender
+
+Building the same 14 models and saving a GLB, Sculptis 0.1.13 was 66 times as fast as Blender 4.5 on six larger models and 206 times on eight small ones. Most of that is Blender's start of about 3 seconds. With Blender kept open, it was about 6 and 12 times. This is modelling only, and Blender can do far more. [How it was measured](bench/README.md#against-blender)
 
 ## Use
 
@@ -165,6 +169,8 @@ For other agents, add this to their MCP settings:
 ```
 
 To use a `sculptis.exe` you downloaded or built, put its full path in place of `npx -y sculptis@latest`. `--local` keeps files to the folder the agent starts it in.
+
+The server has four tools: `eval` builds and edits, `inspect` reports and explains the language, `tx` goes back, and `export` writes files and shows the agent its pictures. [docs/mcp.md](docs/mcp.md) says what an agent sends first, how long each step takes and what to do about long renders.
 
 ### Skills and plugins
 
@@ -258,6 +264,9 @@ python benchmarks/bench.py --verify benchmarks/baseline.json    the timings, aga
 
 ## Good to know
 
+- Rendering uses the processor only, not the graphics card. Materials are presets, values, patterns and pictures, without a node graph. [Materials and rendering](docs/rendering.md) has the limits.
+- Several layers of glass need `render(bounces=64)`: behind more than 6 panes the default turns grey. Glowing things cost little. [Measured times](bench/README.md#path-tracing-glass-see-through-and-glowing-things)
+- An MCP call blocks until its picture is done, without progress. A 1920x1080 picture with 256 samples took 51 seconds.
 - The program needs a processor with AVX2 (most since 2013).
 - STEP files hold round walls as flat facets.
 - Reading a GLB gives one part, without its textures or animation; `load_scene` keeps the parts apart.

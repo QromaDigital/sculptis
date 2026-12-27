@@ -1,0 +1,111 @@
+{
+ "reps": 7,
+ "size": [
+  320,
+  240
+ ],
+ "spp": 32,
+ "sculptis": "sculptis 0.1.13",
+ "scenes": {
+  "plain": {
+   "ms": 581.5,
+   "noise": 3.9,
+   "cleaned": 3.2,
+   "bounces": 6,
+   "tris": 61440,
+   "lights": 1,
+   "threads": 12,
+   "cost": 1.0
+  },
+  "glass": {
+   "ms": 1550.1,
+   "noise": 4.12,
+   "cleaned": 3.51,
+   "bounces": 12,
+   "tris": 61440,
+   "lights": 1,
+   "threads": 12,
+   "cost": 2.97
+  },
+  "see-through": {
+   "ms": 784.8,
+   "noise": 3.53,
+   "cleaned": 1.89,
+   "bounces": 6,
+   "tris": 61440,
+   "lights": 1,
+   "threads": 12,
+   "cost": 1.11
+  },
+  "1 glowing ball": {
+   "ms": 700.3,
+   "noise": 5.47,
+   "cleaned": 2.8,
+   "bounces": 6,
+   "tris": 61440,
+   "lights": 1,
+   "threads": 12,
+   "cost": 2.37
+  },
+  "16 glowing balls": {
+   "ms": 778.3,
+   "noise": 9.7,
+   "cleaned": 4.18,
+   "bounces": 6,
+   "tris": 61440,
+   "lights": 1,
+   "threads": 12,
+   "cost": 8.28
+  },
+  "64 glowing balls": {
+   "ms": 768.0,
+   "noise": 3.3,
+   "cleaned": 1.45,
+   "bounces": 6,
+   "tris": 61440,
+   "lights": 1,
+   "threads": 12,
+   "cost": 0.95
+  },
+  "16 glowing, 48 glass": {
+   "ms": 1524.0,
+   "noise": 7.76,
+   "cleaned": 3.66,
+   "bounces": 12,
+   "tris": 61440,
+   "lights": 1,
+   "threads": 12,
+   "cost": 10.38
+  },
+  "4 panes": {
+   "ms": 1077.6,
+   "noise": 11.66,
+   "cleaned": 10.4,
+   "bounces": 12,
+   "tris": 60,
+   "lights": 1,
+   "threads": 12,
+   "cost": 16.56
+  },
+  "16 panes, bounces=12": {
+   "ms": 1511.3,
+   "noise": 57.68,
+   "cleaned": 56.92,
+   "bounces": 12,
+   "tris": 204,
+   "lights": 1,
+   "threads": 12,
+   "cost": 568.49
+  },
+  "16 panes, bounces=64": {
+   "ms": 3173.4,
+   "noise": 5.52,
+   "cleaned": 1.75,
+   "bounces": 64,
+   "tris": 204,
+   "lights": 1,
+   "threads": 12,
+   "cost": 10.93
+  }
+ }
+}

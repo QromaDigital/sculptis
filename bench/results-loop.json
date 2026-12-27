@@ -1,0 +1,81 @@
+{
+ "reps": 2,
+ "tools": [
+  "eval",
+  "inspect",
+  "tx",
+  "export"
+ ],
+ "steps": [
+  {
+   "step": "read the language",
+   "tool": "inspect",
+   "ms": 4.6
+  },
+  {
+   "step": "build a plate with four holes",
+   "tool": "eval",
+   "ms": 1.4
+  },
+  {
+   "step": "look at it, 256 px, fast",
+   "tool": "export",
+   "ms": 55.3
+  },
+  {
+   "step": "change its height",
+   "tool": "eval",
+   "ms": 1.3
+  },
+  {
+   "step": "check it",
+   "tool": "inspect",
+   "ms": 2.6
+  },
+  {
+   "step": "save a STEP file",
+   "tool": "export",
+   "ms": 2.5
+  },
+  {
+   "step": "start over",
+   "tool": "tx",
+   "ms": 0.1
+  },
+  {
+   "step": "build the table scene",
+   "tool": "eval",
+   "ms": 5.3
+  },
+  {
+   "step": "table, 256 px, fast",
+   "tool": "export",
+   "ms": 52.4
+  },
+  {
+   "step": "table, 256 px, path-traced, 32 samples",
+   "tool": "export",
+   "ms": 319.2
+  },
+  {
+   "step": "table, 512 px, path-traced, 32 samples",
+   "tool": "export",
+   "ms": 1229.5
+  },
+  {
+   "step": "table, 1024 px, path-traced, 32 samples",
+   "tool": "export",
+   "ms": 4469.0
+  },
+  {
+   "step": "ask for 1920x1080 and 256 samples",
+   "tool": "eval",
+   "ms": 2.1
+  },
+  {
+   "step": "table, that final picture",
+   "tool": "export",
+   "ms": 50714.8
+  }
+ ]
+}

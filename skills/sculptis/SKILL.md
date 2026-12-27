@@ -33,7 +33,7 @@ assert section_loops(plate,2.5) == 5, "four holes"
 assert size_x(plate) == 60 and size_y(plate) == 40 and size_z(plate) == 5, "60x40x5 mm"
 ```
 
-Product render: adjust materials, lights and camera only after the shape is right. Export PNG with fast mode off for a final photoreal render. Use lower resolution for quick previews.
+Product render: adjust materials, lights and camera only after the shape is right. Export PNG with fast mode off for a final photoreal render. Use lower resolution for quick previews. Set `render(bounces=64)` when more than three panes or layers of glass are behind each other, or they turn grey. A call blocks until the picture is done, and some clients give up after 60 seconds: keep MCP renders to about 1024 px and 64 samples, and use the CLI for larger ones.
 
 ```pipe
 body = cyl(0.04,0.12,z0=0) | mat("ceramic",color=(0.12,0.25,0.3))

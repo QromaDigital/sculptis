@@ -1,0 +1,496 @@
+{
+ "reps": 5,
+ "blender": "4.5.18 LTS",
+ "sculptis": "sculptis 0.1.13",
+ "left_out": [],
+ "total": {
+  "large": {
+   "models": 6,
+   "sculptis_whole_ms": 51.96,
+   "sculptis_inside_ms": 26.51,
+   "sculptis_peak_mb": 13.08,
+   "blender_whole_ms": 3448.76,
+   "blender_inside_ms": 156.36,
+   "blender_peak_mb": 200.08,
+   "blender_build_ms": 110.01,
+   "whole_ratio": 66.4,
+   "inside_ratio": 5.9
+  },
+  "parts": {
+   "models": 8,
+   "sculptis_whole_ms": 14.99,
+   "sculptis_inside_ms": 1.96,
+   "sculptis_peak_mb": 5.03,
+   "blender_whole_ms": 3083.55,
+   "blender_inside_ms": 22.99,
+   "blender_peak_mb": 176.22,
+   "blender_build_ms": 16.08,
+   "whole_ratio": 205.7,
+   "inside_ratio": 11.7
+  }
+ },
+ "models": {
+  "dense_spheres": {
+   "set": "large",
+   "sculptis": {
+    "whole_ms": 53.41,
+    "inside_ms": 34.0,
+    "peak_mb": 18.7,
+    "triangles": 21860,
+    "closed": true,
+    "sizes": [
+     2.2240636126075435,
+     12.56259096680831,
+     1.6588225960731506,
+     2.0,
+     2.0
+    ]
+   },
+   "blender": {
+    "whole_ms": 3501.14,
+    "inside_ms": 356.82,
+    "build_ms": 300.22,
+    "peak_mb": 214.5,
+    "triangles": 21832,
+    "closed": true,
+    "sizes": [
+     2.2240577473840113,
+     12.562590972616134,
+     1.6589840054512024,
+     2.0,
+     1.9999998807907104
+    ]
+   },
+   "same": true
+  },
+  "gear_60_teeth": {
+   "set": "large",
+   "sculptis": {
+    "whole_ms": 41.38,
+    "inside_ms": 24.0,
+    "peak_mb": 7.5,
+    "triangles": 3082,
+    "closed": true,
+    "sizes": [
+     5.309517968142597,
+     49.03527875722433,
+     4.400000095367432,
+     0.5,
+     4.400000095367432
+    ]
+   },
+   "blender": {
+    "whole_ms": 3148.06,
+    "inside_ms": 101.75,
+    "build_ms": 91.3,
+    "peak_mb": 179.0,
+    "triangles": 3312,
+    "closed": true,
+    "sizes": [
+     5.309517710746723,
+     49.03527586926843,
+     4.400000095367432,
+     0.5,
+     4.400000095367432
+    ]
+   },
+   "same": true
+  },
+  "golf_ball": {
+   "set": "large",
+   "sculptis": {
+    "whole_ms": 119.26,
+    "inside_ms": 99.0,
+    "peak_mb": 29.6,
+    "triangles": 38826,
+    "closed": true,
+    "sizes": [
+     3.879657960202809,
+     15.669516926375863,
+     1.9985488653182983,
+     2.0,
+     1.9999114871025085
+    ]
+   },
+   "blender": {
+    "whole_ms": 3534.41,
+    "inside_ms": 486.27,
+    "build_ms": 422.59,
+    "peak_mb": 227.2,
+    "triangles": 38830,
+    "closed": true,
+    "sizes": [
+     3.8796572819970314,
+     15.66950652375927,
+     1.998548448085785,
+     2.0,
+     1.9999112486839294
+    ]
+   },
+   "same": true
+  },
+  "plate_441_holes": {
+   "set": "large",
+   "sculptis": {
+    "whole_ms": 181.56,
+    "inside_ms": 159.0,
+    "peak_mb": 33.3,
+    "triangles": 58224,
+    "closed": true,
+    "sizes": [
+     177.69977254447656,
+     999.7783037732072,
+     20.0,
+     0.5,
+     20.0
+    ]
+   },
+   "blender": {
+    "whole_ms": 4505.07,
+    "inside_ms": 1218.72,
+    "build_ms": 1113.63,
+    "peak_mb": 237.0,
+    "triangles": 58224,
+    "closed": true,
+    "sizes": [
+     177.69977295211123,
+     999.7783031269328,
+     20.0,
+     0.5,
+     20.0
+    ]
+   },
+   "same": true
+  },
+  "subdivided": {
+   "set": "large",
+   "sculptis": {
+    "whole_ms": 17.69,
+    "inside_ms": 3.0,
+    "peak_mb": 5.4,
+    "triangles": 3072,
+    "closed": true,
+    "sizes": [
+     0.32892450067256285,
+     2.9009982571834088,
+     0.8419189453125,
+     0.42095947265625,
+     1.683837890625
+    ]
+   },
+   "blender": {
+    "whole_ms": 3121.56,
+    "inside_ms": 12.72,
+    "build_ms": 3.16,
+    "peak_mb": 174.6,
+    "triangles": 3072,
+    "closed": true,
+    "sizes": [
+     0.3289264063838881,
+     2.900998552834384,
+     0.8419189453125,
+     0.42095947265625,
+     1.683837890625
+    ]
+   },
+   "same": true
+  },
+  "vents_135": {
+   "set": "large",
+   "sculptis": {
+    "whole_ms": 23.25,
+    "inside_ms": 9.0,
+    "peak_mb": 6.7,
+    "triangles": 2840,
+    "closed": true,
+    "sizes": [
+     19.014098529145613,
+     251.90161742006927,
+     12.0,
+     0.30000001192092896,
+     8.0
+    ]
+   },
+   "blender": {
+    "whole_ms": 3071.41,
+    "inside_ms": 53.4,
+    "build_ms": 43.49,
+    "peak_mb": 177.7,
+    "triangles": 2840,
+    "closed": true,
+    "sizes": [
+     19.014113264940185,
+     251.90172239783737,
+     12.0,
+     0.30000001192092896,
+     8.0
+    ]
+   },
+   "same": true
+  },
+  "hollow_cube": {
+   "set": "parts",
+   "sculptis": {
+    "whole_ms": 13.81,
+    "inside_ms": 1.0,
+    "peak_mb": 4.6,
+    "triangles": 96,
+    "closed": true,
+    "sizes": [
+     0.8319999084472656,
+     16.319999198913564,
+     2.0,
+     2.0,
+     2.0
+    ]
+   },
+   "blender": {
+    "whole_ms": 3060.46,
+    "inside_ms": 16.87,
+    "build_ms": 11.17,
+    "peak_mb": 175.9,
+    "triangles": 96,
+    "closed": true,
+    "sizes": [
+     0.8319999084472656,
+     16.319999198913564,
+     2.0,
+     2.0,
+     2.0
+    ]
+   },
+   "same": true
+  },
+  "l_bracket": {
+   "set": "parts",
+   "sculptis": {
+    "whole_ms": 14.92,
+    "inside_ms": 2.0,
+    "peak_mb": 4.9,
+    "triangles": 414,
+    "closed": true,
+    "sizes": [
+     1.2833685049936483,
+     11.352582703055962,
+     2.0,
+     2.0,
+     1.0
+    ]
+   },
+   "blender": {
+    "whole_ms": 2989.23,
+    "inside_ms": 24.39,
+    "build_ms": 18.17,
+    "peak_mb": 176.0,
+    "triangles": 416,
+    "closed": true,
+    "sizes": [
+     1.2833685053733896,
+     11.35258270343247,
+     2.0,
+     2.0,
+     1.0
+    ]
+   },
+   "same": true
+  },
+  "crossed_cyls": {
+   "set": "parts",
+   "sculptis": {
+    "whole_ms": 13.72,
+    "inside_ms": 1.0,
+    "peak_mb": 4.7,
+    "triangles": 184,
+    "closed": true,
+    "sizes": [
+     0.6638149326864523,
+     3.9914356082930427,
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "blender": {
+    "whole_ms": 3069.54,
+    "inside_ms": 17.39,
+    "build_ms": 11.26,
+    "peak_mb": 176.7,
+    "triangles": 372,
+    "closed": true,
+    "sizes": [
+     0.6638149354412434,
+     3.9914356576977754,
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "same": true
+  },
+  "flange_plate": {
+   "set": "parts",
+   "sculptis": {
+    "whole_ms": 15.08,
+    "inside_ms": 2.0,
+    "peak_mb": 5.1,
+    "triangles": 736,
+    "closed": true,
+    "sizes": [
+     2.574592655044971,
+     21.437942123897315,
+     4.0,
+     0.4000000059604645,
+     2.0
+    ]
+   },
+   "blender": {
+    "whole_ms": 3155.82,
+    "inside_ms": 35.22,
+    "build_ms": 27.96,
+    "peak_mb": 176.5,
+    "triangles": 744,
+    "closed": true,
+    "sizes": [
+     2.5745926761194577,
+     21.437942142440473,
+     4.0,
+     0.4000000059604645,
+     2.0
+    ]
+   },
+   "same": true
+  },
+  "washer": {
+   "set": "parts",
+   "sculptis": {
+    "whole_ms": 14.37,
+    "inside_ms": 2.0,
+    "peak_mb": 4.9,
+    "triangles": 512,
+    "closed": true,
+    "sizes": [
+     0.180665190807663,
+     3.915501938233242,
+     1.600000023841858,
+     0.11999999731779099,
+     1.600000023841858
+    ]
+   },
+   "blender": {
+    "whole_ms": 3086.55,
+    "inside_ms": 16.4,
+    "build_ms": 10.4,
+    "peak_mb": 176.0,
+    "triangles": 512,
+    "closed": true,
+    "sizes": [
+     0.18066519124857502,
+     3.9155019466853505,
+     1.600000023841858,
+     0.11999999731779099,
+     1.600000023841858
+    ]
+   },
+   "same": true
+  },
+  "pegboard": {
+   "set": "parts",
+   "sculptis": {
+    "whole_ms": 16.26,
+    "inside_ms": 3.0,
+    "peak_mb": 5.3,
+    "triangles": 964,
+    "closed": true,
+    "sizes": [
+     1.1451385302380814,
+     14.849792482660526,
+     3.0,
+     0.20000000298023224,
+     2.0
+    ]
+   },
+   "blender": {
+    "whole_ms": 3085.43,
+    "inside_ms": 25.07,
+    "build_ms": 18.46,
+    "peak_mb": 176.7,
+    "triangles": 964,
+    "closed": true,
+    "sizes": [
+     1.1451385205271907,
+     14.849792509315694,
+     3.0,
+     0.20000000298023224,
+     2.0
+    ]
+   },
+   "same": true
+  },
+  "spool": {
+   "set": "parts",
+   "sculptis": {
+    "whole_ms": 14.53,
+    "inside_ms": 3.0,
+    "peak_mb": 5.1,
+    "triangles": 704,
+    "closed": true,
+    "sizes": [
+     1.0003686001007717,
+     15.938741511015493,
+     2.0,
+     1.100000023841858,
+     2.0
+    ]
+   },
+   "blender": {
+    "whole_ms": 3194.85,
+    "inside_ms": 26.15,
+    "build_ms": 19.47,
+    "peak_mb": 176.3,
+    "triangles": 704,
+    "closed": true,
+    "sizes": [
+     1.0003686017261093,
+     15.938741587257661,
+     2.0,
+     1.100000023841858,
+     2.0
+    ]
+   },
+   "same": true
+  },
+  "torus_link": {
+   "set": "parts",
+   "sculptis": {
+    "whole_ms": 17.65,
+    "inside_ms": 3.0,
+    "peak_mb": 5.7,
+    "triangles": 2048,
+    "closed": true,
+    "sizes": [
+     1.528992474735896,
+     15.627210069968026,
+     3.4000000953674316,
+     2.4000000953674316,
+     2.4000000953674316
+    ]
+   },
+   "blender": {
+    "whole_ms": 3031.36,
+    "inside_ms": 28.77,
+    "build_ms": 18.75,
+    "peak_mb": 175.7,
+    "triangles": 2048,
+    "closed": true,
+    "sizes": [
+     1.5289925175528707,
+     15.627210367676465,
+     3.4000000953674316,
+     2.4000000953674316,
+     2.4000000953674316
+    ]
+   },
+   "same": true
+  }
+ }
+}
