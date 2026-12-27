@@ -61,6 +61,8 @@ bash tests/check.sh                          scripts with known sizes
 bash tests/files.sh                          every format, the other commands and MCP
 python tests/server.py build/sculptis.exe    the HTTP server
 node tests/web.mjs                           the web build answers like the program
+python bench/guard.py                        not bigger, slower or hungrier than the best build so far
+git config core.hooksPath .githooks          once per clone: runs that check before each push
 ```
 
 All four tests must pass on the real build, not only on a `QUICK` one. `tests/web.mjs` compares the two builds, so rebuild both after a change to the engine.
@@ -74,4 +76,6 @@ All four tests must pass on the real build, not only on a `QUICK` one. `tests/we
 - `web/sculptis.wasm` is built. Do not edit it by hand, and commit it together with the source it came from.
 - `build/` is not committed.
 - Time a speed change with `python bench/compare.py old=OLD.exe new=build/sculptis.exe`, before and after, with nothing else running. It leaves out models whose shape changed.
+- Keep it small and fast. Use what is already here before adding code, add nothing that is not needed now, and leave no unused code behind. Do not copy large values in loops that run often.
+- If `bench/guard.py` stops a change, make the change cheaper. Do not raise `bench/limits.json`, run `--accept` or push with `--no-verify` unless the user agrees to the cost.
 - Keep `CREDITS.md`. Sculptis builds on other projects, and Bob's licence notice must stay.

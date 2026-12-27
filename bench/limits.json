@@ -1,0 +1,7 @@
+{
+  "program_bytes": 1210367,
+  "web_gzip_bytes": 1000000,
+  "slower_percent": 2,
+  "one_task_slower_percent": 5,
+  "more_memory_percent": 2
+}

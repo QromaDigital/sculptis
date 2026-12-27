@@ -100,4 +100,5 @@ def main():
         pathlib.Path(o.json).write_text(json.dumps({"reps": o.reps, "left_out": differ, "total": total, "parts": rows}, indent=1) + "\n")
 
 
-main()
+if __name__ == "__main__":
+    main()

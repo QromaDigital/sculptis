@@ -1,0 +1,13 @@
+#!/bin/sh
+# Before a push that changes the program: its size, speed and memory must not get worse. See bench/guard.py.
+paths="src app tools build.sh workspace.blood web/sculptis.wasm bench/limits.json"
+zero=0000000000000000000000000000000000000000
+while read -r _ new _ old; do
+  [ "$new" = "$zero" ] && continue
+  if [ "$old" = "$zero" ] || ! git cat-file -e "$old" 2>/dev/null; then old=$(git merge-base "$new" origin/main 2>/dev/null) || old=$(git hash-object -t tree /dev/null); fi
+  git diff --quiet "$old" "$new" -- $paths && continue
+  if ! git diff --quiet "$new" -- $paths; then echo "guard: STOPPED: the files here are not the ones being pushed; commit or stash the changes"; exit 1; fi
+  python bench/guard.py || { echo "guard: nothing was pushed"; exit 1; }
+  exit 0
+done
+exit 0

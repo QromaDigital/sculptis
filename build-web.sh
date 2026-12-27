@@ -8,3 +8,4 @@ ls "$ir"/slim/*.ll | xargs -P "$(nproc)" -I{} sh -c "$cc -O3"' -Wno-override-mod
 $cc -O2 -ffreestanding -fno-builtin -c tools/page.c -o "$ir/page.o"
 wasm-ld --no-entry --gc-sections --strip-all --compress-relocations --lto-O3 -O3 -z stack-size=16777216 --stack-first --max-memory=4294967296 "$ir/page.o" "$ir"/obj/*.o -o web/sculptis.wasm
 ls -la web/sculptis.wasm
+python bench/guard.py --size
