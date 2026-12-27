@@ -12,11 +12,18 @@ plate = box(60, 40, 5, z0=0) | bevel(vertical, 4, segs=6) | cut(cyl(2.5, 20), at
 assert section_loops(plate, 2.5) == 5, "four holes"
 ```
 
-Download `sculptis.exe` from the [latest release](https://github.com/QromaDigital/sculptis/releases/latest), or build it as shown below. The Windows program is about 1.5 MB and unpacks its code when it starts.
+Download `sculptis.exe` from the [latest release](https://github.com/QromaDigital/sculptis/releases/latest), or build it as shown below. The Windows program is about 1.2 MB and unpacks its code when it starts.
 
 ## Status
 
-Sculptis is young and still being worked on. Version 0.1.7 is the latest release. The script language may still change between versions.
+Sculptis is young and still being worked on. Version 0.1.8 is the latest release. The script language may still change between versions.
+
+New in 0.1.8:
+
+- Faster than 0.1.7 on small parts, on larger models and in all 13 jobs under [Speed](#speed).
+- A smaller program, 1.2 MB instead of 1.5 MB, that needs about 40% less memory.
+- Every benchmark part now builds faster than in Bob 1.3.1 and Sculta 0.5.1. See [Size and performance](#size-and-performance).
+- In the browser, models take about 16% less time and pictures about 4% less in our tests.
 
 New in 0.1.7: nothing but the number. It is 0.1.6 again, because the npm package of 0.1.6 held an unfinished build of the Windows program.
 
@@ -47,9 +54,9 @@ Found a problem? [Open an issue](https://github.com/QromaDigital/sculptis/issues
 
 ## Size and performance
 
-![Larger models in ms: Sculptis 76.9, Bob 97.0, Sculta 94.2; Small parts in ms: Sculptis 17.9, Bob 15.8, Sculta 20.3; Start-up in ms: Sculptis 13.7, Bob 11.3, Sculta 12.2; Program size in MB: Sculptis 1.47, Bob 1.42, Sculta 8.52; Memory, larger models in MB: Sculptis 23.1, Bob 15.6, Sculta 21.8; Memory, small parts in MB: Sculptis 8.20, Bob 4.99, Sculta 6.33](docs/compare.svg)
+![Larger models in ms: Sculptis 45.9, Bob 96.5, Sculta 89.1; Small parts in ms: Sculptis 13.4, Bob 14.7, Sculta 19.4; Start-up in ms: Sculptis 9.63, Bob 10.6, Sculta 11.7; Program size in MB: Sculptis 1.21, Bob 1.26, Sculta 8.52; Memory, larger models in MB: Sculptis 13.1, Bob 15.5, Sculta 21.7; Memory, small parts in MB: Sculptis 4.90, Bob 4.98, Sculta 6.33](docs/compare.svg)
 
-Version 0.1.6 against [Bob](https://github.com/Bndrwe/bob) 1.3.1 and [Sculta](https://github.com/wrong-nebula/sculta) 0.5.1, making the same models from the same scripts on 26 December 2026. Bob is a little quicker on small parts and uses the least memory.
+Version 0.1.8 against [Bob](https://github.com/Bndrwe/bob) 1.3.1 and [Sculta](https://github.com/wrong-nebula/sculta) 0.5.1, making the same models from the same scripts on 27 December 2026. Sculptis was the quickest on every part they all made the same. On small parts its lead over Bob is about 9% in time and 2% in memory.
 
 ### Same models
 
@@ -57,13 +64,13 @@ A model counts only if all three programs made the same shape: closed, with the 
 
 ### How it was measured
 
-On a Ryzen 5 2600 with 16 GB of memory and Windows 11, in normal use. Times are the median of 12 runs, with the programs taking turns in random order; averages are geometric means. The small parts are Bob's own benchmark set. The larger models were written for this test, so treat them as six examples and not as a verdict.
+On a Ryzen 5 2600 with 16 GB of memory and Windows 11, in normal use. Times are the median of 25 runs, with the programs taking turns in random order; averages are geometric means. The small parts are Bob's own benchmark set. The larger models were written for this test, so treat them as six examples and not as a verdict.
 
 Every number is in [`bench/`](bench), and `python bench/chart.py` draws the picture from them. To run it yourself on Windows:
 
 ```
-python bench/compare.py sculptis=build/sculptis.exe bob=bob.exe sculta=sculta.exe
-python bench/compare.py --set large --reps 12 sculptis=build/sculptis.exe bob=bob.exe sculta=sculta.exe
+python bench/compare.py --reps 25 sculptis=build/sculptis.exe bob=bob.exe sculta=sculta.exe
+python bench/compare.py --set large --reps 25 sculptis=build/sculptis.exe bob=bob.exe sculta=sculta.exe
 ```
 
 ## Use
@@ -112,7 +119,7 @@ The server has no password and no encryption. It listens on this computer only u
 
 ## In the browser
 
-`web/` holds the engine as WebAssembly (about 920 KB compressed), a small module and a page to try it in:
+`web/` holds the engine as WebAssembly (about 990 KB compressed), a small module and a page to try it in:
 
 ```js
 import { load } from './sculptis.mjs';
@@ -134,25 +141,25 @@ Then call it, for example `sculptis.mesh.make_box(2.0, 3.0, 4.0).volume()`. Read
 
 ## Speed
 
-Time to run each job from start to finish, in milliseconds: release 0.1.3, release 0.1.5 and the code for 0.1.6 before the update to match Bob 1.3.1. That update made the clearance job about a third slower, because of its bevels, and the two pictures 10 to 15% faster; the others stayed within about 5%.
+Time to run each job from start to finish, in milliseconds.
 
-| Job | 0.1.3 | 0.1.5 | Before that update | Faster than 0.1.3 |
+| Job | 0.1.3 | 0.1.7 | 0.1.8 | Faster than 0.1.3 |
 |---|---:|---:|---:|---:|
-| Emboss a badge on a dome of 81,920 triangles | 3966 | 59 | 42 | 94x |
-| Load a 250-part GLB assembly | 6224 | 94 | 72 | 87x |
-| 2D grille with 120 holes, offset and extruded | 3284 | 70 | 44 | 75x |
-| Unwrap 1,600 bevelled tiles | 3163 | 128 | 115 | 27x |
-| Six moving-part clearance checks | 1552 | 81 | 81 | 19x |
-| Decimate 81,920 triangles to 5% | 999 | 405 | 351 | 2.8x |
-| Export five formats and read four back | 568 | 248 | 269 | 2.1x |
-| MCP session of 81 messages | 1171 | 581 | 618 | 1.9x |
-| Hollow cup and smooth joins | 392 | 251 | 247 | 1.6x |
-| Lint 64 brackets | 222 | 151 | 159 | 1.4x |
-| Draft picture, 512 px | 64 | 49 | 52 | 1.2x |
-| Three-view drawing of a perforated plate | 114 | 81 | 94 | 1.2x |
-| Path-traced picture, 256 px, 16 samples | 315 | 289 | 290 | 1.1x |
+| Emboss a badge on a dome of 81,920 triangles | 3976 | 40 | 34 | 116x |
+| Load a 250-part GLB assembly | 6284 | 67 | 63 | 99x |
+| 2D grille with 120 holes, offset and extruded | 3231 | 40 | 35 | 93x |
+| Unwrap 1,600 bevelled tiles | 3126 | 111 | 107 | 29x |
+| Six moving-part clearance checks | 1562 | 104 | 91 | 17x |
+| Decimate 81,920 triangles to 5% | 976 | 327 | 314 | 3.1x |
+| Export five formats and read four back | 505 | 217 | 211 | 2.4x |
+| MCP session of 81 messages | 1156 | 604 | 523 | 2.2x |
+| Hollow cup and smooth joins | 371 | 249 | 225 | 1.7x |
+| Lint 64 brackets | 226 | 159 | 148 | 1.5x |
+| Draft picture, 512 px | 59 | 49 | 45 | 1.3x |
+| Three-view drawing of a perforated plate | 109 | 90 | 88 | 1.2x |
+| Path-traced picture, 256 px, 16 samples | 308 | 259 | 254 | 1.2x |
 
-Each figure is the median of 7 runs on a Ryzen 5 2600 with Windows 11, with the versions taking turns. The biggest gains are in jobs that were slow in 0.1.3, so other scripts may gain less. The grille and the decimated ball come out with slightly different triangles than in 0.1.3, with the same volume. The other results match, apart from tiny rounding differences in the smooth joins and the unwrapped tiles.
+Each figure is the median of 12 runs, or 3 for 0.1.3, on a Ryzen 5 2600 with Windows 11, with the versions taking turns. All 13 jobs give the same results in 0.1.8 as in 0.1.7. The biggest gains are in jobs that were slow in 0.1.3, so other scripts may gain less.
 
 ## Build and test
 
