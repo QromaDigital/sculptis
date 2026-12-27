@@ -265,8 +265,8 @@ python benchmarks/bench.py --verify benchmarks/baseline.json    the timings, aga
 ## Good to know
 
 - Rendering uses the processor only, not the graphics card. Materials are presets, values, patterns and pictures, without a node graph. [Materials and rendering](docs/rendering.md) has the limits.
-- Several layers of glass need `render(bounces=64)`: behind more than 6 panes the default turns grey. Glowing things cost little. [Measured times](bench/README.md#path-tracing-glass-see-through-and-glowing-things)
-- An MCP call blocks until its picture is done, without progress. A 1920x1080 picture with 256 samples took 51 seconds.
+- Stacked glass needs no setting: the bounce limit rises on its own, up to 64. In 0.1.13 and older, more than 6 panes turn grey without `render(bounces=64)`. Glowing things cost little. [Measured times](bench/README.md#path-tracing-glass-see-through-and-glowing-things)
+- A path-traced picture over MCP reports progress, answers `ping` and can be cancelled ([how](docs/mcp.md#long-renders)); 0.1.13 and older just block. A 1920x1080 picture with 256 samples took 51 seconds.
 - The program needs a processor with AVX2 (most since 2013).
 - STEP files hold round walls as flat facets.
 - Reading a GLB gives one part, without its textures or animation; `load_scene` keeps the parts apart.

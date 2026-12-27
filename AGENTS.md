@@ -46,6 +46,7 @@ The engine is written in [Blood](https://github.com/anomalyco/blood). `tools/` h
 | `src/cli.blood`, `src/mcp.blood`, `src/web.blood` | command line, MCP and HTTP |
 | `app/` | where the program and the browser build start |
 | `tests/cases.sh` | scripts with known answers; add a case here for every fix |
+| `tests/render.py` | progress, `ping` and cancelling during a long MCP picture, and stacked glass; `tests/files.sh` runs it |
 | `bench/` | timing against other engines |
 | `benchmarks/` | timing against an earlier version, and whether the results stayed the same |
 
