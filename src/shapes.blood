@@ -2,11 +2,12 @@ namespace sculptis.shapes
 
 // Bevel gears, worms, shapes laid on or marked into a surface, and notes on parts.
 
-/// bevel_gear, worm and conform.
+/// bevel_gear, worm, conform and map_surface.
 pub fn made(k: u64, mut a: sculptis.lang.Args) -> Result<sculptis.lang.Value, str> {
     let m = match k { 0 => bevel_gear(mut a)?
         1 => worm(a)?
-        _ => conform(a)? }
+        2 => conform(a)?
+        _ => map_surface(mut a)? }
     .Ok(sculptis.lang.mesh_val(sculptis.lang.place(move m, a)?))
 }
 
@@ -68,6 +69,71 @@ pub fn across(n: sculptis.math.V3) -> (sculptis.math.V3, sculptis.math.V3) {
     let side = if n.z.abs() > 0.9 { sculptis.math.v3(0.0, 1.0, 0.0) } else { sculptis.math.v3(0.0, 0.0, 1.0) }
     let u = side.cross(n).norm()
     (u, n.cross(u))
+}
+
+/// detail | map_surface(target, mode="project", dir="top", axis="z", offset=0, anchor="base", angle=0, span=0, subdivs=): a part
+/// bent onto a surface. project drops it from the side dir; wrap lays x round the axis and y along it, z stands out;
+/// radial lays it round the end of the axis like a cap.
+// shortcut: cut as finely all over; subdivs= halves the sides that many times where the surface turns faster.
+fn map_surface(mut a: sculptis.lang.Args) -> Result<sculptis.mesh.Mesh, str> {
+    let m = a.base("part")?
+    let on = a.mesh(1, "target")?
+    let mode = a.choice(2, "mode", 0, "project wrap radial")
+    let side = sculptis.text.which(match a.get(3, "dir") { .Some(v) => sculptis.lang.word(v)
+        .None => sculptis.rt.vw("top") }, "right back top left front bottom")
+    let w = if mode > 0 { sculptis.math.AXES[a.axis(99, 2)] } else if side < 6 { sculptis.math.AXES[side % 3].mul(if side > 2 { -1.0 } else { 1.0 }) } else { a.vec3(3, "dir", sculptis.math.V3.zero()).norm_in() }
+    let (u, v) = across(w)
+    let (off, turn, span) = (a.num(99, "offset", 0.0), sculptis.math.deg(a.num(99, "angle", 0.0)), sculptis.math.deg(a.num(99, "span", 0.0)))
+    if mode > 0 { u = sculptis.math.v3(w.z, w.x, w.y)
+        u = u.mul(sculptis.elementary.trig_of_cos(turn)).add(w.cross(u).mul(sculptis.elementary.trig_of_sin(turn)))
+        v = w.cross(u) }
+    let low = a.choice(99, "anchor", 0, "base center top").to_f64() * 0.5
+    let sub = a.num(99, "subdivs", -1.0)
+    let (tlo, thi) = on.bbox()
+    let far = thi.sub(tlo).len() * 2.0
+    if !(w.len() > 0.0 && far > 0.0 && sub < 8.0 && (off + turn + span + sub).is_finite()) { return .Err("map_surface: needs a target, a dir that is not zero and subdivs up to 7") }
+    let mid = tlo.lerp(thi, 0.5)
+    // A part that is dropped is turned so that z stands out from the surface; the others are made that way.
+    if mode == 0 { for i in 0..m.verts.len() { let p = m.verts[i]
+            m.verts[i] = sculptis.math.v3(p.dot(u), p.dot(v), p.dot(w)) } }
+    let sh = sculptis.files.shaded(1, on)
+    let ts: Vec<[u32; 3]> = []
+    for i in 0..sh.idx.len() / 3 { ts.push([sh.idx[i * 3], sh.idx[i * 3 + 1], sh.idx[i * 3 + 2]]) }
+    let tree = sculptis.spatial.TriBvh.build(sh.pos, ts)
+    let (lo, hi) = m.bbox()
+    let size = hi.sub(lo)
+    // How far the surface is from the middle where the part lies: lengths along it stay as they are.
+    let out = if mode == 1 { u } else { w }
+    let r = far - tree.ray_hit_pos(mid.add(w.mul((mode % 2).to_f64() * (lo.y + hi.y) * 0.5)).add(out.mul(far)), out.neg(), 0.0, far)
+    if mode == 0 || r <= 0.0 { let e = thi.sub(tlo)
+        r = sculptis.math.fmax(e.sub(w.mul(e.dot(w))).len() * 0.35, far * 1e-3) }
+    let k = if span > 0.0 { span / size.x } else { 1.0 / r }
+    let n = if sub < 0.0 { let c = 10.0 * k
+        sculptis.math.v3(size.x * c, size.y * c, 1.0).min(sculptis.math.V3.splat(64.0)).max(sculptis.math.V3.splat(1.0)) } else { let c = (1u64 << sub.to_u64()).to_f64()
+        sculptis.math.v3(c, c, 1.0) }
+    let (vs, fs) = m.tri_mesh()
+    let o = sculptis.csg.cut_cells(m, vs, fs, sculptis.math.clamp(n.x.max(n.y), 2.0, 16.0).to_u64(), lo, size, n)
+    o.hold()
+    for i in 0..o.verts.len() { let p = o.verts[i]
+        // Where the point comes from, and the way it looks at the surface.
+        let (from_, to) = match mode { 0 => (u.mul(p.x).add(v.mul(p.y)).add(w.mul(mid.dot(w))), w)
+            1 => { let t = p.x * k
+                (mid.add(w.mul(p.y)), u.mul(sculptis.elementary.trig_of_cos(t)).add(v.mul(sculptis.elementary.trig_of_sin(t)))) }
+            _ => { let d = (p.x * p.x + p.y * p.y).sqrt()
+                let s = if d > 0.0 { sculptis.elementary.trig_of_sin(d / r) / d } else { 0.0 }
+                (mid, u.mul(p.x * s).add(v.mul(p.y * s)).add(w.mul(sculptis.elementary.trig_of_cos(d / r)))) } }
+        let (t, at) = tree.ray_hit(from_.add(to.mul(far)), to.neg(), 0.0, far * 2.0)
+        let (q, face) = (from_.add(to.mul(r)), to)
+        if t < 1e299 { q = from_.add(to.mul(far - t))
+            let c = tree.ts[at]
+            let e = sculptis.uv.corners(sh.pos[..], c)
+            let sum = sculptis.math.V3.zero()
+            for j in 0..3 { sum = sum.add(sh.nrm[c[j].to_u64()].mul(e[(j + 1) % 3].sub(q).cross(e[(j + 2) % 3].sub(q)).len())) }
+            face = sum.norm_in() } else if mode != 1 { return .Err("map_surface: part of it misses the target") }
+        o.verts[i] = q.add(face.mul(p.z - lo.z - size.z * low + off)) }
+    o.drape(.None)
+    o.orient()
+    .Ok(move o)
 }
 
 /// conform(profile, onto, t=0.05, dir=(0, 0, -1), offset=0): an outline laid on a surface and made t thick.
@@ -387,15 +453,22 @@ pub fn intent(mut m: sculptis.mesh.Mesh, a: sculptis.lang.Args) -> Result<(), st
 }
 
 /// What a part was made for, or nothing.
-pub fn aim(m: sculptis.mesh.Mesh) -> str { match m.mat[0].more { .Some(x) => { for i in 0..x[0].notes.len() { if x[0].notes[i].0.is_empty() { return x[0].notes[i].1.clone() } }
-        "" }
+pub fn aim(m: sculptis.mesh.Mesh) -> str { match noted(m.mat[0], "") { .Some(n) => n.1.clone()
     .None => "" } }
+
+/// The note that holds the line of tangents(origin=); no decal can have this name.
+pub const SPIN: str = "\n"
+
+pub fn noted(m: sculptis.mesh.Material, name: str) -> Option<view (str, str, [sculptis.math.V3; 4])> {
+    if m.more is .Some(x) { for i in 0..x[0].notes.len() { if x[0].notes[i].0 == name { return .Some(x[0].notes[i]) } } }
+    .None
+}
 
 /// The decals of a part as glTF extras.
 pub fn extras(m: sculptis.mesh.Mesh) -> str {
     let s = ""
     if m.mat[0].more is .Some(x) { for i in 0..x[0].notes.len() { let name: view str = x[0].notes[i].0
-        if name.is_empty() { continue }
+        if name.is_empty() || name == SPIN { continue }
         let mode: view str = x[0].notes[i].1
         let v = x[0].notes[i].2
         s.push(if s.is_empty() { ",\"extras\":{\"sculptis\":{\"decal_anchors\":[" } else { "," })

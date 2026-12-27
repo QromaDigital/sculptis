@@ -403,8 +403,12 @@ fn safe_inv(x: f64) -> f64 {
 // ---------------------------------------------------------------------------
 
 /// Forward raycast returning nearest hit distance `t` in `(min_t, max_t)`, or `1e300`.
-pub fn TriBvh.ray_hit_pos(this: TriBvh, o: sculptis.math.V3, d: sculptis.math.V3, min_t: f64, max_t: f64) -> f64 {
-    if this.nodes.is_empty() { return 1e300 }
+pub fn TriBvh.ray_hit_pos(this: TriBvh, o: sculptis.math.V3, d: sculptis.math.V3, min_t: f64, max_t: f64) -> f64 { this.ray_hit(o, d, min_t, max_t).0 }
+
+/// The same, and which of `ts` it hits.
+pub fn TriBvh.ray_hit(this: TriBvh, o: sculptis.math.V3, d: sculptis.math.V3, min_t: f64, max_t: f64) -> (f64, u64) {
+    let hit: u64 = 0
+    if this.nodes.is_empty() { return (1e300, hit) }
     let inv_d = sculptis.math.v3(safe_inv(d.x), safe_inv(d.y), safe_inv(d.z))
     let pad = this.diag * 1e-9 + 1e-12
     let best = max_t
@@ -437,7 +441,10 @@ pub fn TriBvh.ray_hit_pos(this: TriBvh, o: sculptis.math.V3, d: sculptis.math.V3
                 let v = inv * d.dot(q)
                 if v < -1e-7 || u + v > 1.0 + 1e-7 { continue }
                 let t_hit = inv * e2.dot(q)
-                if t_hit > min_t && t_hit < best { best = t_hit }
+                if t_hit > min_t && t_hit < best {
+                    best = t_hit
+                    hit = i
+                }
             }
         } else {
             let l = this.nodes[node.first.to_u64()]
@@ -462,7 +469,7 @@ pub fn TriBvh.ray_hit_pos(this: TriBvh, o: sculptis.math.V3, d: sculptis.math.V3
             }
         }
     }
-    if best < max_t { best } else { 1e300 }
+    (if best < max_t { best } else { 1e300 }, hit)
 }
 
 /// Ray-parity solid containment test in O(log T) using a tilted +X ray.

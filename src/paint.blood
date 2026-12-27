@@ -273,8 +273,8 @@ pub fn tints(m: sculptis.mesh.Mesh) -> Vec<sculptis.math.V3> {
 pub fn byte(x: f64) -> u8 { (sculptis.forms.shown(x) * 255.0 + 0.5).floor().to_u8() }
 
 /// The direction in which u grows at each corner, square to the normal, and the side v lies on.
-/// kind 1 follows the texture; 2, 3 and 4 run round the x, y or z line through the middle of the part, as on spun metal.
-pub fn tangents(sh: sculptis.export.Shaded, kind: u8) -> Vec<(sculptis.math.V3, f64)> {
+/// kind 1 follows the texture; 2, 3 and 4 run round the x, y or z line through the middle of the part, or round `spin`, as on spun metal.
+pub fn tangents(sh: sculptis.export.Shaded, kind: u8, spin: Option<view (str, str, [sculptis.math.V3; 4])>) -> Vec<(sculptis.math.V3, f64)> {
     let along = sculptis.math.filled(sh.pos.len(), sculptis.math.V3.zero())
     let side = sculptis.math.filled(sh.pos.len(), sculptis.math.V3.zero())
     if kind == 1 && !sh.uv.is_empty() { let i: u64 = 0
@@ -288,10 +288,11 @@ pub fn tangents(sh: sculptis.export.Shaded, kind: u8) -> Vec<(sculptis.math.V3, 
                 side[k] = side[k].add(w) }
             i += 3 } }
     let (lo, hi) = sculptis.mesh.extent(sh.pos)
-    let mid = lo.add(hi).mul(0.5)
+    let (mid, axis) = match spin { .Some(s) => (s.2[0], s.2[1])
+        .None => (lo.add(hi).mul(0.5), sculptis.math.AXES[sculptis.rt.max(kind.to_u64(), 2) - 2]) }
     let out: Vec<(sculptis.math.V3, f64)> = []
     for i in 0..sh.pos.len() { let n = sh.nrm[i]
-        let t = if kind > 1 { sculptis.math.AXES[(kind - 2).to_u64()].cross(sh.pos[i].sub(mid)) } else { along[i] }
+        let t = if kind > 1 { axis.cross(sh.pos[i].sub(mid)) } else { along[i] }
         t = t.sub(n.mul(n.dot(t)))
         if t.len2() < 1e-24 { t = n.cross(if n.z.abs() < 0.9 { sculptis.math.AXES[2] } else { sculptis.math.AXES[0] }) }
         out.push((t.norm_in(), if n.cross(t).dot(side[i]) < 0.0 { -1.0 } else { 1.0 })) }

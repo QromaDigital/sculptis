@@ -683,7 +683,7 @@ let f_2: view (Vec<(f64, f64)>, sculptis.mesh.Mesh, f64, f64) = o_24
 .None => Option<(Vec<(f64, f64)>, sculptis.mesh.Mesh, f64, f64)>.None
 }) is .Some((pts_2, holes, z0_3, z1_3)) {
 let t_26 = if (sel_2 == "all") && (segs_2 == 1) {
-(move round_outline(pts_2, w, 1u64, -1.0) ?? (Vec.new<(f64, f64)>(), Vec.new<u64>()))
+(move round_outline(pts_2, w, 1u64, -1.0, []) ?? (Vec.new<(f64, f64)>(), Vec.new<u64>()))
 } else { (Vec.new<(f64, f64)>(), Vec.new<u64>()) }
 let (cut, own) = t_26
 let cap_2: Vec<(f64, f64)> = if cut.is_empty() {
@@ -698,7 +698,7 @@ cap.push(c_2[i_3])
 cap
 }
 let r_2: Option<sculptis.mesh.Mesh> = if (sel_2 == "vertical") {
-(match move round_outline(pts_2, w, segs_2, -1.0) {
+(match move round_outline(pts_2, w, segs_2, -1.0, []) {
 .Some(o_28) => .Some({
 let o_2 = o_28
 sculptis.mesh.extrude2d(o_2.0, z0_3, z1_3)
@@ -1119,22 +1119,30 @@ false
 
 /// Whether the cuts w wide, or the corners rounded to r, take more of a side than half.
 @overflow(wrap)
-pub fn tight(p: Vec<(f64, f64)>, w: f64, r: f64) -> bool {
+pub fn tight(p: Vec<(f64, f64)>, w: f64, r: f64, own: Vec<sculptis.math.V3>) -> bool {
     for i in 0..p.len() {
-        let (_, u1, u2, l1, l2) = corner(p, i)
+        let (b, u1, u2, l1, l2) = corner(p, i)
+        let r = radius(b, r, own)
         let dot = u1.0 * u2.0 + u1.1 * u2.1
         if dot > -1.0 + 1e-12 && w + r / sculptis.elementary.trig_of_tan(sculptis.elementary.arc_of_acos(dot) * 0.5) > sculptis.math.fmin(l1, l2) * 0.500001 { return true }
     }
     false
 }
 
+/// The radius of a corner: r, or its own if (x, y, radius) is in the list.
+fn radius(b: (f64, f64), r: f64, own: Vec<sculptis.math.V3>) -> f64 {
+    for q in own { if q.x == b.0 && q.y == b.1 { return q.z } }
+    r
+}
+
 @overflow(wrap)
-pub fn round_outline(p: Vec<(f64, f64)>, w: f64, segs: u64, r: f64) -> Option<(Vec<(f64, f64)>, Vec<u64>)> {
+pub fn round_outline(p: Vec<(f64, f64)>, w: f64, segs: u64, r: f64, radii: Vec<sculptis.math.V3>) -> Option<(Vec<(f64, f64)>, Vec<u64>)> {
 let out: Vec<(f64, f64)> = Vec.new<(f64, f64)>()
 let own: Vec<u64> = []
 let i = 0u64
 while i < p.len() {
 let (b, u1, u2, l1, l2) = corner(p, i)
+let r = radius(b, r, radii)
 let dot = (u1.0 * u2.0) + (u1.1 * u2.1)
 if ((dot < if (r < 0.0) {
 -0.9396926
@@ -3313,3 +3321,40 @@ let d = (n.dot(this.c) - w) + this.r
 (d < (-1e-10 - (1e-9 * (this.r + w.abs()))))
 }
 
+/// The loose pieces of a part joined to one solid. A hollow stays with the smallest piece round it.
+pub fn one_solid(move m: sculptis.mesh.Mesh) -> sculptis.mesh.Mesh {
+    let (vs, ts) = m.tri_mesh()
+    let root = sculptis.mesh.shells_of(sculptis.rt.slice_as_flattened(ts), vs.len())
+    let which = sculptis.math.filled(vs.len(), std.u64.MAX)
+    let to = sculptis.math.filled32(vs.len(), std.u32.MAX)
+    let parts: Vec<sculptis.mesh.Mesh> = []
+    for i in 0..m.faces.len() { let f = m.faces.at(i)
+        let r = sculptis.mesh.find(mut root, f[0].to_u64())
+        if which[r] == std.u64.MAX { which[r] = parts.len()
+            let p = sculptis.mesh.Mesh.new()
+            p.look_of(m)
+            p.mat[0].more = .None
+            parts.push(move p) }
+        let k = which[r]
+        let g: Vec<u32> = []
+        for v in f { if to[v.to_u64()] == std.u32.MAX { to[v.to_u64()] = parts[k].add_vert(m.verts[v.to_u64()]) }
+            g.push(to[v.to_u64()]) }
+        parts[k].faces.push(g[..]) }
+    if parts.len() < 2 { return m }
+    let solid: Vec<sculptis.mesh.Mesh> = []
+    let hollow: Vec<sculptis.mesh.Mesh> = []
+    while move parts.try_pop() is .Some(p) { if p.volume() < 0.0 { hollow.push(move p) } else { solid.push(move p) } }
+    while move hollow.try_pop() is .Some(h) { let (lo, hi) = h.bbox()
+        let (best, at): (f64, u64) = (1e300, std.u64.MAX)
+        for i in 0..solid.len() { let (l, t) = solid[i].bbox()
+            let v = solid[i].volume()
+            if l.min(lo).to(l) + t.max(hi).to(t) == 0.0 && v < best { best = v
+                at = i } }
+        if at == std.u64.MAX { h.orient()
+            solid.push(move h) } else { solid[at].take(mut h) } }
+    let o = sculptis.csg.union_all(move solid)
+    // Texture coordinates and colours go by place, so those of the whole fit what is left of it.
+    m.materialize_uv()
+    o.look_of(m)
+    o
+}

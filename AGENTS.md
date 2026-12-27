@@ -71,7 +71,7 @@ All four tests must pass on the real build, not only on a `QUICK` one. `tests/we
 
 - Without Blood you cannot build. Say so, and do not claim that a change works.
 - Exported parts must stay closed, and their volumes must not change unless that is the point of the change.
-- A change to the language also changes the text of `sculptis spec`. Keep it short: agents read all of it.
+- A change to the language also changes the text of `sculptis spec`. Keep it short: agents read all of it. It is packed: `python tools/texts.py 6 > spec.txt` takes it out, `python tools/texts.py 6 spec.txt` puts it back.
 - Mark a known limit with a `shortcut:` comment that says what is missing. `grep -rn "shortcut:" src tools` lists them.
 - `web/sculptis.wasm` is built. Do not edit it by hand, and commit it together with the source it came from.
 - `build/` is not committed.

@@ -156,3 +156,12 @@ t 'a=loft([(0,[(0,0),(1,1),(1,0),(0,1)]),(1,[(0,0),(1,0),(1,1),(0,1)])])' 'line 
 t 'a=hull([(x,y,z) for x in [0,1] for y in [0,1] for z in [0,1]]+[(0.5,0.5,0.5),(0,0,0),(0.5,0,0)])\nassert abs(volume(a)-1)<0.000001 and grounded(a)' '"watertight":true'
 t 'a=hull([(i%5,floor(i/5)%5,floor(i/25)) for i in range(125)])\nassert abs(volume(a)-64)<0.000001' '"watertight":true'
 t 'a=hull([(0,0,0),(1,0,0),(0,1,0),(1,1,0)])' 'hull: needs 4 or more points'
+# A part laid on a surface: wound round it, over so many degrees, dropped on it, spread from its end, and joined to it.
+t 't=cyl(20,60,segs=64)\nw=box(20,8,2,z0=0)|map_surface(t,mode="wrap",offset=-0.5)' '"watertight":true,"volume":327.4,'
+t 't=cyl(20,60,segs=64)\nw=box(20,8,2,z0=0)|map_surface(t,mode="wrap",span=180)' '"watertight":true,"volume":1054,"bbox_min":[0,-22,-4]'
+t 't=cyl(20,60,segs=64)\nw=box(20,8,2,z0=0)|map_surface(t,dir="front",offset=-0.5)' '"watertight":true,"volume":392.8,'
+t 't=cyl(20,60,segs=64)\nw=box(20,8,2,z0=0)|map_surface(t,mode="radial",offset=-0.5)' '"watertight":true,"volume":339.8,'
+t 't=cyl(20,60,segs=64)\nw=t|add(text3d("ROLL",6,1.5)|map_surface(t,mode="wrap",offset=-0.3))' '"watertight":true,"volume":75325,'
+t 'w=box(10,10,1,z0=0)|map_surface(box(4))' 'map_surface: part of it misses the target'
+# Corners with a radius of their own, one of them sharp.
+t 'p=[(0,0,1),(10,0,2),(10,10,0),(0,10,0)]|fillet2d()|extrude2d(0,1)' '"watertight":true,"volume":98.88,'

@@ -2824,6 +2824,11 @@ match move (match a.get(i, name) {
 }
 }
 
+/// The points (x, y, radius) of outlines whose corners have a radius of their own.
+fn radii(v: Value, mut out: Vec<sculptis.math.V3>) {
+    if v is .List(xs) { for i in 0..xs.len() { if xs[i] is .List(p) { if p.len() == 3 && p[0] is .Num(_) { out.push(to_v3(xs[i]) ?? sculptis.math.V3.zero()) } else { radii(xs[i], mut out) } } } }
+}
+
 @overflow(wrap)
 pub fn sketch(name: str, a: Args, mut tight: bool) -> Result<Option<Value>, str> {
 let k = sculptis.text.which(name, "rect2d circle2d ellipse2d slot2d regpoly2d fillet2d chamfer2d offset2d union2d cut2d intersect2d")
@@ -2833,6 +2838,7 @@ let w: f64 = 0.0
 let r: f64 = 0.0
 let n = 1u64
 let ls: Vec<Vec<(f64, f64)>> = []
+let own_r: Vec<sculptis.math.V3> = []
 if k < 5 {
 let x: f64 = a.req((if (k == 4) { 1u64 } else { 0u64 }), match k {
 0 => "width"
@@ -2923,11 +2929,12 @@ let o_2 = sculptis.flat.region_(ls, b, (((k - 8) & 3)).to_u8())
 let _ = std.mem.replace(mut ls, move o_2)
 }
 } else {
-let d: f64 = a.req(1u64, if (k == 5) {
+if k == 5 && a.get(0u64, "points") is .Some(v_r) { radii(v_r, mut own_r) }
+let d: f64 = if own_r.is_empty() { a.req(1u64, if (k == 5) {
 "r"
 } else {
 "d"
-})
+}) } else { a.num(1u64, "r", 0.0) }
 if k == 7 {
 let round = a.choice(2u64, "join", 0u64, "miter round")
 let o_3 = sculptis.flat.offset(ls, d, (round * segs2(a, 3u64, 6.0, 2.0)))
@@ -2936,6 +2943,7 @@ let _ = std.mem.replace(mut ls, move o_3)
 }
 } else {
 least = (d + 1e-300)
+for q_r in own_r { least = sculptis.math.fmin(least, q_r.z + 1e-300) }
 if k == 5 {
 {
 let lhs_5 = d
@@ -2947,13 +2955,13 @@ n = lhs_6
 }
 }
 }
-if (sculptis.math.fmax(r, w) > 0.0) && (least > 0.0) {
+if ((sculptis.math.fmax(r, w) > 0.0) || !own_r.is_empty()) && (least > 0.0) {
 let o_4: Vec<Vec<(f64, f64)>> = Vec.new<Vec<(f64, f64)>>()
 for i_3 in 0..ls.len() {
 let l_3: view Vec<(f64, f64)> = ls[i_3]
 let l_4 = sculptis.flat.tidy(l_3)
-tight = (tight || sculptis.ops.tight(l_4, w, r))
-if move sculptis.ops.round_outline(l_4, w, n, r) is .Some((l_5, own)) {
+tight = (tight || sculptis.ops.tight(l_4, w, r, own_r))
+if move sculptis.ops.round_outline(l_4, w, n, r, own_r) is .Some((l_5, own)) {
 if l_5.len() > 2 {
 o_4.push(move l_5)
 } else {
@@ -3285,7 +3293,7 @@ m_7.verts[i_9] = sculptis.math.v3(p_2.x, (-p_2.z), p_2.y)
 }
 m_7.drape(Option<Vec<sculptis.rig.Bind>>.None)
 }
-m_7
+if a.boolean(99u64, "union", false) { sculptis.ops.one_solid(move m_7) } else { m_7 }
 }
 .None => sculptis.mesh.Mesh.new()
 }
@@ -3556,7 +3564,6 @@ Result<sculptis.mesh.Mesh, str>.Ok(move m)
 @overflow(wrap)
 pub fn spec_text(t: str) -> str {
 let s = unpacked(6u64)
-s.push(sculptis.extra.TOPICS.replace("@@STD@@", sculptis.extra.STDLIB))
 if "all" == t { return s }
 let start: Option<u64> = if t.is_empty() { .Some(0u64) } else { sculptis.text.find(s, "\n@$t\n", 0u64) }
 if start is .Some(k) {
@@ -6519,6 +6526,7 @@ _ => { return .Err("inst: rot= and scale= need one value or one for each at= poi
 }
 let (rot, sc) = t_19
 let base_4 = a.word(99u64, "name", a.word(99u64, "_n", "inst"))
+let home = a.word(99u64, "group", "")
 if p_2.smooth == 0.0 { p_2.smooth = this.scene.default_smooth }
 let group: Option<u64> = Option<u64>.None
 if n_3 > 1 {
@@ -6579,6 +6587,7 @@ sculptis.rt.boxed(GlbPlacement { group: id, source: source.clone(), transform: t
 let copy_ = source.transformed(t_3)
 copy_.mat[0].turn(sculptis.math.Mat.euler_deg(rot[i_2]))
 let nm_tmp = "${base_4}_${first + i_2}"
+if !home.is_empty() { this.scene.tags.push((nm_tmp.clone(), home.clone(), sculptis.math.V3.zero())) }
 Scene.set_part(mut this.scene, nm_tmp, move copy_, move placement)
 }
 this.inst = true

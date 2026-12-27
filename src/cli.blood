@@ -1,6 +1,6 @@
 namespace sculptis.cli
 
-pub const VERSION: str = "0.1.11"
+pub const VERSION: str = "0.1.12"
 
 pub const PROJECT_URL: str = "https://github.com/QromaDigital/sculptis"
 
@@ -41,11 +41,15 @@ pub struct Opts {
     pub local: bool
     pub res: u64
     pub compact: bool
+    pub ascii: bool
+    pub fs: Option<str>
+    pub touch: f64
+    pub apart: bool
 }
 
 pub const VIEWS: str = "front back left right top iso quad"
 
-pub fn bare() -> Opts { Opts { draft: false, fast: false, json: false, outs: Vec.new<str>(), format: "", renders: Vec.new<str>(), scene: false, visibility: false, spp: 0u64, size: (0u64, 0u64), script: "-", quiet: false, frames: 0u64, fps: 0u64, full: false, preview: false, strict: true, scripts: Vec.new<str>(), sets: Vec.new<str>(), variants: Vec.new<str>(), out_dir: "", exts: Vec.new<str>(), view_: 0u64, mode: 0u64, lint: 0u64, only: "", at: Option<f64>.None, notes: Vec.new<str>(), head: "", tail: "", held: false, keep_session: false, local: false, res: 32u64, compact: false, units: ["", ""] } }
+pub fn bare() -> Opts { Opts { draft: false, fast: false, json: false, outs: Vec.new<str>(), format: "", renders: Vec.new<str>(), scene: false, visibility: false, spp: 0u64, size: (0u64, 0u64), script: "-", quiet: false, frames: 0u64, fps: 0u64, full: false, preview: false, strict: true, scripts: Vec.new<str>(), sets: Vec.new<str>(), variants: Vec.new<str>(), out_dir: "", exts: Vec.new<str>(), view_: 0u64, mode: 0u64, lint: 0u64, only: "", at: Option<f64>.None, notes: Vec.new<str>(), head: "", tail: "", held: false, keep_session: false, local: false, res: 32u64, compact: false, ascii: false, fs: .None, touch: 0.0, apart: false, units: ["", ""] } }
 
 /// The options of a call from the server: the report is kept, not printed.
 pub fn plain() -> Opts {
@@ -127,10 +131,16 @@ let n: u64 = (sculptis.text.find(cli, "\n ", 0u64) ?? cli.len())
 "sculptis: 3D modeling and path tracing from a script; `sculptis spec` gives the language.${cli[4u64..n]}\nsculptis draw --out f.svg script   sculptis lint script   sculptis convert a.stl b.glb   sculptis mcp [--local]\nsculptis serve [--bind 127.0.0.1:8080] [--workers N]   sculptis doctor [--json]   sculptis ledger [--json] session.jsonl   Quick picture: --draft   Short commands: --dialect compact (spec compact)"
 }
 
+/// What --out does.
+fn to_file(mut o: Opts, move v: str) { if kind(v, "png gif y4m") < 3 { sculptis.lang.once(mut o.renders, v) } else { o.outs.push(v) } }
+
+/// The options that take a value.
+pub const VALUED: str = "--view --mode --profile --part --voxel-res --section --fit --unit -u --pivot --smooth --camera --dialect -d --chord-tol --contact-tolerance --fs-root --out -o --draw --render --set --variant --ext --out-dir --format --from --to --spp --frames --fps --size"
+
 @overflow(wrap)
-pub fn more_opt(mut o: Opts, a: str, v: str) -> Result<(), str> {
+pub fn more_opt(mut o: Opts, a: str, move v: str) -> Result<(), str> {
     let pick = match a { "--view" => VIEWS
-        "--mode" => "shaded section wire"
+        "--mode" => "shaded section wire scale"
         "--profile" => "general mechanical print"
         "--pivot" => "origin center base"
         "--dialect" | "-d" => "pipe compact"
@@ -144,144 +154,69 @@ pub fn more_opt(mut o: Opts, a: str, v: str) -> Result<(), str> {
         "--profile" => { o.lint = k + 1 }
         "--pivot" => o.head.push("pivot(\"$v\"); ")
         "--unit" | "-u" => o.head.push("units(\"$v\"); ")
-        "--part" => { o.only = v.clone() }
-        "--fit" => o.notes.push(v.clone())
-        "--camera" => { o.tail = v.clone() }
+        "--part" => { o.only = v }
+        "--fit" => o.notes.push(v)
+        "--camera" => { o.tail = v }
+        "--fs-root" => { o.fs = .Some(v) }
+        "--set" => o.sets.push(v)
+        "--from" => { o.units[0] = v }
+        "--to" => { o.units[1] = v }
+        "--variant" => o.variants.push(v)
+        "--out-dir" => { o.out_dir = v }
+        "--ext" => sculptis.lang.once(mut o.exts, v[if v.starts_with(".") { 1u64 } else { 0u64 }..v.len()].clone())
+        "--format" => { if sculptis.text.which(v, WRITES) > 99 && !sculptis.forms.known(v) && v != "html" { return .Err("--format expects one of $WRITES, not '$v'") }
+            o.format = v }
+        "--draw" => to_file(mut o, v)
+        "--render" => { if kind(v, "jpg jpeg webp exr hdr tif tiff bmp avif mp4 mov webm mkv avi") < 99 { return .Err("--render writes .png, .gif or .y4m (for a video: ffmpeg -i f.y4m f.mp4), not $v") }
+            sculptis.lang.once(mut o.renders, v) }
+        "--size" => { let at = sculptis.text.find(v, "x", 0u64) ?? v.len()
+            let w = sculptis.text.parse_usize(v[0..at])
+            let h = if at < v.len() { sculptis.text.parse_usize(v[at + 1..v.len()]) } else { w }
+            o.size = match (w, h) { (.Some(x), .Some(y)) => (x, y)
+                _ => return .Err("bad --size") } }
+        "--spp" | "--frames" | "--fps" => { let n = match sculptis.text.parse_usize(v) { .Some(n) => n
+                .None => return .Err("$a needs a number") }
+            if a == "--spp" { o.spp = n } else if n == 0 { return .Err("$a must be at least 1") } else if a == "--fps" { o.fps = n } else { o.frames = n } }
         _ => { let x = match sculptis.num.parse_f64(v) { .Some(x) if x.is_finite() => x
                 _ => return .Err("$a needs a number, not $v") }
             if a == "--section" { o.at = .Some(x) } else if a == "--voxel-res" { if !(x >= 4.0 && x <= 128.0) { return .Err("--voxel-res goes from 4 to 128") }
-                o.res = x.to_u64() } else { o.head.push("smooth(${sculptis.forms.cut(x)}); ") } } }
+                o.res = x.to_u64() } else if a == "--contact-tolerance" { if !(x > 0.0) { return .Err("$a must be above 0") }
+                o.touch = x
+                o.lint = sculptis.rt.max(o.lint, 1) } else { o.head.push("${if a == "--chord-tol" { "chord_tol" } else { "smooth" }}(${sculptis.forms.cut(x)}); ") } } }
     .Ok(())
 }
 
 @overflow(wrap)
 pub fn parse_opts(args: Vec<str>, start: u64) -> Result<Opts, str> {
-let o = bare()
-let i = start
-while i < args.len() {
-let a: view str = args[i]
-match a {
-"--json" => { o.json = true }
-"--full" => {
-o.json = true
-o.full = true
-}
-"--preview" => { o.preview = true }
-"--draft" => { o.draft = true }
-"--fast" => { o.fast = true }
-"--quiet" | "-q" => { o.quiet = true }
-"--callouts" => o.notes.push("")
-"--critique" => { o.lint = sculptis.rt.max(o.lint, 1u64) }
-"--view" | "--mode" | "--profile" | "--part" | "--voxel-res" | "--section" | "--fit" | "--unit" | "-u" | "--pivot" | "--smooth" | "--camera" | "--dialect" | "-d" => {
-if (i + 1) >= args.len() {
-return .Err("${a} needs a value")
-}
-i += 1
-more_opt(mut o, a, args[i])?
-}
-"--scene" => { o.scene = true }
-"--visibility" => { o.visibility = true }
-"--strict" => { o.strict = true }
-"--no-strict" => { o.strict = false }
-"--out" | "-o" | "--draw" => {
-let v: str = ({
-let i_2 = i
-if (i_2 + 1) < args.len() {
-Result<str, str>.Ok(args[i_2 + 1].clone())
-} else {
-Result<str, str>.Err("${args[i_2]} needs a value")
-}
-})?
-if (ends_with_ci(v, ".png") || ends_with_ci(v, ".gif")) || ends_with_ci(v, ".y4m") {
-sculptis.lang.once(mut o.renders, move v)
-} else { o.outs.push(move v) }
-i += 1
-}
-"--render" | "--set" | "--variant" | "--ext" | "--out-dir" | "--format" | "--from" | "--to" => {
-let v_2: str = ({
-let i_2 = i
-if (i_2 + 1) < args.len() {
-Result<str, str>.Ok(args[i_2 + 1].clone())
-} else {
-Result<str, str>.Err("${args[i_2]} needs a value")
-}
-})?
-match a {
-"--render" => {
-let k = v_2.len()
-while (k > 0) && (v_2.byte((k - 1)) != 46) { k -= 1 }
-if sculptis.text.among(v_2[k..v_2.len()], "jpg jpeg webp exr hdr tif tiff bmp avif mp4 mov webm mkv avi JPG MP4") {
-return .Err("--render writes .png, .gif or .y4m (for a video: ffmpeg -i f.y4m f.mp4), not $v_2")
-}
-sculptis.lang.once(mut o.renders, move v_2)
-}
-"--set" => o.sets.push(move v_2)
-"--from" => { o.units[0] = v_2 }
-"--to" => { o.units[1] = v_2 }
-"--variant" => o.variants.push(move v_2)
-"--ext" => sculptis.lang.once(mut o.exts, v_2[(if (sculptis.rt.slice_first_c(sculptis.rt.bytes_of(v_2)) == Option<u8>.Some(46u8)) { 1u64 } else { 0u64 })..v_2.len()].clone())
-"--format" => {
-if (sculptis.text.which(v_2, WRITES) > 99) && (!sculptis.forms.known(v_2)) && (v_2 != "html") {
-return .Err("--format expects one of $WRITES, not '$v_2'")
-}
-o.format = v_2
-}
-_ => { o.out_dir = v_2 }
-}
-i += 1
-}
-"--spp" | "--frames" | "--fps" => {
-let n: u64 = (match sculptis.text.parse_usize(({
-let i_2 = i
-if (i_2 + 1) < args.len() {
-Result<str, str>.Ok(args[i_2 + 1].clone())
-} else {
-Result<str, str>.Err("${args[i_2]} needs a value")
-}
-})?) {
-.Some(o_1) => Result<u64, str>.Ok(o_1)
-.None => Result<u64, str>.Err("$a needs a number")
-})?
-match a {
-"--spp" => { o.spp = n }
-_ if (n == 0) => { return .Err("$a must be at least 1") }
-"--frames" => { o.frames = n }
-_ => { o.fps = n }
-}
-i += 1
-}
-"--size" => {
-let v_3: str = ({
-let i_2 = i
-if (i_2 + 1) < args.len() {
-Result<str, str>.Ok(args[i_2 + 1].clone())
-} else {
-Result<str, str>.Err("${args[i_2]} needs a value")
-}
-})?
-match sculptis.text.find(v_3, "x", 0u64) {
-.Some(at) if (sculptis.text.find(v_3, "x", (at + 1))).is_none() => {
-let .Some(w) = sculptis.text.parse_usize(v_3[0..at]) else { return .Err("bad --size") }
-let .Some(h) = sculptis.text.parse_usize(v_3[(at + 1)..v_3.len()]) else { return .Err("bad --size") }
-o.size = (w, h)
-}
-.Some(_) => { return .Err("bad --size") }
-.None => {
-let .Some(w_2) = sculptis.text.parse_usize(v_3) else { return .Err("bad --size") }
-o.size = (w_2, w_2)
-}
-}
-i += 1
-}
-_ => {
-if a.starts_with("--") { return .Err("unknown option $a") }
-o.script = a.to_owned()
-o.scripts.push(a.to_owned())
-}
-}
-i += 1
-}
-Result<Opts, str>.Ok(move o)
+    let o = bare()
+    let i = start
+    while i < args.len() { let a: view str = args[i]
+        i += 1
+        match a { "--json" => { o.json = true }
+            "--full" => { o.json = true
+                o.full = true }
+            "--preview" => { o.preview = true }
+            "--draft" => { o.draft = true }
+            "--fast" => { o.fast = true }
+            "--quiet" | "-q" => { o.quiet = true }
+            "--callouts" => o.notes.push("")
+            "--ascii" | "--binary" => { o.ascii = a == "--ascii" }
+            "--no-fs" => { o.fs = .Some("") }
+            "--critique" | "--report-disjoint" => { o.apart = o.apart || a != "--critique"
+                o.lint = sculptis.rt.max(o.lint, 1) }
+            "--scene" => { o.scene = true }
+            "--visibility" => { o.visibility = true }
+            "--strict" | "--no-strict" => { o.strict = a == "--strict" }
+            // Not with the others in more_opt, which most runs then need not unpack.
+            "--out" | "-o" if i < args.len() => { to_file(mut o, args[i].clone())
+                i += 1 }
+            _ if sculptis.text.among(a, VALUED) => { if i == args.len() { return .Err("$a needs a value") }
+                more_opt(mut o, a, args[i].clone())?
+                i += 1 }
+            _ => { if a.starts_with("--") { return .Err("unknown option $a") }
+                o.script = a.to_owned()
+                o.scripts.push(a.to_owned()) } } }
+    .Ok(move o)
 }
 
 pub fn utf8(path: str, move b: Vec<u8>) -> Result<str, str> {
@@ -884,13 +819,23 @@ it.scene.air = air
 }
 }
 j += 1
-if (o.mode > 0) && (j == 1) { dress(mut it.scene, o.mode) }
-if o.view_ == 7 {
+if (o.mode > 0) && (o.mode < 3) && (j == 1) { dress(mut it.scene, o.mode) }
+// The rulers go with a picture taken straight on, or with all of them.
+let scale: u64 = if o.mode < 3 { 9 } else { match o.view_ { 1 => 0
+4 => 1
+5 => 2
+_ => 3 } }
+if o.view_ == 7 || scale == 3 {
 return four(mut it, o)
 }
+if scale < 3 { it.scene.camera.set = false
+it.scene.camera.ortho = true
+if n < 2 { it.held.lo = sculptis.math.V3.splat(1e300)
+it.held.hi = sculptis.math.V3.splat(-1e300) } }
 let img = render_image(it.scene, o, mut sum, (j - 1), (j == moments), mut it.held)?
 if j == moments {
 it.held.alone = sculptis.host.now() - t - it.held.shared
+if scale < 3 && n < 2 { ruled(mut img.rgb, img.w, (0.0, 0.0), img.w, img.h, scale, it.held.lo, it.held.hi, it.scene.units) }
 return .Ok(move img)
 }
 }
@@ -1205,6 +1150,7 @@ Result<(), str>.Ok(())
 
 @overflow(wrap)
 pub fn cmd_eval(o: Opts, src: Result<str, str>, tag: str, mut past: Vec<u64>) -> Result<(), str> needs { sculptis.host.Sys, std.tasks.Tasks } {
+if o.fs is .Some(dir) { sculptis.host.within(.Some(dir.clone()))? }
 let it = sculptis.lang.Interp.new()
 let chosen: Vec<u64> = []
 let written: Vec<str> = []
@@ -1323,7 +1269,9 @@ if (to == 4 || to == 5) && o.format.is_empty() {
     written.push(path.to_owned())
     continue
 }
-let data: Vec<u8> = if (to == 0) {
+let data: Vec<u8> = if (to == 0) && o.ascii {
+sculptis.forms.stl(picked(it.scene, chosen))
+} else if (to == 0) {
 sculptis.export.stl({
 let r_15: Vec<view sculptis.mesh.Mesh> = []
 let a_17 = picked(it.scene, chosen)
@@ -1369,7 +1317,7 @@ let log = std.mem.take(mut it.scene.log)
 let sc_2: view sculptis.lang.Scene = it.scene
 let warns: Vec<str> = if o.quiet { found } else { sculptis.lang.warnings(sc_2, move found) }
 if o.lint > 0 {
-for x_l in sculptis.extra.lint(sc_2, o.lint) { warns.push(x_l.clone()) }
+for x_l in sculptis.extra.lint(sc_2, o.lint, o.touch, o.apart) { warns.push(x_l.clone()) }
 }
 if sculptis.lang.Scene.has_coat_map(sc_2) && ({
 let r_19 = false
@@ -1454,6 +1402,8 @@ let render_stats = ""
 if !o.renders.is_empty() { render_stats = render_frames(mut it, src_2, o, n, fps, t_eval * 0.001, mut written)? }
 if !pages.is_empty() {
 let png: Vec<u8> = []
+// It may read its own picture; with --fs-root that lies in the folder.
+if o.fs is .Some(d) { if d.is_empty() { sculptis.host.within(.None)? } }
 for f in written { if png.is_empty() && ends_with_ci(f, ".png") { if sculptis.host.read(f) is .Ok(b) { png = b } } }
 let note = "${if it.scene.render.draft { "Drafted" } else if it.scene.render.fast { "Drawn" } else { "Path traced" }} by Sculptis"
 for p_9 in pages {
@@ -1907,6 +1857,7 @@ let nset = o.sets.len()
 let r: Result<(), str> = Result<(), str>.Ok(())
 for i_1 in 0..scripts.len() {
 let s: view str = scripts[i_1]
+sculptis.host.within(.None)?
 let src: Result<str, str> = read_script(s, o.units)
 aim(mut o)?
 if (!(o.head.is_empty() && o.tail.is_empty())) && (src is .Ok(t_s)) {
@@ -2242,10 +2193,10 @@ pub fn dab(mut rgb: Vec<u8>, wide: u64, x: f64, y: f64, w: f64, h: f64) {
 
 /// The rulers of view k: along the bottom and up the left side, over what the parts take up.
 @overflow(wrap)
-pub fn ruled(mut rgb: Vec<u8>, w: u64, h: u64, k: u64, lo: sculptis.math.V3, hi: sculptis.math.V3, units: str) {
+pub fn ruled(mut rgb: Vec<u8>, wide: u64, at: (f64, f64), w: u64, h: u64, k: u64, lo: sculptis.math.V3, hi: sculptis.math.V3, units: str) {
     let (i, j): (u64, u64) = (k % 2, if k < 2 { 2 } else { 1 })
     let (a, b) = (hi.axis(i) - lo.axis(i), hi.axis(j) - lo.axis(j))
-    let (x0, y0) = ((k % 2 * w).to_f64(), (k / 2 * h).to_f64())
+    let (x0, y0) = at
     let (fw, fh, fs) = (w.to_f64(), h.to_f64(), sculptis.rt.max(h / 240, 1).to_f64())
     // As frame_camera fits them.
     let px = fh * 0.8 / sculptis.math.fmax(a * fh / fw, b)
@@ -2260,15 +2211,15 @@ pub fn ruled(mut rgb: Vec<u8>, w: u64, h: u64, k: u64, lo: sculptis.math.V3, hi:
         let (dx, dy, tx, ty): (f64, f64, f64, f64) = if q == 0 { (px, 0.0, 0.0, 0.0 - fs) } else { (0.0, 0.0 - px, fs, 0.0) }
         let x = x0 + if q == 0 { (fw - size * px) * 0.5 } else { 2.0 * fs }
         let y = y0 + if q == 0 { fh - 3.0 * fs } else { (fh + size * px) * 0.5 }
-        dab(mut rgb, w * 2, x, y + size * dy, size * dx + tx, 0.0 - size * dy - ty)
+        dab(mut rgb, wide, x, y + size * dy, size * dx + tx, 0.0 - size * dy - ty)
         let n = (from_ / step - 1e-9).ceil()
         while n * step <= from_ + size + step * 1e-9 { let word = sculptis.forms.cut(n * step)
             let go = n * step - from_
-            for s in 1..5 { dab(mut rgb, w * 2, x + go * dx + s.to_f64() * tx, y + go * dy + s.to_f64() * ty, fs, fs) }
+            for s in 1..5 { dab(mut rgb, wide, x + go * dx + s.to_f64() * tx, y + go * dy + s.to_f64() * ty, fs, fs) }
             let back = if q == 0 { 3.0 * fs * word.len().to_f64() } else { 0.0 }
-            write(mut rgb, w * 2, x + go * dx + 6.0 * tx - back, y + go * dy + 10.0 * ty - tx * 3.0 - if q == 0 { 3.0 * fs } else { 0.0 }, fs, word)
+            write(mut rgb, wide, x + go * dx + 6.0 * tx - back, y + go * dy + 10.0 * ty - tx * 3.0 - if q == 0 { 3.0 * fs } else { 0.0 }, fs, word)
             n += 1.0 } }
-    write(mut rgb, w * 2, x0 + 8.0 * fs, y0 + 4.0 * fs, fs, "$t $units")
+    write(mut rgb, wide, x0 + 8.0 * fs, y0 + 4.0 * fs, fs, "$t $units")
 }
 
 /// Front, right, top and slanted view in one picture; the first three straight on, with rulers in the units of the script.
@@ -2288,7 +2239,7 @@ pub fn four(mut it: sculptis.lang.Interp, o: Opts) -> Result<sculptis.render.Ima
         let img = render_image(it.scene, o, mut sum, 0, true, mut it.held)?
         for y in 0..h { for x in 0..w * 3 { rgb[(y + (k / 2) * h) * w * 6 + (k % 2) * w * 3 + x] = img.rgb[y * w * 3 + x] } }
         // In a film the picture keeps its distance, which the rulers do not know.
-        if k < 3 && it.scene.render.frames <= 1.0 { ruled(mut rgb, w, h, k, it.held.lo, it.held.hi, it.scene.units) }
+        if k < 3 && it.scene.render.frames <= 1.0 { ruled(mut rgb, w * 2, ((k % 2 * w).to_f64(), (k / 2 * h).to_f64()), w, h, k, it.held.lo, it.held.hi, it.scene.units) }
         stats = img.stats.clone() }
     .Ok(sculptis.render.Image { w: w * 2, h: h * 2, rgb: rgb, a: [], stats: stats })
 }
@@ -2298,12 +2249,13 @@ pub fn convert(args: Vec<str>) -> Result<(), str> needs { sculptis.host.Sys, std
     let rest: Vec<str> = []
     let files: Vec<str> = []
     let (from_, to): (str, str) = ("", "")
-    let (mend, up, down): (bool, bool, bool) = (false, false, false)
+    let (mend, up, down, one): (bool, bool, bool, bool) = (false, false, false, false)
     let tall = 1.0
     let i: u64 = 2
     while i < args.len() { let a: view str = args[i]
         let v: str = if i + 1 < args.len() { args[i + 1].clone() } else { "" }
         match a { "--repair" => { mend = true }
+            "--merge" => { one = true }
             "--from-unit" | "--to-unit" | "--from-up" | "--to-up" | "--extrude" | "-o" | "--out" => { i += 1
                 let bad = match a { "--from-up" | "--to-up" => sculptis.text.which(v, "y z auto") == std.u64.MAX
                     "--from-unit" | "--to-unit" => sculptis.text.which(v, sculptis.lang.UNITS) == std.u64.MAX
@@ -2318,7 +2270,7 @@ pub fn convert(args: Vec<str>) -> Result<(), str> needs { sculptis.host.Sys, std
                     _ => { for p in sculptis.rt.str_split(v, 44) { rest.push("--out")
                         rest.push(p.to_owned()) } } } }
             _ => { if a.starts_with("-") { rest.push(a.to_owned())
-                    if sculptis.text.which(a, "--section --voxel-res --view --size --spp --pivot --smooth --part --fit --mode") != std.u64.MAX { i += 1
+                    if sculptis.text.among(a, VALUED) { i += 1
                         rest.push(v) } }
                 else { files.push(a.to_owned()) } } }
         i += 1 }
@@ -2330,12 +2282,18 @@ pub fn convert(args: Vec<str>) -> Result<(), str> needs { sculptis.host.Sys, std
     let kind = sculptis.forms.ext(files[0])
     if kind == "pipe" { o.scripts = [files[0].clone()]
         return cmd_run(move o) }
+    if from_.is_empty() { from_ = o.units[0].clone() }
+    if to.is_empty() { to = o.units[1].clone() }
     let path = ""
     for c in sculptis.rt.str_split(files[0], 92) { path.push("${if path.is_empty() { "" } else { "/" }}$c") }
     if path.contains("\"") { return .Err("convert: the file name may not hold a quote") }
     let unit = if !to.is_empty() { to } else if from_.is_empty() && sculptis.forms.sized(kind) { "mm" } else { from_ }
     let s: str = if unit.is_empty() { "" } else { "units(\"$unit\"); " }
-    s.push("${o.head}part = load(\"$path\"${if up { ", yup=true" } else { "" }})")
+    if !(one || mend || up || down || tall != 1.0) && from_.is_empty() && to.is_empty() && o.head.is_empty() && o.only.is_empty() {
+        // Nothing to do to them: the parts stay apart.
+        o.scene = true
+        s = "load(\"$path\", parts=true, from=\"${if unit.is_empty() { "m" } else { unit }}\")" }
+    else { s.push("${o.head}part = load(\"$path\"${if up { ", yup=true" } else { "" }})") }
     if tall != 1.0 { s.push(" | scale(1, 1, ${sculptis.forms.cut(tall)})") }
     if !from_.is_empty() && !to.is_empty() && from_ != to { let k = sculptis.export.unit_mm(from_) / sculptis.export.unit_mm(to)
         s.push(" | scale($k)") }
@@ -2436,7 +2394,7 @@ pub fn load_more(move path: str) -> Result<sculptis.read.Loaded, str> needs { sc
 
 /// Whether convert has to do more than read and write: these go through a script.
 pub fn reshapes(args: Vec<str>) -> bool {
-    for a in args { if a.ends_with(".pipe") || sculptis.text.which(a, "--repair --from-unit --to-unit --from-up --to-up --extrude -o --out") < 99 { return true } }
+    for a in args { if sculptis.text.which(sculptis.forms.ext(a), "pipe png gif y4m") < 4 || sculptis.text.which(a, "--merge --repair --from-unit --to-unit --from-up --to-up --extrude -o --out") < 99 { return true } }
     false
 }
 

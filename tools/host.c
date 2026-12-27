@@ -14,12 +14,39 @@ static int64_t hold_wide(const wchar_t *w, int n) {
     int k = WideCharToMultiByte(CP_UTF8, 0, w, n, 0, 0, 0, 0); char *b = malloc(k + 1); if (!b) return -8;
     WideCharToMultiByte(CP_UTF8, 0, w, n, b, k, 0, 0); return hold(b, k);
 }
+// Where files may be: anywhere, or if locked in the folder root (its real path and a backslash). If that is 0, none may be read.
+static wchar_t *root; static DWORD root_n; static int locked;
+static DWORD real_path(HANDLE h, wchar_t *to) { DWORD k = GetFinalPathNameByHandleW(h, to, 32767, 0); return k < 32767 ? k : 0; }
+int64_t sc_root(const char *path, size_t n, int32_t on) {
+    free(root); root = 0; locked = on; if (!on || !n) return 0;
+    wchar_t *w = wide(path, n); if (!w) return -8;
+    HANDLE h = CreateFileW(w, 0, 7, 0, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0); free(w); if (h == INVALID_HANDLE_VALUE) return bad();
+    if (!(root = malloc(65540))) { CloseHandle(h); return -8; }
+    root_n = real_path(h, root); int64_t e = root_n ? 0 : bad(); CloseHandle(h);
+    if (e) { free(root); root = 0; return e; }
+    if (root[root_n - 1] != L'\\') root[root_n++] = L'\\';
+    return 0;
+}
+// By the path the open file really has, so that no link and no .. leads out.
+static int outside(HANDLE h) {
+    wchar_t *w = malloc(65540); DWORD k = w ? real_path(h, w) : 0; if (k) w[k++] = L'\\';
+    int in = k >= root_n && CompareStringOrdinal(w, root_n, root, root_n, 1) == CSTR_EQUAL; free(w); return !in;
+}
+// Whether the folder of a file to write is outside; one that is not there fails when the file is opened.
+static int strays(const wchar_t *w) {
+    int k = lstrlenW(w); while (k && w[k - 1] != L'\\' && w[k - 1] != L'/' && w[k - 1] != L':') k--;
+    wchar_t *d = malloc((k + 3) * 2); if (!d) return 1;
+    memcpy(d, w, k * 2); d[k] = L'.'; d[k + 1] = 0;
+    HANDLE h = CreateFileW(d, 0, 7, 0, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0); free(d); if (h == INVALID_HANDLE_VALUE) return 0;
+    int out = outside(h); CloseHandle(h); return out;
+}
 int64_t sc_read(const char *path, size_t n) {
     if (boxed) { File *f = find(path, n); return f ? hold_copy(f->data, f->n) : -2; }
+    if (locked && !root) return -5001;
     wchar_t *w = wide(path, n); if (!w) return -8;
     HANDLE h = CreateFileW(w, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, 0);
     if (h == INVALID_HANDLE_VALUE) { int64_t e = bad(); free(w); return e; }
-    free(w);
+    free(w); if (locked && outside(h)) { CloseHandle(h); return -5001; }
     LARGE_INTEGER z; size_t cap = GetFileSizeEx(h, &z) && z.QuadPart > 0 ? (size_t)z.QuadPart + 1 : 65536, at_ = 0; char *b = malloc(cap); int64_t e = b ? 0 : -8;
     while (!e) {  // a pipe has no size, so read until there is no more
         if (at_ == cap) { char *c = malloc(cap * 2); if (!c) { e = -8; break; } memcpy(c, b, at_); free(b); b = c; cap *= 2; }
@@ -36,15 +63,18 @@ static int64_t put(HANDLE h, const char *d, size_t n) {
     return 0;
 }
 // Opens a file to write it anew. To cut a file that is there to its new length at the end is quicker than to empty it first.
-static HANDLE fresh(const wchar_t *w, int *there) {
-    HANDLE h = CreateFileW(w, GENERIC_WRITE, FILE_SHARE_READ, 0, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
-    *there = h != INVALID_HANDLE_VALUE && GetLastError() == ERROR_ALREADY_EXISTS && GetFileType(h) == FILE_TYPE_DISK; return h;
+static HANDLE fresh(const wchar_t *w, DWORD how, int *there) {
+    if (root && strays(w)) { SetLastError(5001); return INVALID_HANDLE_VALUE; }
+    HANDLE h = CreateFileW(w, how, FILE_SHARE_READ, 0, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+    *there = h != INVALID_HANDLE_VALUE && GetLastError() == ERROR_ALREADY_EXISTS && GetFileType(h) == FILE_TYPE_DISK;
+    if (root && h != INVALID_HANDLE_VALUE && outside(h)) { CloseHandle(h); SetLastError(5001); return INVALID_HANDLE_VALUE; }  // a link
+    return h;
 }
 static int64_t finish(HANDLE h, int there) { int64_t e = there && !SetEndOfFile(h) ? bad() : 0; return !CloseHandle(h) && !e ? bad() : e; }
 int64_t sc_save(const char *path, size_t n, const char *d, size_t dn, int32_t add) {
     if (boxed) return box_save(path, n, d, dn, add);
     wchar_t *w = wide(path, n); if (!w) return -8;
-    int there = 0; HANDLE h = add ? CreateFileW(w, FILE_APPEND_DATA, FILE_SHARE_READ, 0, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0) : fresh(w, &there);
+    int there = 0; HANDLE h = fresh(w, add ? FILE_APPEND_DATA : GENERIC_WRITE, &there); if (add) there = 0;
     int64_t e = h == INVALID_HANDLE_VALUE ? bad() : 0;
     free(w); if (e) return e;
     e = put(h, d, dn); int64_t f = finish(h, there); return e ? e : f;
@@ -57,7 +87,7 @@ int64_t sc_wopen(const char *path, size_t n) {
     for (int i = 0; i < 16; i++) if (!wfiles[i]) { slot = i; break; }
     if (slot < 0) return -8;
     wchar_t *w = wide(path, n); if (!w) return -8;
-    HANDLE h = fresh(w, &wthere[slot]);
+    HANDLE h = fresh(w, GENERIC_WRITE, &wthere[slot]);
     free(w);
     if (h == INVALID_HANDLE_VALUE) return bad();
     wfiles[slot] = h;

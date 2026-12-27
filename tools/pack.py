@@ -30,13 +30,13 @@ total_pages = up(size, PAGE) // PAGE
 places = [(a // PAGE, max(a, b - 1) // PAGE + 1, name, obj) for (a, name, obj), b in zip(found, [f[0] for f in found[1:]] + [size])]
 # The tail holds what every run needs from the end: the stack check, memcmp and memcpy, and the calls into Windows.
 tail = min([total_pages - 1] + [a for a, _, name, obj in places if a >= total_pages - 6 and (name == '__chkstk' or 'libvcruntime:mem' in obj)])
-# Where each section starts, to the nearest page, but what every run needs is whole. Functions with the same code are one, which counts for the first section.
+# Where each section starts, to the nearest page, but what every run needs is whole, and so is the last part: past it comes a large piece. Functions with the same code are one, which counts for the first section.
 of = collections.defaultdict(list)
 for a, name, obj in found: of[a].append(section.get(name, at + 1))
 starts = {}
 for a in sorted(of):
     k = min(of[a])
-    if k > max(starts, default=1) and a // PAGE < tail: starts[k] = max((a + (PAGE - 1 if k == 2 else PAGE // 2)) // PAGE, *starts.values(), BOOT_PAGES)
+    if k > max(starts, default=1) and a // PAGE < tail: starts[k] = max((a + (PAGE - 1 if k in (2, at + 1) else PAGE // 2)) // PAGE, *starts.values(), BOOT_PAGES)
 starts[at + 2] = tail
 edges = [starts[k] for k in sorted(starts)]
 def split(a, b, n, small):

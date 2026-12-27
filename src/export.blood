@@ -1214,7 +1214,7 @@ used += 1
 let bent_t = mt[0].tan > 0
 if bent_t {
 let at_t = bin.len()
-for v_t in sculptis.paint.tangents(sh_2, mt[0].tan) { let p_t = yup(v_t.0)
+for v_t in sculptis.paint.tangents(sh_2, mt[0].tan, sculptis.shapes.noted(mt[0], sculptis.shapes.SPIN)) { let p_t = yup(v_t.0)
 for x_t in [p_t.x, p_t.y, p_t.z, v_t.1] { push_f32(mut bin, x_t) } }
 table(mut views, mut accessors, (n_view + used), at_t, (sh_2.pos.len() * 16), sh_2.pos.len(), "5126,\"type\":\"VEC4\"", ",\"target\":34962", "")
 used += 1

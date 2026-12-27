@@ -1,6 +1,7 @@
 """viewer.py: packs tools/viewer.html, the page that --out f.html writes, into src/viewer.blood. Run it after a change to the page.
 The page may load nothing: its policy allows only the script and the style that are in it, by their hashes."""
 import base64, hashlib, os, re, zlib
+from deflate import deflate
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 page = open('tools/viewer.html', encoding='utf-8').read().replace('\r\n', '\n')
 page = '\n'.join(line for line in (re.sub(r'^\s+', '', x) for x in page.split('\n')) if line and not line.startswith('// '))
@@ -15,7 +16,7 @@ for old, new in (('<meta charset="utf-8">', f'<meta charset="utf-8">\n<meta http
                  ('<script>', '<script type="application/json" id="saved">@@SAVED@@</script>\n<script>')):
     assert page.count(old) == 1, old
     page = page.replace(old, new)
-raw = page.encode(); pack = zlib.compressobj(9, zlib.DEFLATED, 15, 9); packed = pack.compress(raw) + pack.flush()
+raw = page.encode(); packed = b'x\xda' + deflate(raw) + zlib.adler32(raw).to_bytes(4, 'big')
 rows = [','.join(f'{b}u8' for b in packed[i:i + 32]) for i in range(0, len(packed), 32)]
 with open('src/viewer.blood', 'w', encoding='utf-8', newline='\n') as f:
     f.write(f'''namespace sculptis.viewer

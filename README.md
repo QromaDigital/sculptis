@@ -16,7 +16,16 @@ Download `sculptis.exe` from the [latest release](https://github.com/QromaDigita
 
 ## Status
 
-Sculptis is young and still being worked on. Version 0.1.11 is the latest release. The script language may still change between versions.
+Sculptis is young and still being worked on. Version 0.1.12 is the latest release. The script language may still change between versions.
+
+New in 0.1.12:
+
+- `map_surface()` bends a 3D part, such as a knurl, vents or raised text, onto a round or curved surface.
+- `fillet2d()` takes a radius of its own for each corner, `load(..., union=true)` joins the loose pieces of a file into one solid, `inst(..., group=)` groups the copies it makes, and `tangents(origin=)` sets the centre of a spun-metal shine.
+- `--fs-root DIR` keeps a script's files, read and written, inside one folder. `--no-fs` lets it read none.
+- `--chord-tol` sets how smooth round parts are, `--contact-tolerance` how near parts nearly touch, `--report-disjoint` also lists parts that are apart, and `--mode scale` puts rulers on a picture.
+- `convert` writes pictures, joins all parts with `--merge`, and writes STL as text with `--ascii`.
+- With all of that, the program is slightly smaller than 0.1.11 and as fast.
 
 New in 0.1.11: this page says how to connect the [MCP server](#mcp-server-for-ai-agents) to Claude and other agents. The program is the same as before.
 

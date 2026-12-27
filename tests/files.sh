@@ -152,6 +152,63 @@ for tag in ("script", "style"):  # the page's policy allows just these two
     text = re.search(f"<{tag}>(.*?)</{tag}>", s, re.S)[1].encode()
     assert base64.b64encode(hashlib.sha256(text).digest()).decode() in s, tag
 P
+# Loose pieces that overlap become one solid; copies can have a group; and brushed metal its own centre.
+echo 'a=join(box(1),[box(1,at=(0.5,0,0)),box(1,at=(0,0.5,0))])' | "$p" eval -q --out loose.stl -
+has "load union" "$(echo 'a=load("loose.stl",union=true)' | "$p" eval --json - 2>&1)" '"watertight":true,"volume":2,'
+echo 'a=box(4)|mat("a",color=(1,0,0))
+b=box(4,at=(9,0,0))|mat("b",color=(0,0,1))' | "$p" eval -q --scene --out hues.vox -
+echo 'a=load("hues.vox",union=true)' | "$p" eval -q --out hues.glb - || no "load union: a file with colours"
+python - <<'P' || no "load union: colours"
+import json, struct
+b = open("hues.glb", "rb").read(); n = struct.unpack("<I", b[12:16])[0]; j = json.loads(b[20:20 + n]); found = {}
+for q in j["meshes"][0]["primitives"]:
+    def get(k, f, w): c = j["accessors"][q["attributes"][k]]; v = j["bufferViews"][c["bufferView"]]; o = 28 + n + v.get("byteOffset", 0) + c.get("byteOffset", 0); return [struct.unpack_from("<" + f, b, o + i * v.get("byteStride", w)) for i in range(c["count"])]
+    p = get("POSITION", "3f", 12); mid = (min(x[0] for x in p) + max(x[0] for x in p)) / 2
+    for x, c in zip(p, get("COLOR_0", "4H", 8)): found.setdefault(x[0] > mid, set()).add(tuple(k > 32767 for k in c[:3]))
+assert found == {False: {(True, False, False)}, True: {(False, False, True)}}, found
+P
+echo 'p=box(1)
+q=inst(p,at=[(2,0,0),(4,0,0)],group="row/left")' | "$p" eval -q --scene --out row.glb -
+for o in '' ',origin=(3,0,0)'; do echo "a=cyl(1,0.2)|tangents(\"radial\"$o)" | "$p" eval -q --out "spin${#o}.glb" -; done
+python - <<'P' || no "a group for copies, or the centre of tangents"
+import json, struct
+def glb(f): b = open(f, "rb").read(); n = struct.unpack("<I", b[12:16])[0]; return json.loads(b[20:20 + n]), b[28 + n:]
+g = glb("row.glb")[0]["nodes"]; at = {n["name"]: n for n in g}
+assert [g[i]["name"] for i in at["left"]["children"]] == ["p_0", "p_1"] and [g[i]["name"] for i in at["row"]["children"]] == ["left"], g
+for f, mid in (("spin0.glb", 0), ("spin15.glb", 3)):
+    j, b = glb(f); a = j["meshes"][0]["primitives"][0]["attributes"]; assert "extras" not in j["nodes"][0], j["nodes"]
+    def get(k, n): c = j["accessors"][a[k]]; v = j["bufferViews"][c["bufferView"]]; o = v.get("byteOffset", 0) + c.get("byteOffset", 0); w = v.get("byteStride", 4 * n); return [struct.unpack_from(f"<{n}f", b, o + i * w) for i in range(c["count"])]
+    m = j["nodes"][0].get("translation", [0, 0, 0])
+    for p, n, t in zip(get("POSITION", 3), get("NORMAL", 3), get("TANGENT", 4)):
+        x, z = p[0] + m[0] - mid, p[2] + m[2]
+        if abs(n[1]) > 0.99 and x * x + z * z > 0.01: assert abs(x * t[0] + z * t[2]) < 0.02 * (x * x + z * z) ** 0.5, (f, p, t)
+P
+# What a script may read.
+mkdir in; cp loose.stl in/; echo 'a=load("in/loose.stl")' > in.pipe; echo 'a=load("in/../loose.stl")' > up.pipe
+"$p" eval -q in.pipe --fs-root in || no "--fs-root: a file in it"
+for s in "up.pipe --fs-root in" "in.pipe --no-fs" "in.pipe --fs-root nowhere"; do "$p" eval -q $s >/dev/null 2>&1 && no "$s"; done
+echo 'a=box(1)' | "$p" eval -q --no-fs --out nofs.stl - || no "--no-fs: writing"
+# --fs-root holds for what is written too: nothing outside, by whatever path, and nothing outside is changed.
+for f in in/x.glb "$PWD/in/x.step" in/x.png; do "$p" eval -q in.pipe --fs-root in --size 32 --draft --out "$f" && [ -s "$f" ] || no "--fs-root: write $f"; done
+mkdir in2; echo keep > kept.stl
+for f in x.glb x.step in/../x.stl in2/x.stl x.png x.y4m x.html kept.stl "$PWD/x.obj"; do "$p" eval -q in.pipe --fs-root in --size 32 --draft --out "$f" >/dev/null 2>&1 && no "--fs-root: wrote $f"; done
+ls x.* in2/* >/dev/null 2>&1 && no "--fs-root: files left outside"; [ "$(cat kept.stl)" = keep ] || no "--fs-root: changed a file outside"
+"$p" eval -q in.pipe --fs-root in --size 32 --draft --render in/p.png --out in/p.html && grep -q 'data:image/png' in/p.html || no "--fs-root: a page with its picture"
+# Options of the command line that stand for a statement or change the lint, a picture or an STL.
+has chord-tol "$(echo 'a=cyl(1,2)' | "$p" eval --json --chord-tol 0.0001 - 2>&1)" '"volume":6.28'
+echo 'a=box(1)
+b=box(1,at=(1.05,0,0))
+c=box(1,at=(9,0,0))' > near.pipe
+r="$("$p" eval near.pipe --contact-tolerance 0.1 2>&1)"; has contact "$r" 'GRAZING_GAP a, b'; case "$r" in *DISJOINT*) no "contact: apart";; esac
+has disjoint "$("$p" eval near.pipe --report-disjoint 2>&1)" 'DISJOINT a, c'
+for v in "" "--view front"; do "$p" eval -q --draft --size 128x128 --mode scale $v --render "ruled${#v}.png" near.pipe || no "mode scale $v"; done; cmp -s ruled0.png ruled12.png && no "mode scale: one view"
+"$p" eval -q --ascii --out text.stl a.pipe; has "text STL" "$(head -c 5 text.stl)" solid; has "read a text STL" "$("$p" inspect text.stl 2>&1)" 'g=1 vol=3501 '
+# convert: parts stay apart, or become one; a picture; units in both.
+"$p" eval -q --scene --out near.3mf near.pipe
+has "convert keeps parts" "$("$p" convert near.3mf -o k.glb,k.stl 2>&1)" parts=3
+has "convert --merge" "$("$p" convert near.3mf k.glb --merge 2>&1)" parts=1
+for m in "" --merge; do has "convert from in to mm $m" "$("$p" convert loose.stl k.stl $m --from in --to mm --json 2>&1)" '"bbox_max":[25.4,25.4,12.7]'; done
+"$p" convert loose.stl k.png --size 64 --draft >/dev/null 2>&1; has "convert to a picture" "$(head -c 4 k.png | tr -d '\0')" PNG
 printf 'new a box 2 2 2\nsub a cyl 0.5 4\n' > s.txt; has compact "$("$p" eval --json --dialect compact s.txt 2>&1)" '"genus":1'
 r="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize"}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
  '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \

@@ -15,7 +15,7 @@ pub fn same_list(a: Vec<sculptis.lang.Value>, b: Vec<sculptis.lang.Value>) -> bo
 /// The later functions. None: no such function.
 pub fn call(mut it: sculptis.lang.Interp, name: str, mut a: sculptis.lang.Args) -> Result<Option<sculptis.lang.Value>, str> {
     match name {
-        "bevel_gear" | "worm" | "conform" => return .Ok(.Some(sculptis.shapes.made(sculptis.text.which(name, "bevel_gear worm conform"), mut a)?))
+        "bevel_gear" | "worm" | "conform" | "map_surface" => return .Ok(.Some(sculptis.shapes.made(sculptis.text.which(name, "bevel_gear worm conform"), mut a)?))
         "undo" => return .Err("undo: a script cannot take back an earlier run; use checkpoint(\"x\") and rollback(\"x\") inside it, or the tx tool of the server")
         "slope" | "heightfield" | "facets" | "hull" | "load_csv" | "load_json" => return .Ok(.Some(made(name, a)?))
         "between" | "chord_tol" | "checkpoint" | "rollback" => return .Ok(.Some(state(mut it, name, a)?))
@@ -243,7 +243,30 @@ fn lint_one_part(sc: sculptis.lang.Scene, idx: u64, k: u64) -> LintPart {
     LintPart { active: true, lo: lo, hi: hi, vol: v.abs(), bvh: sculptis.spatial.TriBvh.empty(), warns: move ws }
 }
 
-pub fn lint(sc: sculptis.lang.Scene, how: u64) -> Vec<str> needs { std.tasks.Tasks } {
+/// What there is to say of two parts whose boxes are near, or of any two with `apart`; nothing if all is well.
+fn pair_note(sc: sculptis.lang.Scene, pinfo: Vec<LintPart>, pair: (u64, u64, f64), apart: bool) -> str {
+    let (i, j, gap_t) = pair
+    let (a, b): (view (str, sculptis.mesh.Mesh), view (str, sculptis.mesh.Mesh)) = (sc.parts[i], sc.parts[j])
+    let (what, says) = ("", "")
+    if sculptis.spatial.TriBvh.overlaps_refitted(pinfo[i].bvh, pinfo[j].bvh) {
+        let both = sculptis.csg.boolean_in(a.1.dup(), b.1, sculptis.csg.Op.Intersect).volume().abs()
+        if both > pinfo[i].vol.min(pinfo[j].vol) * 1e-7 { what = "PART_INTERSECTION"
+            says = "overlap by ${fx(both)}" }
+    }
+    if what.is_empty() {
+        let pq = sculptis.spatial.MinHeap.with_capacity(64)
+        let d = sculptis.spatial.TriBvh.min_dist_refitted(pinfo[i].bvh, pinfo[j].bvh, if apart { 1e300 } else { gap_t }, mut pq)
+        if d > gap_t * 1e-3 && d < gap_t { what = "GRAZING_GAP"
+            says = "${fx(d)} apart, nearly touching" }
+        else if d >= gap_t && apart { what = "DISJOINT"
+            says = "${fx(d)} apart" }
+    }
+    if what.is_empty() { return "" }
+    "$what ${a.0}, ${b.0}: $says${meant(sculptis.shapes.aim(a.1), sculptis.shapes.aim(b.1))}"
+}
+
+/// `touch` above 0 is how near two parts have to be to count as nearly touching; `apart` lists the pairs that are not near too.
+pub fn lint(sc: sculptis.lang.Scene, how: u64, touch: f64, apart: bool) -> Vec<str> needs { std.tasks.Tasks } {
     let out: Vec<str> = []
     let k = how - 1
     let np = sc.parts.len()
@@ -277,8 +300,8 @@ pub fn lint(sc: sculptis.lang.Scene, how: u64) -> Vec<str> needs { std.tasks.Tas
             if !pinfo[j].active { continue }
             let bl = pinfo[j].lo
             let bh = pinfo[j].hi
-            let gap_t = al.min(bl).to(ah.max(bh)) * gap_scale
-            if !sculptis.csg.boxes_overlap(al, ah, bl, bh, gap_t) { continue }
+            let gap_t = if touch > 0.0 { touch } else { al.min(bl).to(ah.max(bh)) * gap_scale }
+            if !apart && !sculptis.csg.boxes_overlap(al, ah, bl, bh, gap_t) { continue }
             if close_pairs.len() < 4096 {
                 close_pairs.push((i, j, gap_t))
                 needs_bvh[i] = true
@@ -293,43 +316,10 @@ pub fn lint(sc: sculptis.lang.Scene, how: u64) -> Vec<str> needs { std.tasks.Tas
         }
     }
     let pair_msgs: Vec<str> = if close_pairs.len() >= 4 && total_faces >= 2000 {
-        std.tasks.par_map_dynamic(close_pairs, 1u64, |pair| {
-            let (i, j, gap_t) = pair
-            let (a, b): (view (str, sculptis.mesh.Mesh), view (str, sculptis.mesh.Mesh)) = (sc.parts[i], sc.parts[j])
-            if sculptis.spatial.TriBvh.overlaps_refitted(pinfo[i].bvh, pinfo[j].bvh) {
-                let both = sculptis.csg.boolean_in(a.1.dup(), b.1, sculptis.csg.Op.Intersect).volume().abs()
-                if both > pinfo[i].vol.min(pinfo[j].vol) * 1e-7 {
-                    return "PART_INTERSECTION ${a.0}, ${b.0}: overlap by ${fx(both)}${meant(sculptis.shapes.aim(a.1), sculptis.shapes.aim(b.1))}"
-                }
-            }
-            let pq = sculptis.spatial.MinHeap.with_capacity(64)
-            let d = sculptis.spatial.TriBvh.min_dist_refitted(pinfo[i].bvh, pinfo[j].bvh, gap_t, mut pq)
-            if d > gap_t * 1e-3 && d < gap_t {
-                return "GRAZING_GAP ${a.0}, ${b.0}: ${fx(d)} apart, nearly touching${meant(sculptis.shapes.aim(a.1), sculptis.shapes.aim(b.1))}"
-            }
-            ""
-        })
+        std.tasks.par_map_dynamic(close_pairs, 1u64, |pair| { pair_note(sc, pinfo, pair, apart) })
     } else {
         let msgs = Vec.with_capacity<str>(close_pairs.len())
-        let pq = sculptis.spatial.MinHeap.with_capacity(64)
-        for pi in 0..close_pairs.len() {
-            let (i, j, gap_t) = close_pairs[pi]
-            let (a, b): (view (str, sculptis.mesh.Mesh), view (str, sculptis.mesh.Mesh)) = (sc.parts[i], sc.parts[j])
-            let msg = ""
-            if sculptis.spatial.TriBvh.overlaps_refitted(pinfo[i].bvh, pinfo[j].bvh) {
-                let both = sculptis.csg.boolean_in(a.1.dup(), b.1, sculptis.csg.Op.Intersect).volume().abs()
-                if both > pinfo[i].vol.min(pinfo[j].vol) * 1e-7 {
-                    msg = "PART_INTERSECTION ${a.0}, ${b.0}: overlap by ${fx(both)}${meant(sculptis.shapes.aim(a.1), sculptis.shapes.aim(b.1))}"
-                }
-            }
-            if msg.is_empty() {
-                let d = sculptis.spatial.TriBvh.min_dist_refitted(pinfo[i].bvh, pinfo[j].bvh, gap_t, mut pq)
-                if d > gap_t * 1e-3 && d < gap_t {
-                    msg = "GRAZING_GAP ${a.0}, ${b.0}: ${fx(d)} apart, nearly touching${meant(sculptis.shapes.aim(a.1), sculptis.shapes.aim(b.1))}"
-                }
-            }
-            msgs.push(move msg)
-        }
+        for pi in 0..close_pairs.len() { msgs.push(pair_note(sc, pinfo, close_pairs[pi], apart)) }
         msgs
     }
     for pi in 0..pair_msgs.len() {
@@ -761,7 +751,6 @@ pub fn block(m: sculptis.mesh.Mesh, r: Runs, of: Vec<u64>, n: sculptis.math.V3, 
 /// tangents(mode="mikk" or "radial", axis=z): which way brushed metal shines, for viewers that show it.
 pub fn spun(move m: sculptis.mesh.Mesh, a: sculptis.lang.Args) -> Result<sculptis.mesh.Mesh, str> {
     let mode = a.word(1, "mode", "mikk")
-    if a.kw("origin") is .Some(_) { return .Err("tangents: origin= is not supported, the lines run round the middle of the part") }
     let ax: u64 = match a.kw("axis") { .Some(_) => a.axis(99, 2)
         .None => 2 }
     if !m.mat[0].has_uv() { let uv = sculptis.unwrap.unwrap(m, 45.0, 0.01)
@@ -769,74 +758,14 @@ pub fn spun(move m: sculptis.mesh.Mesh, a: sculptis.lang.Args) -> Result<sculpti
     m.mat[0].tan = match mode { "mikk" => 1
         "radial" => ax.to_u8() + 2
         _ => { return .Err("tangents: mode is mikk or radial") } }
+    let o = sculptis.math.V3.zero()
+    if a.kw("origin") is .Some(_) { m.mat[0].note((sculptis.shapes.SPIN, "", [a.vec3(99, "origin", o), sculptis.math.AXES[ax], o, o])) }
     .Ok(move m)
 }
-
-/// The hardware macros; a script that names one gets them all.
-pub const STDLIB: str = "def cbore_hole(r_thru, r_head, depth_head, h_total, eps=0.5) = cyl(r_thru, h_total + 2*eps, z0=-h_total - eps) | add(cyl(r_head, depth_head + eps, z0=-depth_head))
-def heatset_boss(r_od, r_insert, h, depth_insert) = cyl(r_od, h, z0=0) | cut(cyl(r_insert, 2*depth_insert, z0=h - depth_insert))
-def snap_hook(len, w, t, barb, lip=1.5) = extrude2d([(0, 0), (len + lip*barb, 0), (len + lip*barb, t/2), (len, t + barb), (len, t), (0, t)], 0, w) | rot(90, 0, 0)
-def gusset(len, h, t) = extrude2d([(0, 0), (len, 0), (0, h)], -t/2, t/2) | rot(90, 0, 0)
-def pip_hinge_leaf(r_pin, gap, wall, w_knuckle, l_leaf, t_leaf) = cyl(r_pin + gap + wall, w_knuckle) | add(box(l_leaf, t_leaf, w_knuckle, at=(l_leaf/2, r_pin + gap + wall - t_leaf/2, 0))) | cut(cyl(r_pin + gap, 2*w_knuckle))
-def living_hinge_cuts(n_cols, pitch, slot_l, slot_w, h) = join([box(slot_w, slot_l, 2*h, at=(i*pitch, (i % 2)*slot_l/2, 0)) for i in range(n_cols)])
-def d_shaft(r, flat_depth, h) = cyl(r, h, z0=0) | cut(box(2*r, 3*r, 3*h, at=(2*r - flat_depth, 0, 0)))
-def oring_groove(r_id, width, depth, z0=0) = revolve([(r_id, z0), (r_id + depth, z0), (r_id + depth, z0 + width), (r_id, z0 + width)])"
 
 /// The script with the hardware macros in front of its first line, if it uses one that it does not define.
 pub fn with_stdlib(s: str) -> str {
     for w in ["cbore_hole", "heatset_boss", "snap_hook", "gusset", "pip_hinge_leaf", "living_hinge_cuts", "d_shaft", "oring_groove"] {
-        if s.contains("$w(") && !s.contains("def $w(") { return "${STDLIB.replace("\n", "; ")}; $s" } }
+        if s.contains("$w(") && !s.contains("def $w(") { return "${sculptis.lang.unpacked(5).replace("\n", "; ")}; $s" } }
     s.clone()
 }
-
-pub const TOPICS: str = "
-@more
-Checks: assert EXPR [, \"why\"]; grounded(p, z=0) connected(p) clearance(a, b) swing_clear(moving, obstacle, origin=, axis=, deg=) slide_clear(moving, obstacle, dir=, dist=)
- volume(p) size_x(p) size_y(p) size_z(p) section(p, z or [z, ..]) section_area(p, z) section_loops(p, z) features(p)
-2D: rect2d(sx, sy) circle2d(r) ellipse2d(rx, ry) slot2d(l, r) regpoly2d(r, n) fillet2d(p, r) chamfer2d(p, d) offset2d(p, d) union2d(a, b) cut2d(a, b) intersect2d(a, b); then extrude2d(p, z0, z1)
-Blends: smooth_add(b, r) smooth_cut(b, r) smooth_intersect(b, r). Faces: extrude(faces, d) inset(faces, amt, depth=0); deform(\"noise\", ..)
-Mend: repair(weld_tol=0, fill_holes=true, fix_winding=true). Texture coordinates: unwrap(angle=45, margin=0.01)
-Points: scatter(part, count, seed=0, faces=) noise(x, y, z, seed=0). heightfield([[z, ..], ..] or \"f.csv\", cell=1, base=, z_scale=1) facets(points, faces, thickness=) hull(points): convex, for rocks and crystals. grid_on(faces, du=, dv=, w=0.05, d=0.1, offset=1)
- Read: load_csv(\"f.csv\") load_json(\"f.json\", key=) include(\"lib.pipe\"). Faces: also slope(min, max) in degrees from up. Edges for bevel: also seam, on(face), between(a, b), \"sharp:60\"
-Script: chord_tol(d) checkpoint(\"a\") rollback(\"a\") group(\"path\", pivot=\"base\") after |
-Colour: vcolor((r, g, b), faces=) or vcolor(ramp=[(h, (r, g, b)), ..], axis=z); mat(\"gold\", faces=top); tangents(mode=\"mikk\" or \"radial\")
-More shapes: bevel_gear(teeth, module, cone=45, face_width=, bore=) worm(r=, m=, len=) conform(profile, onto, t=0.05, dir=, offset=0) imprint(curves, tag=, faces=top) load_scene(\"f.glb\") bevel(.., shape=) sweep(.., cap=\"round\")
-Notes: intent(\"seated\" or \"reveal\" or \"display\" or \"sheet\" or \"open\") decal_anchor(\"name\", size=(w, h), at=, normal=, up=).
-Files: out .glb .gltf .step .3mf .stl .obj .ply .off .dxf .svg .usda .usdz .dae .amf .x3d .wrl .vox .html, and .fbx .blend with Blender installed; load reads .glb .gltf .3mf .stl .obj .ply .off .dxf .svg .usda .usdz .dae .amf .x3d .wrl .vox .fbx
-Programs: sculptis draw|lint|convert|mcp|serve|doctor|ledger; --draft makes a picture at once, without shadows; --fast draws one with shadows and glass
-
-@compact
-One command a line, for --dialect compact. The last part changed is the one written.
-new ID SHAPE   add|sub|int ID SHAPE   add|sub|int ID ID2 [@ x y z, x y z, ..]
-SHAPE: box x y z | cyl r h [segs] | cone r0 r1 h [segs] | sph r | ico r [subdiv] | tor R r | rev segs r,z r,z .. | arc cx cy cz rx rz from to r [segs] | tube r x,y,z x,y,z .. | ext2 z0 z1 x,y x,y ..
- then any of: @ x y z[, x y z ..]   z0 z   ax x|y|z   rot rx ry rz
-bev ID vertical|top_rim|bottom_rim|outer_rim|sharp|all w [segs]   shl ID t [open|closed]   ext ID top|bottom|sides d   ins ID top|bottom amount [depth]
-subdiv ID n   mov|rot|scl ID x y z   z0 ID z   mir ID x|y|z   del ID   units mm   ckpt NAME   rb NAME   undo
-
-@stdlib
-@@STD@@
-
-@gbnf
-root ::= (line? nl)* line?
-line ::= stmt (\";\" ws stmt)*
-stmt ::= def | \"assert \" expr (\",\" ws string)? | (name ws \"=\" ws)? expr
-def ::= \"def \" name \"(\" (param (\",\" ws param)*)? \")\" ws \"=\" ws expr
-param ::= name (\"=\" expr)?
-expr ::= or (ws nl? ws \"|\" ws call)* (\" if \" or \" else \" expr)?
-or ::= and (\" or \" and)*
-and ::= not (\" and \" not)*
-not ::= \"not \" not | cmp
-cmp ::= sum (ws (\"==\" | \"!=\" | \"<=\" | \">=\" | \"<\" | \">\") ws sum)*
-sum ::= term (ws [-+] ws term)*
-term ::= unary (ws (\"*\" | \"//\" | \"/\" | \"%\") ws unary)*
-unary ::= \"-\" unary | atom (\"**\" unary)?
-atom ::= (number | string | call | name | \"(\" ws items ws \")\" | \"[\" ws (items | comp)? ws \"]\") (\"[\" (expr | expr? \":\" expr?) \"]\")*
-comp ::= expr (\" for \" name (\",\" name)* \" in \" or (\" if \" or)?)+
-items ::= expr (\",\" ws nl? ws expr)* \",\"?
-call ::= name \"(\" (arg (\",\" ws nl? ws arg)*)? \")\"
-arg ::= (name \"=\")? expr
-name ::= [a-zA-Z_] [a-zA-Z0-9_]*
-number ::= [0-9]* \".\"? [0-9]+ ([eE] [-+]? [0-9]+)?
-string ::= \"\\\"\" [^\"]* \"\\\"\" | \"'\" [^']* \"'\"
-nl ::= (\"#\" [^\\n]*)? \"\\n\"
-ws ::= [ \\t]*"

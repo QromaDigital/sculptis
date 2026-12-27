@@ -7,6 +7,7 @@ namespace sculptis.host
 pub shareable extern service Sys {
     fn take(mut b: [u8]) = "sc_take"
     fn read(path: [u8]) -> i64 = "sc_read"
+    fn root(dir: [u8], on: i32) -> i64 = "sc_root"
     fn save(path: [u8], data: [u8], add: i32) -> i64 = "sc_save"
     fn wopen(path: [u8]) -> i64 = "sc_wopen"
     fn wwrite(h: i64, data: [u8]) -> i64 = "sc_wwrite"
@@ -33,6 +34,7 @@ pub fn problem(e: i64) -> str {
     match 0 - e {
         2 | 3 => "No such file or directory"
         5 => "Permission denied"
+        5001 => "it is outside the folder of --fs-root, or --no-fs lets scripts read nothing"
         8 | 14 => "Out of memory"
         32 | 33 => "Another program is using it"
         87 => "Not a valid name or address"
@@ -56,6 +58,13 @@ fn had(n: i64) -> Vec<u8> needs { Sys } { match move taken(n) { .Ok(b) => b
 pub fn read(path: str) -> Result<Vec<u8>, str> needs { Sys } { let own = path.clone()
     let n = Sys.read(sculptis.rt.bytes_of(own))
     taken(n) }
+
+/// From here on only files in this folder can be read or written, or with "" none can be read; .None lifts that.
+pub fn within(dir: Option<str>) -> Result<(), str> needs { Sys } {
+    let own = dir ?? ""
+    let e = Sys.root(sculptis.rt.bytes_of(own), if dir.is_some() { 1i32 } else { 0i32 })
+    if e < 0 { .Err("--fs-root $own: ${problem(e)}") } else { .Ok(()) }
+}
 
 pub fn text_of(b: Vec<u8>) -> Result<str, str> {
     match try std.text.from_utf8_slice(b) {

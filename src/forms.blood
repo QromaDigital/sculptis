@@ -41,6 +41,27 @@ pub fn bytes(s: str) -> Vec<u8> { let b: Vec<u8> = []
     sculptis.export.add(mut b, sculptis.rt.bytes_of(s))
     b }
 
+/// STL as text, a solid for each part.
+pub fn stl(parts: Vec<(view str, view sculptis.mesh.Mesh)>) -> Vec<u8> {
+    let s = ""
+    for p in parts { let (vs, ts) = p.1.stl_mesh()
+        s.push("solid ${p.0}\n")
+        for t in ts { let c = sculptis.uv.corners(vs[..], t)
+            put3("facet normal", c[1].sub(c[0]).cross(c[2].sub(c[0])).norm(), mut s)
+            s.push("outer loop\n")
+            for q in c { put3("vertex", q, mut s) }
+            s.push("endloop\nendfacet\n") }
+        s.push("endsolid ${p.0}\n") }
+    bytes(s)
+}
+
+fn put3(what: str, q: sculptis.math.V3, mut s: str) {
+    s.push(what)
+    for x in [q.x, q.y, q.z] { s.push(" ")
+        sculptis.num.put_f64(x, mut s) }
+    s.push("\n")
+}
+
 pub fn ply(parts: Vec<(view str, view sculptis.mesh.Mesh)>) -> Vec<u8> {
     let (v, f) = (0u64, 0u64)
     for p in parts { v += p.1.verts.len()
