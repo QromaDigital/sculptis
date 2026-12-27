@@ -1,3 +1,5 @@
+![Sculptis. 3D modelling from code.](docs/sculptis-banner.svg)
+
 # Sculptis
 
 A 3D modelling and rendering engine for AI agents and for scripts, written in [Blood](https://github.com/anomalyco/blood). A short text script goes in; a mesh, a picture or a drawing comes out. It is one Windows program with no other files needed. The same engine runs in the browser and, through WebAssembly, on other systems with Node.js.

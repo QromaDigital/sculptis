@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="480" viewBox="0 0 1280 480" role="img" aria-labelledby="banner-title banner-description">
+  <title id="banner-title">Sculptis</title>
+  <desc id="banner-description">3D modelling from code. A two-line Sculptis script beside an isometric drawing of the plate with a circular cutout it makes.</desc>
+
+  <defs>
+    <linearGradient id="background" x2="1" y2="1">
+      <stop stop-color="#191a1c"/>
+      <stop offset="1" stop-color="#282021"/>
+    </linearGradient>
+    <linearGradient id="top" x2="0.9" y2="1">
+      <stop stop-color="#f2a08b"/>
+      <stop offset="1" stop-color="#e8775f"/>
+    </linearGradient>
+    <linearGradient id="bore" x2="0" y2="1">
+      <stop stop-color="#6f322b"/>
+      <stop offset="1" stop-color="#ae5546"/>
+    </linearGradient>
+    <radialGradient id="grid-fade">
+      <stop offset="0.37" stop-color="#fff" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="96" height="48" patternUnits="userSpaceOnUse" x="10" y="10">
+      <path d="M-48-24 144 72 M-48 24 48 72 M48-24 144 24 M144-24-48 72 M48-24-48 24 M144 24 48 72" fill="none" stroke="#bd8b82" stroke-opacity="0.29"/>
+    </pattern>
+    <mask id="grid-mask">
+      <rect x="650" y="16" width="630" height="448" fill="url(#grid-fade)"/>
+    </mask>
+    <clipPath id="cutout">
+      <ellipse cx="960" cy="214" rx="61.1" ry="30.55"/>
+    </clipPath>
+  </defs>
+
+  <rect width="1280" height="480" rx="24" fill="url(#background)"/>
+  <rect x="1" y="1" width="1278" height="478" rx="23" fill="none" stroke="#473535" stroke-width="2"/>
+  <rect x="650" y="16" width="630" height="448" fill="url(#grid)" mask="url(#grid-mask)"/>
+
+  <g aria-hidden="true" transform="translate(57 88) scale(.77)">
+    <path fill="#863c33" d="M103.7 25.3 99.9 38.9 101.9 49.9 105.7 36.3Z M52.9 35.1 49.9 46 51.9 57 54.9 46.1Z M94.2 59.9 88.4 80.8 90.4 91.8 96.2 70.9Z M88.4 80.8 78.6 87.4 80.6 98.4 90.4 91.8Z"/>
+    <path fill="#b65344" d="M99.9 38.9 52.9 35.1 54.9 46.1 101.9 49.9Z M78.6 87.4 21.8 82.8 23.8 93.8 80.6 98.4Z M75.5 62.1 39.3 59.1 41.3 70.1 77.5 73.1Z M39.3 59.1 31.2 48.2 33.2 59.2 41.3 70.1Z"/>
+    <path fill="#e8775f" d="M46.8 20.6 103.7 25.3 99.9 38.9 52.9 35.1 49.9 46 86.2 49 94.2 59.9 88.4 80.8 78.6 87.4 21.8 82.8 25.5 69.1 72.5 73 75.5 62.1 39.3 59.1 31.2 48.2 37 27.3Z"/>
+  </g>
+
+  <g font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif">
+    <text x="154" y="158" fill="#f6f5f2" font-size="84" font-weight="700" letter-spacing="-2.5">Sculptis</text>
+    <text x="72" y="227" fill="#e8e6e1" font-size="35">3D modelling from code.</text>
+  </g>
+
+  <g font-family="Consolas, 'DejaVu Sans Mono', monospace" font-size="21" fill="#e8e6e1">
+    <rect x="72" y="273" width="496" height="104" rx="12" fill="#232124" stroke="#4d3939"/>
+    <text x="96" y="315"><tspan fill="#f2a08b">units</tspan>(<tspan fill="#e9bb91">"mm"</tspan>)</text>
+    <text x="96" y="346"><tspan fill="#f2a08b">box</tspan>(60, 40, 8) <tspan fill="#f2a08b">| cut</tspan>(<tspan fill="#f2a08b">cyl</tspan>(9, 20))</text>
+  </g>
+
+  <g aria-hidden="true">
+    <!-- Projected 60 × 40 plate, with a through-hole of diameter 18. -->
+    <path d="M720 210 720 264 1008 408 1200 312 1200 258 M1008 354v54" fill="none" stroke="#a07167" stroke-opacity="0.6" stroke-dasharray="4 5"/>
+    <path d="M912 94 1200 238 1008 334 720 190Z" transform="translate(0 47)" fill="none" stroke="#100d0f" stroke-width="8" stroke-opacity="0.3"/>
+
+    <path d="M720 190 1008 334 1008 376 720 232Z" fill="#ab5144"/>
+    <path d="M1008 334 1200 238 1200 280 1008 376Z" fill="#783b35"/>
+    <path d="M912 94 1200 238 1008 334 720 190Z" fill="url(#top)"/>
+    <path d="M720 190 912 94 1200 238 M720 190 1008 334 1200 238 M1008 334v42" fill="none" stroke="#ffd5c2" stroke-opacity="0.48" stroke-width="1.5" stroke-linejoin="round"/>
+
+    <ellipse cx="960" cy="214" rx="61.1" ry="30.55" fill="url(#bore)"/>
+    <g clip-path="url(#cutout)">
+      <ellipse cx="960" cy="256" rx="61.1" ry="30.55" fill="#231b1d" stroke="#de7d68" stroke-width="1.5"/>
+    </g>
+    <ellipse cx="960" cy="214" rx="61.1" ry="30.55" fill="none" stroke="#7c352b" stroke-opacity="0.62" stroke-width="1.5"/>
+
+    <g fill="none" stroke="#bf8a7e" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M915 89 936 78 M1203 233 1224 222 M930 81l121 60 M1087 159l131 66 M927 86l6-10 M1215 230l6-10"/>
+      <path d="M716 187 696 177 M908 91 888 81 M703 180l77-39 M815 124l80-39 M700 175l6 10 M892 80l6 10"/>
+    </g>
+    <g fill="#d9aaa0" font-family="Consolas, 'DejaVu Sans Mono', monospace" font-size="16" text-anchor="middle">
+      <text x="1069" y="155" transform="rotate(26.565 1069 150)">60</text>
+      <text x="798" y="137" transform="rotate(-26.565 798 132)">40</text>
+    </g>
+  </g>
+</svg>
