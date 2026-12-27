@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "sculptis": { "command": "npx", "args": ["-y", "sculptis@latest", "mcp", "--local"] }
+  }
+}

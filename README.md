@@ -122,6 +122,26 @@ Writes GLB, glTF, STEP, 3MF, STL, OBJ, PLY, OFF, DXF, SVG, USDA, USDZ, Collada, 
 
 `--dialect compact` takes a shorter language with one command a line; `sculptis spec compact` describes it.
 
+## MCP server for AI agents
+
+With the MCP server, an agent such as Claude can build, check and save models by itself. It needs Windows and [Node.js](https://nodejs.org). In Claude Code, run this in your project's folder:
+
+```
+claude mcp add sculptis "--" npx -y sculptis@latest mcp --local
+```
+
+For other agents, add this to their MCP settings:
+
+```json
+{
+  "mcpServers": {
+    "sculptis": { "command": "npx", "args": ["-y", "sculptis@latest", "mcp", "--local"] }
+  }
+}
+```
+
+To use a `sculptis.exe` you downloaded or built, put its full path in place of `npx -y sculptis@latest`. `--local` keeps files to the folder the agent starts it in.
+
 ## HTTP server
 
 `POST /v1/eval` takes JSON: `{"code": "a = box(1,1,1)", "format": "glb"}`. There are also `/v1/process`, `/spec` and `/health`. Send `"format": "png"` with `"draft": true` or `"fast": true` for a quick picture. Scripts cannot read or write files on the server.

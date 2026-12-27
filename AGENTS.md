@@ -26,7 +26,7 @@ What often goes wrong:
 - Solids that only touch along an edge are not closed. Let them overlap.
 - Streaks around small holes in a picture come from the default edge rounding. Add `round=0` to `mat(...)`.
 
-As an MCP server, `sculptis mcp --local` has four tools: `eval`, `inspect`, `tx` and `export`. Start with `inspect` and `topic=language`. `--local` keeps files to the current folder.
+As an MCP server, `sculptis mcp --local` (or `npx -y sculptis@latest mcp --local` if you have Node.js) has four tools: `eval`, `inspect`, `tx` and `export`. Start with `inspect` and `topic=language`. `--local` keeps files to the current folder.
 
 [`examples/`](examples) has two complete scripts.
 
