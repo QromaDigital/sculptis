@@ -10,6 +10,6 @@
   "type": "module",
   "bin": { "sculptis": "bin/sculptis.mjs" },
   "exports": { ".": "./web/sculptis.mjs", "./worker": "./web/worker.mjs", "./sculptis.wasm": "./web/sculptis.wasm" },
-  "files": ["bin/sculptis.mjs", "build/sculptis.exe", "web/sculptis.mjs", "web/worker.mjs", "web/sculptis.wasm", "CREDITS.md"],
+  "files": ["bin/", "build/sculptis.exe", "web/sculptis.mjs", "web/worker.mjs", "web/sculptis.wasm", "web/viewer.mjs", "CREDITS.md"],
   "engines": { "node": ">=18" }
 }

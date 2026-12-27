@@ -2,7 +2,8 @@
 version.py 0.2.0      writes that version to all of them"""
 import pathlib, re, sys
 ROOT = pathlib.Path(__file__).resolve().parents[3]
-PLACES = {"package.json": r'("version": ")([^"]+)(")', "src/cli.blood": r'(pub const VERSION: str = ")([^"]+)(")',
+PLACES = {".codex-plugin/plugin.json": r'("version": ")([^"]+)(")', ".claude-plugin/plugin.json": r'("version": ")([^"]+)(")',
+          "package.json": r'("version": ")([^"]+)(")', "src/cli.blood": r'(pub const VERSION: str = ")([^"]+)(")',
           "src/package.blood": r'(\bversion: ")([^"]+)(")', "README.md": r'(Version )(\d+\.\d+\.\d+)( is the latest release)'}
 new = sys.argv[1] if len(sys.argv) > 1 else None
 if new and not re.fullmatch(r"\d+\.\d+\.\d+", new): sys.exit(f"not a version: {new}")

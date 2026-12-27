@@ -17,7 +17,8 @@ textarea { width: 100%; height: 100%; resize: none; border: 0; border-right: 1px
 textarea:focus-visible { outline-offset: -2px; }
 main { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
 .view { display: grid; place-items: center; min-height: 0; padding: 16px; }
-img { width: 100%; height: 100%; object-fit: contain; }
+[hidden] { display: none !important; }
+img, iframe { width: 100%; height: 100%; border: 0; object-fit: contain; }
 img:not([src]) { visibility: hidden; }
 pre { margin: 0; padding: 12px 16px; max-height: 30dvh; overflow: auto; border-top: 1px solid var(--line); color: var(--soft); font: 13px/1.6 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 pre.wrong { color: var(--mark); }
@@ -27,6 +28,8 @@ pre.wrong { color: var(--mark); }
   <h1>Sculptis</h1>
   <label><span hidden>File type</span><select id="format" aria-label="File type"><option>glb<option>step<option>3mf<option>stl<option>obj<option>usdz<option>svg</select></label>
   <button id="save">Download</button>
+  <label><input id="interactive" type="checkbox"> 3D inspection</label>
+  <label><input id="live" type="checkbox"> Live</label>
   <button id="run" class="run" title="Ctrl+Enter">Run</button>
 </header>
 <textarea id="code" spellcheck="false" autocapitalize="off" aria-label="Script">units("mm")
@@ -39,7 +42,7 @@ plate = box(60, 40, 6, z0=0)
   | mat("brushed_steel")
 </textarea>
 <main>
-  <div class="view"><img id="picture" alt="Picture of the model"></div>
+  <div class="view"><img id="picture" alt="Picture of the model"><iframe id="model" title="Interactive model" sandbox="allow-scripts allow-downloads" hidden></iframe></div>
   <pre id="report" role="status">Loading</pre>
 </main>
 <script type="module">
@@ -52,12 +55,24 @@ const ask = (options) => new Promise((done) => { waiting.set(++next, done); work
 const say = (s, wrong) => { $('report').textContent = s; $('report').className = wrong ? 'wrong' : ''; };
 const busy = (on) => { $('run').disabled = $('save').disabled = on; };
 const fault = (r) => JSON.parse(text.decode(r.bytes)).error;
+let running = false, queued = false, timer;
 async function run() {
-  busy(true);
-  const code = $('code').value, report = await ask({ code, format: 'text' });
-  say(report.ok ? text.decode(report.bytes).trim() : fault(report), !report.ok);
-  if (report.ok) { const r = await ask({ code, format: 'png', draft: true, size: [960, 720] }); if (r.ok) { URL.revokeObjectURL($('picture').src); $('picture').src = URL.createObjectURL(new Blob([r.bytes], { type: 'image/png' })); } else say(fault(r), true); }
-  busy(false);
+  if (running) { queued = true; return; }
+  running = true; busy(true);
+  try {
+    const code = $('code').value, report = await ask({ code, format: 'text' });
+    say(report.ok ? text.decode(report.bytes).trim() : fault(report), !report.ok);
+    if (report.ok) {
+      const interactive = $('interactive').checked;
+      const r = await ask({ code, format: interactive ? 'html' : 'png', scene: interactive, draft: true, size: interactive ? 320 : [960, 720] });
+      if (r.ok) {
+        if (interactive) $('model').srcdoc = await (await import('./viewer.mjs')).enhance(text.decode(r.bytes));
+        else { URL.revokeObjectURL($('picture').src); $('picture').src = URL.createObjectURL(new Blob([r.bytes], { type: 'image/png' })); }
+        $('model').hidden = !interactive; $('picture').hidden = interactive;
+      } else say(fault(r), true);
+    }
+  } catch (e) { say(e.message, true); }
+  finally { running = false; busy(false); if (queued) { queued = false; run(); } }
 }
 async function save() {
   busy(true);
@@ -66,6 +81,8 @@ async function save() {
   busy(false);
 }
 $('run').onclick = run; $('save').onclick = save;
+$('interactive').onchange = run; $('live').onchange = () => { clearTimeout(timer); if ($('live').checked) run(); };
+$('code').oninput = () => { clearTimeout(timer); if ($('live').checked) timer = setTimeout(run, 350); };
 $('code').onkeydown = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !$('run').disabled) run(); };
 run();
 </script>

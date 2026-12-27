@@ -5,6 +5,8 @@ Sculptis builds on the work of other open source projects. Thank you to their au
 - [Bob](https://github.com/Bndrwe/bob), whose benchmark parts are also in `bench/parts`, and whose live preview became `tools/viewer.html`
 - [Sculta](https://github.com/wrong-nebula/sculta)
 - [sand3d](https://github.com/Sandflow-ai/sand3d), for the ideas of `hull`, patterns as pictures in a GLB and warnings about roundings that do not fit; no code of it is used
+- [bloody3d](https://github.com/sylvanismm/bloody3d), [Rust3D](https://github.com/eedali/Rust3D) and [Dream Loop](https://github.com/achimala/dream-loop), for live inspection, structured discovery and reference-based review ideas
+- [Filament](https://github.com/google/filament), for rendering quality and performance ideas in the optional viewer
 - [Blood](https://github.com/anomalyco/blood), the language it is written in
 
 ## Licence notice for Bob

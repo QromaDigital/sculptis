@@ -1,5 +1,5 @@
 #!/bin/bash
-# verify.sh: real build, web build, all four test suites and the guard. Logs are in build/verify. Exits with 1 if anything fails.
+# verify.sh: real build, web build, the test suites and the guard. Logs are in build/verify. Exits with 1 if anything fails.
 here="$(cd "$(dirname "$0")" && pwd)"; cd "$here/../../.." || exit 1
 . "$here/env.sh" || exit 1
 logs=build/verify; mkdir -p "$logs"; bad=
@@ -12,6 +12,7 @@ step check bash tests/check.sh
 step files bash tests/files.sh
 step server python tests/server.py build/sculptis.exe
 step web node tests/web.mjs
+for test in host discovery skill viewer glb; do step "$test" node "tests/$test.mjs"; done
 step guard python bench/guard.py
 git status --short
 if [ -n "$bad" ]; then echo "NOT READY:$bad"; exit 1; fi

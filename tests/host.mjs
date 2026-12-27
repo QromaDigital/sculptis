@@ -1,0 +1,108 @@
+// Exercises the actual npm entry point, including Windows's explicit portable mode.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { load } from '../web/sculptis.mjs';
+
+const entry = fileURLToPath(new URL('../bin/sculptis.mjs', import.meta.url));
+const temp = mkdtempSync(join(tmpdir(), 'sculptis-host-')), root = join(temp, 'work');
+mkdirSync(root);
+const cli = (args, input = '', expected = 0) => {
+  const r = spawnSync(process.execPath, [entry, '--wasm', ...args], { cwd: root, input, encoding: 'utf8', timeout: 60000, maxBuffer: 16 * 1024 * 1024 });
+  assert.equal(r.status, expected, r.error?.message || r.stderr || r.stdout);
+  return r.stdout;
+};
+try {
+  assert.match(cli(['version']), /^sculptis \d/);
+  assert.match(cli(['spec', 'box']), /box\(/);
+  assert.match(cli(['spec', 'materials', 'shapes']), /mat\(/);
+  cli(['spec', 'an_unknown_topic'], '', 1);
+  cli(['eval', '--unsupported', '-'], '', 1);
+  cli(['eval', '--size', '0', '-'], '', 1);
+  cli(['eval', '--view', 'quad', '-'], '', 1);
+  cli(['render','-'], 'a=box(1)', 1);
+  cli(['draw','-'], 'a=box(1)', 1);
+  cli(['eval', '--strict', '-'], 'assert false', 1);
+  const code = 'a=box(2,3,4) | cut(cyl(0.2,6,segs=4))';
+  const s = await load(), wanted = s.eval({ code }).json.parts;
+  const report = JSON.parse(cli(['eval', '--json', '--out', 'a.glb', '--out', 'a.step', '--out', 'a.html', '--out', 'a.3mf', '-'], code));
+  assert.deepEqual(report.parts, wanted);
+  assert.equal(report.written.length, 4);
+  assert.equal(readFileSync(join(root, 'a.glb')).subarray(0,4).toString(), 'glTF');
+  assert.match(readFileSync(join(root, 'a.step'), 'utf8'), /^ISO/);
+  assert.match(readFileSync(join(root, 'a.html'), 'utf8'), /^<!DOCTYPE html>/);
+  cli(['eval','--interactive','-q','--out','interactive.html','-'], code);
+  assert.match(readFileSync(join(root,'interactive.html'),'utf8'), /Pick two surface points/);
+  assert.equal(readFileSync(join(root, 'a.3mf')).subarray(0,2).toString(), 'PK');
+  cli(['render', '--out', 'front.png', '--fast', '--view', 'front', '--size', '32', '-'], code);
+  cli(['render', '--out', 'top.png', '--fast', '--view', 'top', '--size', '32', '-'], code);
+  const png = readFileSync(join(root, 'front.png'));
+  assert.equal(png.subarray(1,4).toString(), 'PNG');
+  assert.equal(png.readUInt32BE(16), 32);
+  assert.notDeepEqual(png, readFileSync(join(root, 'top.png')));
+  assert.equal(JSON.parse(cli(['eval','--json','--dialect','compact','-'], 'new a box 2 2 2')).parts.a.volume, 8);
+  assert.match(cli(['inspect','--json','a.glb']), /"watertight":true/);
+  cli(['convert','a.glb','a.stl']);
+  cli(['convert',join(root,'a.glb'),join(root,'absolute.stl')]);
+  assert.equal(readFileSync(join(root,'a.stl')).subarray(0,19).toString(), 'sculptis binary stl');
+  assert.match(cli(['eval','--json','--asset','a.stl','-'], 'x=load("a.stl")'), /"watertight":true/);
+  cli(['eval','--no-fs','--asset','a.stl','-'], 'x=load("a.stl")', 1);
+
+  writeFileSync(join(temp, 'outside.pipe'), 'a=box(1)');
+  // A directory junction also works on Windows without a privileged symlink account.
+  mkdirSync(join(temp, 'outside'));
+  symlinkSync(join(temp,'outside'), join(root,'escape'), process.platform === 'win32' ? 'junction' : 'dir');
+  cli(['eval','--fs-root','.','--out','escape/out.glb','-'], code, 1);
+  cli(['eval','--fs-root','.','../outside.pipe'], '', 1);
+  if (process.platform !== 'win32') {
+    symlinkSync(join(temp, 'missing.glb'), join(root, 'dangling.glb'));
+    cli(['eval','--fs-root','.','--out','dangling.glb','-'], code, 1);
+  }
+  const calls = [];
+  const rpc = (method, params) => calls.push({ jsonrpc:'2.0', id:calls.length + 1, method, params });
+  const call = (name, args) => rpc('tools/call', { name, arguments: args });
+  rpc('initialize'); rpc('tools/list');
+  call('inspect', {}); call('eval', { code:'a=box(1)' });
+  call('tx', { action:'checkpoint', tag:'one' });
+  call('eval', { edits:[['box(1)','box(2)']] });
+  call('eval', { code:'assert false' });
+  call('inspect', { part:'a', query:'scene', fields:['volume'] });
+  call('eval', { edits:[['nothing','new']] });
+  call('tx', { action:'rollback', tag:'one' });
+  call('inspect', { part:'a', query:'scene', fields:['volume'] });
+  call('tx', { action:'undo' });
+  call('inspect', { part:'a', query:'scene', fields:['volume'] });
+  call('export', { paths:['new.glb','new.png'], fast:true, size:32, view:'iso' });
+  call('export', { path:'escape/out.glb' });
+  call('eval', { code:'b=load("../outside.pipe")', assets:['../outside.pipe'] });
+  call('inspect', { query:'operations', search:'terrain' });
+  call('tx', { action:'reset' });
+  call('inspect', {}); call('tx', { action:'undo' });
+  call('inspect', { part:'a' });
+  const raw = calls.map(x => JSON.stringify(x)).join('\n') + '\n{"jsonrpc":"2.0","method":"notifications/initialized"}\n{bad\n';
+  const results = cli(['mcp','--local'],raw).trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(results.length, calls.length+1);
+  assert.deepEqual(results[1].result.tools.map(t => t.name), ['eval','inspect','tx','export']);
+  const result = i => results[i-1].result;
+  const payload = i => JSON.parse(result(i).content[0].text);
+  assert.deepEqual(payload(3).parts,{});
+  assert.equal(payload(4).parts.a.volume,1);
+  assert.equal(payload(6).parts.a.volume,8);
+  assert.equal(result(7).isError,true);
+  assert.equal(payload(8).parts.a.volume,8);
+  assert.equal(result(9).isError,true);
+  assert.equal(payload(11).parts.a.volume,1);
+  assert.equal(payload(13).parts.a.volume,8);
+  assert.equal(result(14).content[1].mimeType,'image/png');
+  assert.equal(result(15).isError,true);
+  assert.equal(result(16).isError,true);
+  assert.equal(payload(17).operations[0].name,'terrain');
+  assert.deepEqual(payload(19).parts,{});
+  assert.match(payload(21).log[0],/features:/);
+  assert.equal(results.at(-1).error.code,-32700);
+  assert.equal(readFileSync(join(root, 'new.glb')).subarray(0,4).toString(),'glTF');
+  console.log('host: CLI, formats, views, assets, scoped files, discovery and persistent MCP transactions passed');
+} finally { rmSync(temp,{ recursive:true, force:true }); }

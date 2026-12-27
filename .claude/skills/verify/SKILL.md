@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Build Sculptis (Windows program and web build) and run all four test suites and the size and speed guard, in the right order with the compiler settings loaded. Use before a commit, push or release that touches src, app, tools, tests or web, and whenever asked to build, test or check this repository.
+description: Build Sculptis (Windows program and web build) and run the native and portable test suites and the size and speed guard, in the right order with the compiler settings loaded. Use before a commit, push or release that touches src, app, tools, tests or web, and whenever asked to build, test or check this repository.
 ---
 
 # Verify Sculptis

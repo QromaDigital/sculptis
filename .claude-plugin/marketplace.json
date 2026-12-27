@@ -1,0 +1,8 @@
+{
+  "name": "sculptis",
+  "description": "Sculptis modelling and rendering tools for agents.",
+  "owner": { "name": "Qroma Digital" },
+  "plugins": [
+    { "name": "sculptis", "source": "./", "description": "Script-first 3D modelling and rendering" }
+  ]
+}

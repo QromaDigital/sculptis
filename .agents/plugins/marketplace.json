@@ -1,0 +1,12 @@
+{
+  "name": "sculptis",
+  "interface": { "displayName": "Sculptis" },
+  "plugins": [
+    {
+      "name": "sculptis",
+      "source": { "source": "local", "path": "./" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Design"
+    }
+  ]
+}

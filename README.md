@@ -1,6 +1,6 @@
 # Sculptis
 
-A 3D modelling and rendering engine for AI agents and for scripts, written in [Blood](https://github.com/anomalyco/blood). A short text script goes in; a mesh, a picture or a drawing comes out. It is one Windows program with no other files needed, and it also runs in the browser.
+A 3D modelling and rendering engine for AI agents and for scripts, written in [Blood](https://github.com/anomalyco/blood). A short text script goes in; a mesh, a picture or a drawing comes out. It is one Windows program with no other files needed. The same engine runs in the browser and, through WebAssembly, on other systems with Node.js.
 
 ![A walnut table with a blue vase, a copper bowl and a brass lamp, rendered by Sculptis](docs/table.png)
 
@@ -135,9 +135,20 @@ Writes GLB, glTF, STEP, 3MF, STL, OBJ, PLY, OFF, DXF, SVG, USDA, USDZ, Collada, 
 
 `--dialect compact` takes a shorter language with one command a line; `sculptis spec compact` describes it.
 
+### Portable command line
+
+On Linux and macOS, or to try the portable host on Windows, use Node.js 18 or later:
+
+```
+node bin/sculptis.mjs --wasm eval examples/flange.pipe --out flange.glb
+node bin/sculptis.mjs --wasm mcp --local
+```
+
+From npm, versions after 0.1.13 run it as `npx -y sculptis@latest`. Windows x64 still defaults to the native program; `--wasm` selects the portable host. The portable host supports modelling, drawings, renders, common mesh exports, conversions, inspection and the four MCP tools. It replays the current script instead of caching its geometry prefix as the native server does. File assets must be supplied explicitly with `--asset FILE` (or `assets` in MCP). Native-only features such as film rendering, the quad view and full craftsmanship lint are not available; run `sculptis --wasm --help` for the supported options.
+
 ## MCP server for AI agents
 
-With the MCP server, an agent such as Claude can build, check and save models by itself. It needs Windows and [Node.js](https://nodejs.org). In Claude Code, run this in your project's folder:
+With the MCP server, an agent such as Claude can build, check and save models by itself. The npm command needs [Node.js](https://nodejs.org). On Windows x64 it uses the native program. On other systems it uses the same engine as WebAssembly, from the first version after 0.1.13. In Claude Code, run this in your project's folder:
 
 ```
 claude mcp add sculptis "--" npx -y sculptis@latest mcp --local
@@ -155,6 +166,19 @@ For other agents, add this to their MCP settings:
 
 To use a `sculptis.exe` you downloaded or built, put its full path in place of `npx -y sculptis@latest`. `--local` keeps files to the folder the agent starts it in.
 
+### Skills and plugins
+
+The [Sculptis skill](skills/sculptis/SKILL.md) includes tested CAD, product render and animation recipes, with a draft-and-review loop for comparing reference views and asserting geometry before export. It is bundled with the four MCP tools in the Codex and Claude Code marketplaces. In Codex, run `codex plugin marketplace add QromaDigital/sculptis` then `codex plugin add sculptis@sculptis`. In Claude Code, run `claude plugin marketplace add QromaDigital/sculptis` then `claude plugin install sculptis@sculptis`. The plugin uses the released npm package; on Linux or macOS that needs a version after 0.1.13. Until then, point your client at `node /path/to/sculptis/bin/sculptis.mjs mcp --local` instead.
+
+The portable MCP server also accepts structured queries through **inspect** (no extra tools):
+
+```json
+{"query":"operations","search":"map_surface"}
+{"query":"scene","part":"plate","fields":["volume","bbox_min","bbox_max"]}
+```
+
+The operation catalogue is derived from the shipped language documentation, not a second interpreter registry. It lists signatures, documented parameter constraints and defaults. Scene properties come from the engine's own geometry report.
+
 ## HTTP server
 
 `POST /v1/eval` takes JSON: `{"code": "a = box(1,1,1)", "format": "glb"}`. There are also `/v1/process`, `/spec` and `/health`. Send `"format": "png"` with `"draft": true` or `"fast": true` for a quick picture. Scripts cannot read or write files on the server.
@@ -171,7 +195,17 @@ const sculptis = await load();
 const { ok, bytes } = sculptis.eval({ code: 'a = box(1,1,1)', format: 'glb' });
 ```
 
-Serve the folder over HTTP to open the page, for example `python -m http.server -d web`.
+Serve the folder over HTTP to open the page, for example `python -m http.server -d web`. The editor's optional 3D inspection and live modes update the existing viewer as you work, keeping the last good model if a script fails.
+
+Open a live view of a script or a self-contained GLB from the command line:
+
+```
+node bin/sculptis.mjs view examples/flange.pipe
+node bin/sculptis.mjs view model.glb
+node bin/sculptis.mjs --wasm eval examples/flange.pipe --interactive --out flange.html
+```
+
+The local viewer adds two-point measurements, section planes, exploded display of static assemblies and a tour through parts. It can reduce rendering resolution during movement and restore full resolution at rest, with specular anti-aliasing. Direct GLB viewing retains the original embedded PNG/JPEG base colour and normal maps (TEXCOORD_0), and saves the original GLB without remeshing. This is a viewing path, not texture preservation in the Blood `load()` or `convert` commands. Compressed meshes, sparse accessors and external textures are not supported. The live server listens only on loopback; the enhanced exported HTML is self-contained. These additions do not alter the packed native binary or the WebAssembly engine.
 
 ## In a Blood project
 
@@ -214,6 +248,11 @@ bash tests/check.sh                          scripts with known sizes
 bash tests/files.sh                          every format, the other commands and the MCP server
 python tests/server.py build/sculptis.exe    the HTTP server
 node tests/web.mjs                           the web build gives the same answers as the program
+node tests/host.mjs                          portable CLI and MCP
+node tests/discovery.mjs                     documented operations and geometry queries
+node tests/skill.mjs                         agent recipes and review views
+node tests/viewer.mjs                        inspection controls and live viewer
+node tests/glb.mjs                           direct GLB image preservation
 python benchmarks/bench.py --verify benchmarks/baseline.json    the timings, against saved ones from 0.1.3
 ```
 
