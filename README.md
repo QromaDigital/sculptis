@@ -16,7 +16,16 @@ Download `sculptis.exe` from the [latest release](https://github.com/QromaDigita
 
 ## Status
 
-Sculptis is young and still being worked on. Version 0.1.13 is the latest release. The script language may still change between versions.
+Sculptis is young and still being worked on. Version 0.1.14 is the latest release. The script language may still change between versions.
+
+New in 0.1.14:
+
+- Sculptis from npm also runs on Linux and macOS, with the four MCP tools. It uses the WebAssembly engine there, on one processor core and without some features of the Windows program.
+- `sculptis view part.pipe` opens a live view of a script or GLB in the browser (npm version).
+- On Windows, long path-traced pictures over MCP report progress, answer `ping` and can be cancelled.
+- Stacked glass no longer turns grey behind more than six panes.
+- `load()` reads a GLB part with several materials as one closed part, and saved GLB files keep the border between two materials or colours on round parts in the right place.
+- There is a skill for agents, and plugins for Claude Code and Codex.
 
 New in 0.1.13: `load()` and `convert` keep the colours painted on faces and the texture coordinates of GLB and glTF files, also when parts are joined. Pictures used as textures are still left out.
 
@@ -148,7 +157,7 @@ node bin/sculptis.mjs --wasm eval examples/flange.pipe --out flange.glb
 node bin/sculptis.mjs --wasm mcp --local
 ```
 
-From npm, versions after 0.1.13 run it as `npx -y sculptis@latest`. Windows x64 still defaults to the native program; `--wasm` selects the portable host. The portable host supports modelling, drawings, renders, common mesh exports, conversions, inspection and the four MCP tools. It replays the current script instead of caching its geometry prefix as the native server does. File assets must be supplied explicitly with `--asset FILE` (or `assets` in MCP). Native-only features such as film rendering, the quad view and full craftsmanship lint are not available; run `sculptis --wasm --help` for the supported options.
+From npm, 0.1.14 and later run it as `npx -y sculptis@latest`. Windows x64 still defaults to the native program; `--wasm` selects the portable host. The portable host supports modelling, drawings, renders, common mesh exports, conversions, inspection and the four MCP tools. It replays the current script instead of caching its geometry prefix as the native server does. File assets must be supplied explicitly with `--asset FILE` (or `assets` in MCP). Native-only features such as film rendering, the quad view and full craftsmanship lint are not available; run `sculptis --wasm --help` for the supported options.
 
 ## MCP server for AI agents
 
@@ -174,7 +183,7 @@ The server has four tools: `eval` builds and edits, `inspect` reports and explai
 
 ### Skills and plugins
 
-The [Sculptis skill](skills/sculptis/SKILL.md) includes tested CAD, product render and animation recipes, with a draft-and-review loop for comparing reference views and asserting geometry before export. It is bundled with the four MCP tools in the Codex and Claude Code marketplaces. In Codex, run `codex plugin marketplace add QromaDigital/sculptis` then `codex plugin add sculptis@sculptis`. In Claude Code, run `claude plugin marketplace add QromaDigital/sculptis` then `claude plugin install sculptis@sculptis`. The plugin uses the released npm package; on Linux or macOS that needs a version after 0.1.13. Until then, point your client at `node /path/to/sculptis/bin/sculptis.mjs mcp --local` instead.
+The [Sculptis skill](skills/sculptis/SKILL.md) includes tested CAD, product render and animation recipes, with a draft-and-review loop for comparing reference views and asserting geometry before export. It is bundled with the four MCP tools in the Codex and Claude Code marketplaces. In Codex, run `codex plugin marketplace add QromaDigital/sculptis` then `codex plugin add sculptis@sculptis`. In Claude Code, run `claude plugin marketplace add QromaDigital/sculptis` then `claude plugin install sculptis@sculptis`. The plugin uses the released npm package; on Linux and macOS that is 0.1.14 or later.
 
 The portable MCP server also accepts structured queries through **inspect** (no extra tools):
 
