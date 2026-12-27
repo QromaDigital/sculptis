@@ -3868,6 +3868,7 @@ for v_x in sh.paint { edges.push(sculptis.paint.hue(v_x)) }
 let from_ = tris.len()
 add_tris(sh, mi, eb, mut tris, mut attrs, mut lo, mut hi)
 comb(mut mt, plo, phi, eb)
+mt.shed()
 let at = (plo.add(phi).mul(0.5), ((phi.z - plo.z) * 0.5), sculptis.math.AXES[0], sculptis.math.AXES[2])
 if bent {
 pieces(m_2, vs, sh.idx, flat, 0u64, mut attrs, from_, mt, at, unit, mut mats, mut tex, mut alike)

@@ -2394,6 +2394,16 @@ let (tags_2, notes_2): (Vec<str>, Vec<(str, str, [sculptis.math.V3; 4])>) = matc
 this.more = Option<Vec<More>>.Some(sculptis.rt.boxed(More { bind: bind_2, uv: uv_2, uv_tri: uv_tri_2, axes: axes, fur: fur_2, paint: paint_2, looks: looks_2, tags: tags_2, notes: notes_2 }))
 }
 
+/// Lets go of all that is as long as the part, for a picture: every loose piece gets a copy, which needs only the coat.
+pub fn Material.shed(mut this: Material) {
+let coat: Option<Fur> = match this.fur() {
+.Some(f) => Option<Fur>.Some(f[0])
+.None => Option<Fur>.None
+}
+this.more = Option<Vec<More>>.None
+if coat is .Some(f_2) { this.set_fur(f_2) }
+}
+
 pub fn Material.set_fur(mut this: Material, f: Fur) {
 this.keep(Option<Vec<sculptis.rig.Bind>>.None, Option<Vec<sculptis.math.V3>>.None, this.axes(), Option<Vec<Fur>>.Some(sculptis.rt.boxed(f)))
 }

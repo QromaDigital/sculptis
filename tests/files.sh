@@ -32,6 +32,15 @@ area=[sum(vt[f[i]][0]*vt[f[(i+1)%len(f)]][1]-vt[f[(i+1)%len(f)]][0]*vt[f[i]][1] 
 assert min(area)>0 and .4<sum(area)/2<=1,(min(area),sum(area)/2)
 b=open('u.glb','rb').read(); assert 'TEXCOORD_0' in b[20:20+struct.unpack('<I',b[12:16])[0]].decode()
 P
+# A picture of many loose pieces: what is as long as the part must not be copied for each piece (476 MB when it was).
+echo 'a=join([box(3,3,3,at=(x*5,y*5,0))|bevel(all,0.4,segs=2) for x in range(20) for y in range(20)])|unwrap()' > many.pipe
+python - "$p" <<'P' || no "memory of a picture of many pieces"
+import ctypes, subprocess, sys
+r = subprocess.Popen([sys.argv[1], "eval", "-q", "--draft", "--render", "many.png", "--size", "64x64", "many.pipe"]); assert r.wait(60) == 0
+class Memory(ctypes.Structure): _fields_ = [("cb", ctypes.c_uint32), ("faults", ctypes.c_uint32)] + [(n, ctypes.c_size_t) for n in ("peak", "now", "a", "b", "c", "d", "page", "peak_page")]
+m = Memory(cb=ctypes.sizeof(Memory)); assert ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.c_void_p(int(r._handle)), ctypes.byref(m), m.cb)
+assert m.peak < 150e6, f"{m.peak / 1e6:.0f} MB"
+P
 echo 'a=box(1,1,1,at=(5,0,0))|group("desk/top",pivot="base")' | "$p" eval -q --out g.glb - ; has group "$(strings g.glb 2>/dev/null || cat g.glb | tr -d '\0')" '"desk"'
 printf 'x,y,z\n0,1,2\n1,3,1\n2,2,2\n' > d.csv; echo '{"r":[1,2,3]}' > d.json; printf '# lib\ndef knob(r) = cyl(r, 1)\n' > lib.pipe
 echo 'print(load_csv("d.csv"), load_json("d.json", key="r"))
