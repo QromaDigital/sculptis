@@ -18,7 +18,13 @@ Download `sculptis.exe` from the [latest release](https://github.com/QromaDigita
 
 ## Status
 
-Sculptis is young and still being worked on. Version 0.1.14 is the latest release. The script language may still change between versions.
+Sculptis is young and still being worked on. Version 0.1.15 is the latest release. The script language may still change between versions.
+
+New in 0.1.15:
+
+- On Windows, the MCP tool `inspect` only reads, as documented. Before, it wrote a file if the call named one, and its `part` could carry extra script code. If you let agents call `inspect` without asking you, update.
+- `--lods 4` writes a part as several files, each with fewer triangles, for games. It needs the portable version (`--wasm`); its MCP tool `export` takes `lods` too.
+- The browser viewer adjusts its picture size while the model moves, to keep the movement smooth.
 
 New in 0.1.14:
 

@@ -171,6 +171,14 @@ fn topics(t: str) -> str {
     out[1..out.len()].clone()
 }
 
+fn plain_name(s: str) -> bool {
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if !sculptis.lang.is_id_start(c) && (i == 0 || c < 48 || c > 57) { return false }
+    }
+    true
+}
+
 pub fn tool(
     name: str,
     args: Option<view sculptis.forms.J>,
@@ -275,6 +283,15 @@ pub fn tool(
             run_with(mut it, code, o, local, mut good)
         }
         "inspect" => {
+            // It only reads, so agents may be allowed to call it unasked: no files, and no code in `part`.
+            if !paths.is_empty() {
+                good = false
+                return said("inspect writes no files; use export")
+            }
+            if !o.only.is_empty() && !plain_name(o.only) {
+                good = false
+                return said("part must be a name from the script")
+            }
             let t = a.text("topic")
             if !t.is_empty() {
                 let s = topics(t)

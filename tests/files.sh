@@ -265,7 +265,7 @@ echo "$r" | python -c "import sys,json;[json.loads(l) for l in sys.stdin]" || no
 has mcp3 "$(line 3)" '\"volume\":2'; has mcp4 "$(line 4)" '"isError":true'; has mcp5 "$(line 5)" '\"volume\":8'; has mcp7 "$(line 7)" image/png
 has mcp8 "$(line 8)" outside; has mcp9 "$(line 9)" outside
 python - "$p" <<'P' || no "mcp: files that change, a named colour, or 3mf: bad numbers"
-import json, subprocess, sys, zipfile
+import json, os, subprocess, sys, zipfile
 exe = sys.argv[1]
 def stl(w): subprocess.run([exe, "eval", "-q", "--out", "turn.stl", "-"], input=f"a = box({w},1,1)\n".encode(), check=True, timeout=30)
 def put(path, s):
@@ -289,6 +289,11 @@ try:
     now = call("inspect"); assert (now["c"]["volume"], now["d"]["volume"]) == (15, 3), now
     call_("tx", action="undo"); now = call("inspect"); assert now["c"]["volume"] == 12 and "d" not in now, now
     r = call_("inspect", topic="gear, text3d")["content"][0]["text"]; assert "gear(teeth" in r and "text3d(" in r and "sheet(" not in r, r
+    # inspect only reads: it writes no file, and part is a name, not code.
+    for bad, why in ((dict(path="peek.stl"), "writes no files"), (dict(out=["peek.stl"]), "writes no files"), (dict(paths=["peek.png"]), "writes no files"), (dict(topic="language", path="peek.stl"), "writes no files"), (dict(part="c)\nextra = box(1,1,1"), "must be a name"), (dict(part="2c"), "must be a name")):
+        r = call_("inspect", **bad); assert r["isError"] and why in r["content"][0]["text"], (bad, r)
+    assert not os.path.exists("peek.stl") and not os.path.exists("peek.png")
+    now = call("inspect", part="c"); assert now["c"]["volume"] == 12 and "extra" not in now, now
     r = call_("export", path="quick.png", size=64, fast=True); assert not r["isError"] and r["content"][1]["type"] == "image", r
 finally: m.kill()
 subprocess.run([exe, "eval", "-q", "--out", "named.gltf", "-"], input=b'a = box(1,1,1) | mat("m", color=(1,0,0))\n', check=True, timeout=30)
