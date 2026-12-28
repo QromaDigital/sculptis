@@ -1,9 +1,10 @@
 // A small host for the packaged WASM engine, not a second implementation of geometry.
-import { readFileSync, realpathSync, writeFileSync, lstatSync } from 'node:fs';
+import { readFileSync, realpathSync, lstatSync } from 'node:fs';
 import { resolve, relative, isAbsolute, dirname, basename, extname } from 'node:path';
 import { createInterface } from 'node:readline';
 import { once } from 'node:events';
 import { discover } from './discovery.mjs';
+import { writeOutputs } from './output.mjs';
 import { load } from '../web/sculptis.mjs';
 
 const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version;
@@ -77,8 +78,38 @@ function renderCode(q, a) {
   if (params.length && q.dialect === 'compact') err('WASM custom render options require pipe code');
   return q.code + (params.length ? `\nrender(${params})` : '');
 }
+// Each level starts from the original mesh, avoiding accumulated simplification error.
+function lods(s, q, a, paths, root) {
+  if (!Number.isInteger(a.lods) || a.lods < 2 || a.lods > 8) err('LOD levels must be 2 through 8');
+  const ratio = a.ratio ?? .5;
+  if (typeof ratio !== 'number' || !(ratio > 0 && ratio < 1)) err('LOD ratio must be between 0 and 1');
+  if (paths.length !== 1 || ext(paths[0]) !== 'glb' || a.scene || q.dialect !== 'pipe' || !/^[a-zA-Z]\w*$/.test(a.part || '')) err('LODs need one GLB output, a named pipe part, and no --scene');
+  const report = response(s.eval(q)).json, original = report.parts[a.part];
+  if (!original?.watertight) err('LOD source must be a closed part');
+  let name = 'sculptisLOD';
+  while (Object.hasOwn(report.parts, name) || q.code.includes(name)) name += '_';
+  const output = [], levels = [];
+  for (let i = 0; i < a.lods; ++i) {
+    const code = i ? q.code + '\n' + name + ' = ' + a.part + ' | decimate(' + ratio ** i + ')' : q.code;
+    const part = i ? name : a.part;
+    const r = i ? response(s.eval({ ...q, code, part })).json : report, mesh = r.parts[part];
+    if (!mesh?.watertight || mesh.components !== original.components || mesh.genus !== original.genus || (i && mesh.tris >= levels[i-1].triangles)) err('Could not make closed, progressively lighter LOD ' + i + '; try fewer levels or a different ratio');
+    const path = paths[0].slice(0, -4) + '.lod' + i + '.glb';
+    const bytes = response(s.eval({ ...q, code, part, format: 'glb' })).bytes;
+    output.push([within(path, root, true), bytes]);
+    levels.push({ path, triangles: mesh.tris, volume: mesh.volume, warnings: r.warnings });
+  }
+  writeOutputs(output);
+  return { ...report, written: levels.map(x => x.path), lods: levels };
+}
+
 async function run(s, state, a, paths, root, { images = true, textOnly = false, quiet = false } = {}) {
   const q = options(state, a, root);
+  if (a.lods !== undefined) {
+    const report = lods(s, q, a, paths, root);
+    return { report, content: [{ type: 'text', text: JSON.stringify(report) }], q };
+  }
+  if (a.ratio !== undefined) err('ratio requires lods');
   const targets = paths.map(path => {
     const format = ext(path);
     if (!formats.includes(format)) err(`WASM cannot export .${format}`);
@@ -96,7 +127,7 @@ async function run(s, state, a, paths, root, { images = true, textOnly = false, 
     }
     output.push([path, made.get(format), format]);
   }
-  for (const [path, bytes] of output) writeFileSync(path, bytes);
+  writeOutputs(output);
   report.written = paths.filter(p => ext(p) !== 'png');
   const content = [{ type: 'text', text: JSON.stringify(report) }];
   if (images) for (const [, bytes, format] of output) if (format === 'png') content.push({ type: 'image', mimeType: 'image/png', data: Buffer.from(bytes).toString('base64') });
@@ -109,7 +140,7 @@ const tools = [
   tool('eval', 'Run or incrementally edit a persistent script, committing only successful evaluations. Supply file paths explicitly in assets.', { ...shared, code: str, edits: { type: 'array', items: strings }, out: strings }),
   tool('inspect', 'Read the language or scene report. part adds geometric features; lint returns basic diagnostics, not native craftsmanship checks.', { topic: str, part: str, lint: bool, query: { type: 'string', enum: ['operations','scene'] }, search: str, fields: strings }),
   tool('tx', 'Checkpoint, rollback, undo or reset the script.', { action: { type: 'string', enum: ['checkpoint','rollback','undo','reset'] }, tag: str }, ['action']),
-  tool('export', 'Write one part or the scene to files; PNG also returns an image.', { ...shared, path: str, paths: strings }),
+  tool('export', 'Write one part or the scene to files; PNG also returns an image. For a named closed part, lods makes progressively lighter GLBs.', { ...shared, path: str, paths: strings, lods: { type: 'integer', minimum: 2, maximum: 8 }, ratio: { type: 'number', exclusiveMinimum: 0, exclusiveMaximum: 1 } }),
 ];
 const pathsOf = a => [...(a.path ? [a.path] : []), ...list(a.out || []), ...list(a.paths || [])];
 const said = text => [{ type: 'text', text }];
@@ -198,6 +229,7 @@ async function mcp(s, root) {
 const usage = `Sculptis ${version} (WASM)
 sculptis eval|render|draw [--out FILE] [--asset FILE] [--json|--full] [-q] [--scene] [--part NAME]
   [--strict|--no-strict] [--size WxH] [--preview|--fast|--draft] [--view front|back|left|right|top|iso]
+  [--lods N --ratio R --part NAME --out MODEL.glb]
   [--spp N] [--interactive] [--dialect pipe|compact] [--unit U] [--fs-root DIR] [script|-]
 sculptis convert INPUT OUTPUT... [--from U] [--to U]   sculptis inspect FILE [--json]
 sculptis mcp [--local|--fs-root DIR]   sculptis spec [topic]   sculptis version
@@ -228,6 +260,7 @@ export async function main(argv) {
     else if (flag === '--to') to = val();
     else if (['--part','--view','--unit','-u','--dialect','-d'].includes(flag)) a[flag === '-u' ? 'unit' : flag === '-d' ? 'dialect' : flag.slice(2)] = val();
     else if (flag === '--size') { const dim = val().split('x').map(Number); if (dim.length > 2 || dim.some(x => !validSize(x))) err('size goes from 16 to 4096'); a.size = dim.length === 1 ? dim[0] : dim; }
+    else if (flag === '--lods' || flag === '--ratio') a[flag.slice(2)] = Number(val());
     else if (flag === '--spp') { a.spp = Number(val()); if (!Number.isInteger(a.spp) || a.spp < 1) err('bad sample count'); }
     else if (['--fast','--draft','--preview','--scene','--strict','--no-strict','--interactive'].includes(flag)) a[flag === '--no-strict' ? 'strict' : flag.slice(2)] = flag !== '--no-strict';
     else if (['--json','--full'].includes(flag)) json = true;
@@ -241,6 +274,7 @@ export async function main(argv) {
   if (command === 'render' && !paths.some(p => ext(p) === 'png')) err('render needs --out FILE.png');
   if (command === 'draw' && !paths.some(p => ext(p) === 'svg')) err('draw needs --out FILE.svg');
   if (a.dialect && !['pipe','compact'].includes(a.dialect)) err('dialect must be pipe or compact');
+  if (a.lods !== undefined && command !== 'eval') err('--lods is for eval');
   const file = files[0] || '-';
   let code;
   if (file !== '-' && ext(file) !== 'pipe' && ['convert','inspect'].includes(command)) {
@@ -254,7 +288,7 @@ export async function main(argv) {
   const { report, text } = await run(s, { code, dialect: a.dialect || 'pipe', assets: supplied }, a, paths, root, { images: false, textOnly: !json && !quiet && command !== 'lint', quiet });
   if (text !== undefined) { console.log(text.trimEnd()); return; }
   if (command === 'lint') report.lint = 'Basic topology and script warnings only (native craftsmanship lint is unavailable in WASM)';
-  if (!quiet && json) console.log(JSON.stringify(report));
+  if (!quiet && (json || a.lods !== undefined)) console.log(JSON.stringify(report));
   else if (!quiet) {
     console.log(`OK [${report.elapsed_ms.toFixed(2)}ms] parts=${Object.keys(report.parts).length}`);
     for (const [name, p] of Object.entries(report.parts)) console.log(`- ${name}: F=${p.faces} WT=${p.watertight ? 'ok' : 'NO'} vol=${p.volume} bbox=[${p.bbox_min}]..[${p.bbox_max}]`);

@@ -161,6 +161,35 @@ node bin/sculptis.mjs --wasm mcp --local
 
 From npm, 0.1.14 and later run it as `npx -y sculptis@latest`. Windows x64 still defaults to the native program; `--wasm` selects the portable host. The portable host supports modelling, drawings, renders, common mesh exports, conversions, inspection and the four MCP tools. It replays the current script instead of caching its geometry prefix as the native server does. File assets must be supplied explicitly with `--asset FILE` (or `assets` in MCP). Native-only features such as film rendering, the quad view and full craftsmanship lint are not available; run `sculptis --wasm --help` for the supported options.
 
+#### Game-ready detail levels (portable host)
+
+Generate several progressively lighter versions of one closed, named part using the engine's existing decimator:
+
+```
+node bin/sculptis.mjs --wasm eval --part rock --lods 4 --ratio 0.5 --json --out rock.glb rock.pipe
+```
+
+This writes `rock.lod0.glb` through `rock.lod3.glb` and reports each level's actual triangle count, volume and warnings. Each is reduced from the original rather than from the last approximation. The host rejects levels that cease to be lighter or alter the number of connected components, genus or closedness. Decimation can still change shape and volume, so check the report and inspect the lowest levels before shipping. Use a pipe script and a single named part; this is not an animation or morph-target LOD exporter. The portable MCP `export` tool accepts the same options (`part`, `path`, `lods`, `ratio`) without changing its persistent scene.
+
+Portable outputs are staged beside their destination before replacement. A failed evaluation or staging writes no new destination files; during the final replacement each file is atomic, not the whole batch. This does not change the native executable's export behaviour.
+
+#### Python automation
+
+The standard-library-only Python client in `python/sculptis.py` runs the portable CLI from a checkout. Set `PYTHONPATH` to the checkout's `python/` directory, or add it to your Python import path:
+
+```python
+from sculptis import Sculptis
+
+s = Sculptis()
+report = s.eval("rock=icosphere(1,subdiv=4)", part="rock",
+                outputs=["rock.glb"], lods=4)
+print(report["lods"])
+print(s.inspect("rock.lod0.glb")["parts"])
+s.convert("rock.lod0.glb", "rock.stl")
+```
+
+A caller can also pass a command list, e.g. `Sculptis(["node", "/path/to/bin/sculptis.mjs"])`. It raises a subprocess exception on a failed job. No Python bindings or external 3D packages are needed. A separate process is used per call; this is not a persistent MCP session.
+
 ## MCP server for AI agents
 
 With the MCP server, an agent such as Claude can build, check and save models by itself. The npm command needs [Node.js](https://nodejs.org). On Windows x64 it uses the native program. On other systems it uses the same engine as WebAssembly, from the first version after 0.1.13. In Claude Code, run this in your project's folder:
@@ -222,7 +251,7 @@ node bin/sculptis.mjs view model.glb
 node bin/sculptis.mjs --wasm eval examples/flange.pipe --interactive --out flange.html
 ```
 
-The local viewer adds two-point measurements, section planes, exploded display of static assemblies and a tour through parts. It can reduce rendering resolution during movement and restore full resolution at rest, with specular anti-aliasing. Direct GLB viewing retains the original embedded PNG/JPEG base colour and normal maps (TEXCOORD_0), and saves the original GLB without remeshing. This is a viewing path, not texture preservation in the Blood `load()` or `convert` commands. Compressed meshes, sparse accessors and external textures are not supported. The live server listens only on loopback; the enhanced exported HTML is self-contained. These additions do not alter the packed native binary or the WebAssembly engine.
+The local viewer adds two-point measurements, section planes, exploded display of static assemblies and a tour through parts. It automatically tunes rendering resolution between 50% and 100% during motion using measured frame intervals, and restores full resolution at rest, with specular anti-aliasing. The full geometry is retained; this does not generate viewer mesh proxies. In the browser console, `sculptisPerformance()` reports the most recent 120 active frame intervals (p50, p95, p99 in milliseconds) and motion scale. Direct GLB viewing retains the original embedded PNG/JPEG base colour and normal maps (TEXCOORD_0), and saves the original GLB without remeshing. This is a viewing path, not texture preservation in the Blood `load()` or `convert` commands. Compressed meshes, sparse accessors and external textures are not supported. The live server listens only on loopback; the enhanced exported HTML is self-contained. These additions do not alter the packed native binary or the WebAssembly engine.
 
 ## In a Blood project
 
@@ -256,6 +285,8 @@ Time to run each job from start to finish, in milliseconds.
 
 Each figure is the median of 12 runs, or 3 for 0.1.3, on a Ryzen 5 2600 with Windows 11, with the versions taking turns. All 13 jobs give the same results in 0.1.8 as in 0.1.7. The biggest gains are in jobs that were slow in 0.1.3, so other scripts may gain less.
 
+For a repeatable portable large-mesh benchmark, run `node bench/portable.mjs 4 7` (327,680 triangles, seven timed runs). It reports startup, p50/p95/p99 time, output bytes and process peak RSS. See [bench/README.md](bench/README.md#portable-large-mesh-benchmark).
+
 ## Build and test
 
 `bash build.sh` writes `build/sculptis.exe`, and `bash build-web.sh` writes `web/sculptis.wasm`. They need Blood 0.0.21, clang and lld 17 or later and Python; the Windows program also needs the Windows SDK and Visual C++ libraries on `LIB`.
@@ -270,6 +301,8 @@ node tests/discovery.mjs                     documented operations and geometry 
 node tests/skill.mjs                         agent recipes and review views
 node tests/viewer.mjs                        inspection controls and live viewer
 node tests/glb.mjs                           direct GLB image preservation
+node tests/lods.mjs                          LOD exports and safe output staging
+python tests/python_sdk.py                   Python client through the real CLI
 python benchmarks/bench.py --verify benchmarks/baseline.json    the timings, against saved ones from 0.1.3
 ```
 

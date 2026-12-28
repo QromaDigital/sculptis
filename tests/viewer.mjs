@@ -17,10 +17,26 @@ const original = engine.eval({code,format:'html',scene:true,draft:true}).text, h
 const scripts = s => [...s.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]);
 const [base, extra] = scripts(html);
 assert.notEqual(base,scripts(original)[0]); assert.ok(extra);
-assert.match(base,/active \? \.7 : 1/); assert.match(base,/rough = sqrt/); assert.match(base,/normalMap/);
+assert.match(base,/motionScale\(now,active\)/); assert.match(base,/rough = sqrt/); assert.match(base,/normalMap/);
 for (const script of [base,extra]) { new Script(script); assert.ok(html.includes("'sha256-"+createHash('sha256').update(script).digest('base64')+"'")); }
 await assert.rejects(enhance(original.replace('function drawBatch(', 'function changed(')), /Expected Sculptis HTML/);
 assert.match(html,/default-src 'none'/); assert.doesNotMatch(html,/unsafe-inline|unsafe-eval/);
+
+// Test the actual governor with synthetic frame intervals, including idle gaps.
+const governor = createContext({window:{}});
+new Script(base.slice(base.indexOf('const motionScales='),base.indexOf('function frame(now)'))).runInContext(governor);
+const scale = (now,active=true) => governor.motionScale(now,active);
+let now=100;
+assert.equal(scale(now),.7);
+for(let i=0;i<6;i++) scale(now+=33);
+assert.equal(scale(now+=33),.5);
+assert.equal(scale(now+=16,false),1);
+assert.equal(scale(now+=1000),.5);
+for(let i=0;i<48;i++) scale(now+=16);
+assert.equal(scale(now+=16),1);
+const timing=governor.window.sculptisPerformance();
+assert.ok(timing.samples<=120 && timing.p50===16 && timing.p99===33);
+assert.equal(scale(now+=16,false),1);
 
 // Exercise the companion's controls using the real viewer's vector math and a small stand-in
 // for its DOM and renderer. Shader compilation and pixels still need a WebGL2 browser.

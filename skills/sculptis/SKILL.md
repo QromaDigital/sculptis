@@ -22,6 +22,8 @@ Scripts default to metres, Z up, and degrees (trigonometry takes radians). Use `
 4. Assert required dimensions, clearances and section counts in the script. Check every intended solid is watertight, has the expected components, volume and bounding box, and no unexpected warnings. Re-run these checks after edits, not just at the end.
 5. Export the requested files only after the checks. GLB is in metres; STEP uses faceted planar geometry, not analytic curves; choose STL/3MF for printing, SVG for a three-view drawing, HTML for interactive sharing. Use `inspect --json` on readable exported meshes if the CLI supports it. Save the script with the model and describe any limitations rather than silently changing tolerances.
 
+For game assets, the portable `export` tool accepts `part: "rock", path: "rock.glb", lods: 4, ratio: 0.5` for progressively lighter copies of one closed mesh. Inspect actual triangle counts, volumes and warnings before shipping. On Windows use the portable CLI (`--wasm`) for this workflow, not the native MCP server.
+
 ## Small recipes
 
 CAD: rounded plate with four holes; check size and topology before exporting STEP/3MF.

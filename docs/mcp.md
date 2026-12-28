@@ -15,6 +15,11 @@ There is no tool for each shape or operation: those are in the language, which t
 
 There is also no separate render tool. A picture is one more file type, so `export` with a `.png` path makes it. A fifth tool would take the same arguments and add nothing.
 
+On the portable Node server, `export` also accepts `{"part":"rock","path":"rock.glb","lods":4,"ratio":0.5}`.
+This writes four progressively simpler closed GLBs and reports triangle counts and volume for each.
+It does not edit the persistent script. This option is not supported by the packed native server.
+See the [LOD workflow](../README.md#game-ready-detail-levels-portable-host).
+
 ## What an agent sends first
 
 1. The client sends `initialize`, then `tools/list`. The agent does not see this.

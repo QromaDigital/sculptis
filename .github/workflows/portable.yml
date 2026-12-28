@@ -1,10 +1,10 @@
 name: Portable host
 on:
   pull_request:
-    paths: ['bin/**', 'web/**', 'tests/*.mjs', 'skills/**', '.agents/**', '.codex-plugin/**', '.claude-plugin/**', '.mcp.json', 'package.json', '.github/workflows/portable.yml']
+    paths: ['bin/**', 'web/**', 'tests/*.mjs', 'tests/python_sdk.py', 'python/**', 'bench/portable.mjs', 'skills/**', '.agents/**', '.codex-plugin/**', '.claude-plugin/**', '.mcp.json', 'package.json', '.github/workflows/portable.yml']
   push:
     branches: [main]
-    paths: ['bin/**', 'web/**', 'tests/*.mjs', 'skills/**', '.agents/**', '.codex-plugin/**', '.claude-plugin/**', '.mcp.json', 'package.json', '.github/workflows/portable.yml']
+    paths: ['bin/**', 'web/**', 'tests/*.mjs', 'tests/python_sdk.py', 'python/**', 'bench/portable.mjs', 'skills/**', '.agents/**', '.codex-plugin/**', '.claude-plugin/**', '.mcp.json', 'package.json', '.github/workflows/portable.yml']
 permissions:
   contents: read
 jobs:
@@ -28,3 +28,9 @@ jobs:
       - run: node tests/skill.mjs
       - run: node tests/viewer.mjs
       - run: node tests/glb.mjs
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: node tests/lods.mjs
+      - run: python tests/python_sdk.py
+      - run: node bench/portable.mjs 1 1

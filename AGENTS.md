@@ -66,7 +66,7 @@ python bench/guard.py                        not bigger, slower or hungrier than
 git config core.hooksPath .githooks          once per clone: runs that check before each push
 ```
 
-All four tests must pass on the real build, not only on a `QUICK` one. `tests/web.mjs` compares the two builds, so rebuild both after a change to the engine. The portable Node host and optional browser viewer also have dependency-free tests: `node tests/host.mjs`, `node tests/discovery.mjs`, `node tests/skill.mjs`, `node tests/viewer.mjs` and `node tests/glb.mjs`. They use the checked-in WASM and do not replace the real-build checks.
+All four tests must pass on the real build, not only on a `QUICK` one. `tests/web.mjs` compares the two builds, so rebuild both after a change to the engine. The portable Node host and optional browser viewer also have dependency-free tests: `node tests/host.mjs`, `node tests/discovery.mjs`, `node tests/skill.mjs`, `node tests/viewer.mjs`, `node tests/glb.mjs`, `node tests/lods.mjs` and `python tests/python_sdk.py`. They use the checked-in WASM and do not replace the real-build checks.
 
 ### Rules
 

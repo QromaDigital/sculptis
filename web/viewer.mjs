@@ -13,9 +13,28 @@ export async function enhance(html) {
     if (!base.includes(before)) throw new Error('Unsupported Sculptis viewer version.');
     base = base.replace(before, () => after);
   };
-  // Lower pixel count only while the camera or animation is moving. Repaint at full DPR on settle.
+  // Tune only moving frames, never idle or the exported model. Use refresh intervals,
+  // not synchronous GPU readbacks; reset after pauses and move in discrete steps.
+  change('function frame(now){', `const motionScales=[.5,.6,.7,.85,1], frameTimes=new Float32Array(120);
+  let scaleIndex=2, goodFrames=0, slowFrames=0, prevMotion=0, sampleCount=0;
+  function motionScale(now, active) {
+    const ms=prevMotion ? now-prevMotion : 0;
+    prevMotion=active ? now : 0;
+    if(!active || !ms || ms>250) {goodFrames=slowFrames=0;return active?motionScales[scaleIndex]:1;}
+    frameTimes[sampleCount++ % frameTimes.length]=ms;
+    if(ms>23) {goodFrames=0;if(++slowFrames>=3){scaleIndex=Math.max(0,scaleIndex-1);slowFrames=0;}}
+    else if(ms<18) {slowFrames=0;if(++goodFrames>=12){scaleIndex=Math.min(motionScales.length-1,scaleIndex+1);goodFrames=0;}}
+    else {goodFrames=slowFrames=0;}
+    return motionScales[scaleIndex];
+  }
+  window.sculptisPerformance=()=>{
+    const samples=Array.from(frameTimes.slice(0,Math.min(sampleCount,frameTimes.length))).sort((a,b)=>a-b);
+    const percentile=p=>samples.length?samples[Math.ceil(samples.length*p)-1]:null;
+    return {samples:samples.length,p50:percentile(.5),p95:percentile(.95),p99:percentile(.99),motionScale:motionScales[scaleIndex]};
+  };
+  function frame(now) {`);
   change('const dpr=Math.min(devicePixelRatio||1,2),', `const active=playing||ptr.size||['yaw','pitch','dist','tan','aspect'].some(q=>Math.abs(goal[q]-cam[q])/(q==='dist'?goal.dist:1)>1e-4)||len(sub(goal.at,cam.at))/goal.dist>1e-4;
-    const dpr=Math.min(devicePixelRatio||1,2)*(active ? .7 : 1),`);
+    const dpr=Math.min(devicePixelRatio||1,2)*motionScale(now,active),`);
   change('if(rest>1e-4)draw();else snap();', 'if(rest>1e-4)draw();else{snap();if(active&&!playing&&!ptr.size)draw();}');
   // Filament-style normal-derivative roughness filtering, plus optional glTF normal maps.
   change('uniform bool pat; uniform sampler2D map;', 'uniform bool pat, hasNormalMap; uniform sampler2D map, normalMap; uniform float normalScale;');

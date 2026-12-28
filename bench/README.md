@@ -99,3 +99,20 @@ There is no comparison with Cycles or another renderer yet, so we make no claim 
 ## The other files
 
 `loop.py` times an agent's session with the MCP server; its results are in [docs/mcp.md](../docs/mcp.md). `chart.py` draws the picture in the README. `guard.py` stops changes that make the program bigger or slower.
+
+## Portable large-mesh benchmark
+
+```sh
+node bench/portable.mjs 4 7
+node bench/portable.mjs 16 5
+```
+
+This measures checked-in WebAssembly geometry reporting and GLB export in a single Node process.
+The first argument is the number of 81,920-triangle closed spheres (1–16), the second the number of
+timed runs (1–100). One warm-up per format is excluded. The first example has 327,680 triangles;
+the second has 1,310,720. Results are JSON with machine and runtime details, startup, output size,
+median and tail latency, and cumulative process peak RSS in KiB (includes Node and the engine).
+These are not native executable timings or the native guard. Run on an otherwise idle machine
+and compare the same settings, version, and hardware. For the enhanced WebGL viewer, its browser
+console function `sculptisPerformance()` reports the latest 120 active frame intervals, including
+display scheduling, not isolated GPU execution time.
