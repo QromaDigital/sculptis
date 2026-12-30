@@ -2,6 +2,8 @@
 
 # Sculptis
 
+[![BloodPkg](https://bloodpkg.org/badge/qromadigital/sculptis.svg)](https://bloodpkg.org/pkg/qromadigital/sculptis/)
+
 A 3D modelling and rendering engine for AI agents and for scripts, written in [Blood](https://github.com/anomalyco/blood). A short text script goes in; a mesh, a picture or a drawing comes out. It is one Windows program with no other files needed. The same engine runs in the browser and, through WebAssembly, on other systems with Node.js.
 
 ![A walnut table with a blue vase, a copper bowl and a brass lamp, rendered by Sculptis](docs/table.png)
